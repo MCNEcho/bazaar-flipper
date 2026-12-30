@@ -183,6 +183,7 @@ data class HudLayoutConfig(
     val hideInMenus: Boolean = false,
     val snapEnabled: Boolean = true,
     val showGrid: Boolean = false,
+    val showProfitSparkline: Boolean = true,
     val topFlips: HudElementConfig = HudElementConfig(
         visible = true,
         anchor = HudAnchor.TOP_LEFT,
@@ -534,7 +535,7 @@ data class AppConfig(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 13
+        const val CURRENT_SCHEMA_VERSION = 14
 
         fun fromLegacyModConfig(legacy: ModConfig, base: AppConfig = AppConfig()): AppConfig =
             base.copy(

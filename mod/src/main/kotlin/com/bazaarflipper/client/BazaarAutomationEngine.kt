@@ -378,6 +378,10 @@ class BazaarAutomationEngine(
     @Volatile
     private var publishedSellOrderCoins: Double = 0.0
     @Volatile
+    private var publishedBuyOrderCount: Int = 0
+    @Volatile
+    private var publishedSellOrderCount: Int = 0
+    @Volatile
     private var publishedActiveOrderItemIds: Set<String> = emptySet()
     private val stopLossHeldUntilMs = LinkedHashMap<String, Long>()
     private val harvestAttemptCooldownUntilMs = LinkedHashMap<Long, Long>()
@@ -478,8 +482,14 @@ class BazaarAutomationEngine(
         }
         publishedBuyOrderCoins = buySum
         publishedSellOrderCoins = sellSum
+        val sellCount = activeSellOrderCountsByItem.values.sum().coerceAtLeast(0)
+        val buyCount = (activeOrdersCount - sellCount).coerceAtLeast(0)
+        publishedSellOrderCount = sellCount
+        publishedBuyOrderCount = buyCount
         publishedActiveOrderItemIds = activeOrderItemIds.toSet()
     }
+
+    fun activeBuyAndSellCounts(): Pair<Int, Int> = publishedBuyOrderCount to publishedSellOrderCount
 
     private fun revertRecordedCancelVolume(
         side: String,
@@ -656,7 +666,11 @@ class BazaarAutomationEngine(
         if (!isRunning()) return false
         if (paused) {
             if (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) {
+                val activeBackoff = backoffUntilMs
                 resumeFromRecovery()
+                if (activeBackoff > clockMs()) {
+                    backoffUntilMs = activeBackoff
+                }
                 lastMessage = "Resumed"
             } else {
                 resume()

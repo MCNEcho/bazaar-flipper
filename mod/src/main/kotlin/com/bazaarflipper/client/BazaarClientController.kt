@@ -18,6 +18,8 @@ import com.bazaarflipper.market.HistoricalPriceBaselineCache
 import com.bazaarflipper.market.HybridMarketSource
 import com.bazaarflipper.market.HypixelBazaarApiSource
 import com.bazaarflipper.market.MarketPulseTracker
+import com.bazaarflipper.profit.CsvExportResult
+import com.bazaarflipper.profit.ProfitCsvExporter
 import com.bazaarflipper.profit.RealizedProfitLedger
 import com.bazaarflipper.telemetry.DiscordWebhookNotifier
 import com.bazaarflipper.telemetry.GitHubUpdateChecker
@@ -999,6 +1001,29 @@ object BazaarClientController {
         .then(
             ClientCommands.literal("stats")
                 .executes { ctx -> cmdStats(ctx.source) }
+                .then(
+                    ClientCommands.literal("items")
+                        .executes { ctx -> cmdStatsItems(ctx.source) }
+                )
+                .then(
+                    ClientCommands.literal("history")
+                        .executes { ctx -> cmdStatsHistory(ctx.source) }
+                )
+                .then(
+                    ClientCommands.literal("export")
+                        .executes { ctx -> cmdStatsExport(ctx.source) }
+                )
+        )
+        .then(
+            ClientCommands.literal("quarantine")
+                .executes { ctx -> cmdQuarantineList(ctx.source) }
+        )
+        .then(
+            ClientCommands.literal("unquarantine")
+                .then(
+                    ClientCommands.argument("item", StringArgumentType.greedyString())
+                        .executes { ctx -> cmdUnquarantine(ctx.source, StringArgumentType.getString(ctx, "item")) }
+                )
         )
         .then(
             ClientCommands.literal("limit")
@@ -1302,6 +1327,139 @@ object BazaarClientController {
                 else "[BazaarFlipper] Unwinding open buy orders and selling held flip items...",
             ),
         )
+        return Command.SINGLE_SUCCESS
+    }
+
+    fun exportProfitCsvNow(): Result<CsvExportResult> = runCatching {
+        val dir = if (::configPath.isInitialized) {
+            ProfitCsvExporter.defaultExportsDir(configPath.parent)
+        } else {
+            ProfitCsvExporter.defaultExportsDir(Path.of("config", "bazaar_flipper"))
+        }
+        ProfitCsvExporter.export(profitLedger, dir)
+    }
+
+    private fun cmdStatsItems(source: FabricClientCommandSource): Int {
+        val rows = profitLedger.itemPnLReport()
+        if (rows.isEmpty()) {
+            source.sendFeedback(Component.literal("[BazaarFlipper] No realized item P&L recorded yet."))
+            return Command.SINGLE_SUCCESS
+        }
+        val winners = rows.filter { it.totalRealizedProfit > 0.0 }.take(5)
+        val losers = rows.filter { it.totalRealizedProfit < 0.0 }.sortedBy { it.totalRealizedProfit }.take(3)
+        source.sendFeedback(Component.literal("[BazaarFlipper] Per-Item P&L (${rows.size} items):"))
+        if (winners.isNotEmpty()) {
+            source.sendFeedback(Component.literal("  Top Winners:"))
+            for ((i, r) in winners.withIndex()) {
+                val eff = r.profitPer100MVolume?.let { " | ${formatSignedCompact(it)}/100M" }.orEmpty()
+                source.sendFeedback(
+                    Component.literal(
+                        String.format(
+                            Locale.US,
+                            "   %d. %s: %s (%d trades, %.0f%% win%s)",
+                            i + 1,
+                            r.displayName,
+                            formatSignedCompact(r.totalRealizedProfit),
+                            r.tradeCount,
+                            r.winRatePercent,
+                            eff,
+                        ),
+                    ),
+                )
+            }
+        }
+        if (losers.isNotEmpty()) {
+            source.sendFeedback(Component.literal("  Worst Losers:"))
+            for ((i, r) in losers.withIndex()) {
+                val eff = r.profitPer100MVolume?.let { " | ${formatSignedCompact(it)}/100M" }.orEmpty()
+                source.sendFeedback(
+                    Component.literal(
+                        String.format(
+                            Locale.US,
+                            "   %d. %s: %s (%d trades%s)",
+                            i + 1,
+                            r.displayName,
+                            formatSignedCompact(r.totalRealizedProfit),
+                            r.tradeCount,
+                            eff,
+                        ),
+                    ),
+                )
+            }
+        }
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdStatsHistory(source: FabricClientCommandSource): Int {
+        val totals = profitLedger.multiDayTotals()
+        fun effLabel(profit: Double, vol: Double): String =
+            if (vol >= 1_000_000.0) " (${formatSignedCompact(profit / (vol / 100_000_000.0))}/100M)" else ""
+        source.sendFeedback(
+            Component.literal(
+                "[BazaarFlipper] History: Today ${formatSignedCompact(totals.todayProfit)}${effLabel(totals.todayProfit, totals.todayVolume)} | " +
+                    "7d ${formatSignedCompact(totals.last7dProfit)}${effLabel(totals.last7dProfit, totals.last7dVolume)} | " +
+                    "All-Time ${formatSignedCompact(totals.allTimeProfit)} (${totals.allTimeTrades} trades)",
+            ),
+        )
+        val days = profitLedger.dailyHistorySnapshot(maxDays = 7)
+        for (d in days) {
+            val eff = d.profitPer100MVolume?.let { " | ${formatSignedCompact(it)}/100M" }.orEmpty()
+            source.sendFeedback(
+                Component.literal(
+                    "  ${d.utcDate}: ${formatSignedCompact(d.realizedProfitCoins)} | vol ${formatCompact(d.volumeCoins)}$eff | ${d.tradeCount} trades (${d.winCount}W/${d.lossCount}L)",
+                ),
+            )
+        }
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdStatsExport(source: FabricClientCommandSource): Int {
+        exportProfitCsvNow()
+            .onSuccess { res ->
+                ModTelemetry.info("profit", "Exported CSVs: ${res.tradesPath.fileName} (${res.tradeRowCount} rows), ${res.dailyPath.fileName} (${res.dailyRowCount} days)")
+                source.sendFeedback(
+                    Component.literal(
+                        "[BazaarFlipper] Exported ${res.tradeRowCount} trades & ${res.dailyRowCount} daily summaries to ${res.tradesPath.parent.fileName}/${res.tradesPath.fileName}",
+                    ),
+                )
+            }
+            .onFailure { ex ->
+                source.sendError(Component.literal("[BazaarFlipper] CSV export failed: ${ex.message}"))
+            }
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdQuarantineList(source: FabricClientCommandSource): Int {
+        val items = automation.orderTracker.activeQuarantinedItems()
+        if (items.isEmpty()) {
+            source.sendFeedback(Component.literal("[BazaarFlipper] No items are currently quarantined."))
+            return Command.SINGLE_SUCCESS
+        }
+        source.sendFeedback(Component.literal("[BazaarFlipper] Quarantined items (${items.size}):"))
+        for (q in items) {
+            val mins = q.remainingSeconds / 60L
+            val secs = q.remainingSeconds % 60L
+            source.sendFeedback(
+                Component.literal("  - ${q.displayName} (${mins}m ${secs}s left): ${q.reason} — /bzflip unquarantine ${q.displayName}"),
+            )
+        }
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdUnquarantine(source: FabricClientCommandSource, itemRaw: String): Int {
+        val clean = TextSanitizer.vanillaChatText(itemRaw).trim()
+        if (clean.isEmpty()) {
+            source.sendError(Component.literal("[BazaarFlipper] Usage: /bzflip unquarantine <item>"))
+            return Command.SINGLE_SUCCESS
+        }
+        val removed = automation.orderTracker.unquarantineItem(clean)
+        if (!removed) {
+            source.sendFeedback(Component.literal("[BazaarFlipper] '$clean' is not currently quarantined."))
+            return Command.SINGLE_SUCCESS
+        }
+        recomputeAnalysis()
+        ModTelemetry.info("orders", "Unquarantined '$clean'")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Released '$clean' from quarantine."))
         return Command.SINGLE_SUCCESS
     }
 
@@ -1668,6 +1826,13 @@ object BazaarClientController {
                 transferPauseStartedAtMs = 0L
                 val msg = "Paused after world switch (no recoverable kick/Limbo message detected)"
                 ModTelemetry.warn("recovery", msg)
+                if (BazaarFlipperClient.config.alertOnAutomationPause) {
+                    val soundNow = System.currentTimeMillis()
+                    if (soundNow - lastPauseAlertSoundAtMs >= PAUSE_ALERT_SOUND_COOLDOWN_MS) {
+                        lastPauseAlertSoundAtMs = soundNow
+                        pendingPauseAlertSound = true
+                    }
+                }
                 player.sendSystemMessage(Component.literal("[BazaarFlipper] $msg"))
                 val profitSnap = profitLedger.snapshot(BazaarFlipperClient.config.dailyBazaarLimitCoins)
                 discordWebhook.notifyAlertPause(

@@ -184,3 +184,82 @@ object HudLayoutMath {
         return HudSnapResult(finalX, finalY, guideX, guideY)
     }
 }
+
+data class SparklineSegment(
+    val x0: Int,
+    val y0: Int,
+    val x1: Int,
+    val y1: Int,
+    val isPositive: Boolean,
+)
+
+data class SparklineLayout(
+    val baselineY: Int,
+    val segments: List<SparklineSegment>,
+    val minValue: Double,
+    val maxValue: Double,
+)
+
+/**
+ * Pure headless layout math for the compact Session Profit HUD sparkline.
+ */
+object ProfitSparklineMath {
+    fun compute(series: List<Double>, width: Int, height: Int): SparklineLayout {
+        val w = width.coerceAtLeast(4)
+        val h = height.coerceAtLeast(4)
+        val clean = series.filter { it.isFinite() }
+        if (clean.isEmpty()) {
+            return SparklineLayout(baselineY = h / 2, segments = emptyList(), minValue = 0.0, maxValue = 0.0)
+        }
+        var minVal = minOf(0.0, clean.min())
+        var maxVal = maxOf(0.0, clean.max())
+        val span = maxVal - minVal
+        if (span < 1e-6) {
+            minVal -= 1.0
+            maxVal += 1.0
+        }
+        val effectiveSpan = maxVal - minVal
+        val padY = 1
+        val drawH = (h - padY * 2).coerceAtLeast(1)
+
+        fun mapY(v: Double): Int {
+            val norm = ((v - minVal) / effectiveSpan).coerceIn(0.0, 1.0)
+            return (padY + ((1.0 - norm) * drawH)).roundToInt().coerceIn(0, h - 1)
+        }
+
+        val baselineY = mapY(0.0)
+        if (clean.size == 1) {
+            val y = mapY(clean[0])
+            return SparklineLayout(
+                baselineY = baselineY,
+                segments = listOf(SparklineSegment(0, y, w - 1, y, clean[0] >= 0.0)),
+                minValue = minVal,
+                maxValue = maxVal,
+            )
+        }
+
+        val segments = ArrayList<SparklineSegment>(clean.size - 1)
+        val lastIdx = clean.size - 1
+        for (i in 0 until lastIdx) {
+            val x0 = ((i.toDouble() / lastIdx.toDouble()) * (w - 1)).roundToInt().coerceIn(0, w - 1)
+            val x1 = (((i + 1).toDouble() / lastIdx.toDouble()) * (w - 1)).roundToInt().coerceIn(0, w - 1)
+            val y0 = mapY(clean[i])
+            val y1 = mapY(clean[i + 1])
+            segments.add(
+                SparklineSegment(
+                    x0 = x0,
+                    y0 = y0,
+                    x1 = x1,
+                    y1 = y1,
+                    isPositive = clean[i + 1] >= clean[i],
+                ),
+            )
+        }
+        return SparklineLayout(
+            baselineY = baselineY,
+            segments = segments,
+            minValue = minVal,
+            maxValue = maxVal,
+        )
+    }
+}
