@@ -31,7 +31,6 @@ class AboutDebugRedactionTest {
                 themeId = "dark",
                 maxActiveOrders = 14,
                 bazaarQuoteCount = 1217,
-                auctionListingCount = 500,
                 passingFlipCount = 118,
                 hasCoflnetToken = true,
                 hasApiKey = true,

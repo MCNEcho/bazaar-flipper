@@ -8,10 +8,12 @@ import com.bazaarflipper.client.CapturedSlot
 import com.bazaarflipper.client.ClassifiedBazaarScreen
 import com.bazaarflipper.client.ScreenCaptureCodec
 import com.bazaarflipper.config.BazaarTaxTier
+import com.bazaarflipper.config.FlipSpeed
 import com.bazaarflipper.config.ModConfig
 import com.bazaarflipper.config.definitions.SettingCategory
 import com.bazaarflipper.config.definitions.SettingRegistry
 import com.bazaarflipper.config.model.AppConfig
+import com.bazaarflipper.config.model.FilterPreset
 import com.bazaarflipper.profit.RealizedProfitLedger
 import com.bazaarflipper.ui.screens.SettingsSession
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -42,46 +44,31 @@ class LivePolishAndLimitsTest {
     }
 
     @Test
-    fun `PurseOptimizer scales aggressively across purse tiers while preserving safety invariants`() {
-        val base = ModConfig(
-            bazaarFlipperUpgrade = BazaarTaxTier.TIER_2,
-            fuckItWeBallMode = true,
-            excludeGardenMutations = true,
-            requireVerifiedBazaarCatalog = true,
-            requireLivePurseForAutoBuy = true,
-            dailyBazaarLimitCoins = 15_000_000_000.0,
+    fun `Plug-and-play profit presets configure full trading profile and cap slots by BazaarTaxTier`() {
+        val base = AppConfig(
+            general = AppConfig().general.copy(bazaarFlipperUpgrade = BazaarTaxTier.NONE),
         )
+        val highTicket = FlipPresets.applyPreset(base, FilterPreset.HIGH_MARGIN)
+        assertEquals(FilterPreset.HIGH_MARGIN, highTicket.filters.activePreset)
+        assertEquals(5_000.0, highTicket.filters.minMarginCoins, 1e-9)
+        assertEquals(2.0, highTicket.filters.minMarginPercent, 1e-9)
+        assertEquals(15.0, highTicket.filters.minHourlyVolume, 1e-9)
+        assertEquals(350_000.0, highTicket.filters.minEstimatedProfitPerHour, 1e-9)
+        assertEquals(6, highTicket.orders.maxActiveOrders)
+        assertEquals(60L, highTicket.orders.outbidRelistCooldownSec)
+        assertEquals(0.25, highTicket.filters.budgetFractionOfPurse, 1e-9)
+        assertTrue(highTicket.filters.excludeManipulatedFlips)
 
-        val p1M = PurseOptimizer.optimizeForPurse(base, 1_000_000.0)
-        val p20M = PurseOptimizer.optimizeForPurse(base, 20_000_000.0)
-        val p100M = PurseOptimizer.optimizeForPurse(base, 100_000_000.0)
-        val p500M = PurseOptimizer.optimizeForPurse(base, 500_000_000.0)
+        val fast = FlipPresets.applyPreset(base, FilterPreset.HIGH_VOLUME)
+        assertEquals(10, fast.orders.maxActiveOrders)
+        assertEquals(150.0, fast.filters.minHourlyVolume, 1e-9)
+        assertEquals(35L, fast.orders.outbidRelistCooldownSec)
 
-        assertEquals(14, p1M.maxActiveOrders)
-        assertEquals(14, p20M.maxActiveOrders)
-        assertEquals(14, p100M.maxActiveOrders)
-        assertEquals(14, p500M.maxActiveOrders)
-
-        // User-managed maxActiveOrders is preserved even with FIWB enabled, capped by upgrade tier
-        assertEquals(10, PurseOptimizer.optimizeForPurse(base.copy(maxActiveOrders = 10), 500_000_000.0).maxActiveOrders)
-        assertEquals(21, PurseOptimizer.optimizeForPurse(base.copy(bazaarFlipperUpgrade = BazaarTaxTier.TIER_1, maxActiveOrders = 25), 500_000_000.0).maxActiveOrders)
-
-        assertTrue(p500M.minMarginPercent < p100M.minMarginPercent)
-        assertTrue(p100M.minMarginPercent < p20M.minMarginPercent)
-        assertTrue(p20M.minMarginPercent < p1M.minMarginPercent)
-        assertTrue(p500M.maxOrderBudgetCoins > p1M.maxOrderBudgetCoins)
-
-        for (opt in listOf(p1M, p20M, p100M, p500M)) {
-            assertEquals(BazaarTaxTier.TIER_2, opt.bazaarFlipperUpgrade)
-            assertTrue(opt.excludeGardenMutations)
-            assertTrue(opt.requireVerifiedBazaarCatalog)
-            assertTrue(opt.requireLivePurseForAutoBuy)
-            assertEquals(15_000_000_000.0, opt.dailyBazaarLimitCoins, 1e-6)
-        }
-
-        // Disabled mode returns base untouched
-        val off = base.copy(fuckItWeBallMode = false, maxActiveOrders = 7, minMarginPercent = 3.3)
-        assertEquals(off, PurseOptimizer.optimizeForPurse(off, 500_000_000.0))
+        // Custom preset preserves user's numbers untouched
+        val custom = FlipPresets.applyPreset(highTicket, FilterPreset.CUSTOM)
+        assertEquals(FilterPreset.CUSTOM, custom.filters.activePreset)
+        assertEquals(5_000.0, custom.filters.minMarginCoins, 1e-9)
+        assertEquals(6, custom.orders.maxActiveOrders)
     }
 
     @Test
@@ -101,7 +88,8 @@ class LivePolishAndLimitsTest {
             pricePerUnit = 400.0,
             isFilled = true,
             rawTitle = "BUY Enchanted Wheat",
-            lore = listOf("Filled: 10/10 (100%)"),
+            lore = listOf("Filled: 10/10 100%!", "You have 10 items to claim!"),
+            hasClaimable = true,
         )
         val invWheat = CapturedSlot(
             slotIndex = 60,
@@ -115,28 +103,32 @@ class LivePolishAndLimitsTest {
 
         val ledger = RealizedProfitLedger(clockMs = { 10_000L })
         var nowMs = 1_000L
+        var invCount = 0
         val engine = BazaarAutomationEngine(
             clockMs = { nowMs },
             actionDelayMsProvider = { 50L },
             livePurseProvider = { 50_000_000.0 },
+            inventoryItemCountProvider = { name -> if (name == "Enchanted Wheat") invCount else 0 },
             onTradeVolumeRecorded = { ledger.recordTradeVolume(it, nowMs) },
-            onOrderFilledOrFlipped = { side, name, qty, price ->
-                if (side == "BUY") ledger.recordBuyFill(name, qty, price, nowMs, countDailyVolume = false)
-                else ledger.recordSellFill(name, qty, price, 0.0125, nowMs, countDailyVolume = false)
+            onOrderClaimed = { side, name, qty, totalCoins, unitPrice ->
+                if (side == "BUY") ledger.recordBuyFillWithTotalCoins(name, qty, totalCoins, nowMs, countDailyVolume = false)
+                else ledger.recordSellFillNetProceeds(name, qty, totalCoins, unitPrice, 0.0125, nowMs, countDailyVolume = false)
             },
         )
 
         engine.startAutoFlipPortfolio { emptyList() }
         assertEquals("bz", (engine.tick(null, false) as AutomationAction.SendCommand).command)
 
-        // Default useFlipOrderOnFullFill=false MUST Left-click (button=0), NEVER Right-click Flip Order!
+        // Left-click (button=0) claims filled BUY directly!
         nowMs += 100L
         val claimClick = engine.tick(ordersBase.copy(activeOrders = listOf(filledBuy)), false) as AutomationAction.ClickSlot
         assertEquals(19, claimClick.slotIndex)
         assertEquals(0, claimClick.button)
         assertFalse(claimClick.shift)
 
-        // No inventory item yet on MANAGE_ORDERS -> clicks Go Back (30) to Bazaar (past 1.1s escrow delay)
+        // Items arrive in inventory + [Bazaar] Claimed chat arrives -> clicks Go Back (30) to Bazaar!
+        invCount = 10
+        engine.onChatMessage("[Bazaar] Claimed 10x Enchanted Wheat worth 4,000.0 coins bought for 400.0 each!")
         nowMs += 1_200L
         val goBack = engine.tick(ordersBase.copy(activeOrders = emptyList(), playerInventorySlots = emptyList()), false) as AutomationAction.ClickSlot
         assertEquals(30, goBack.slotIndex)
@@ -192,7 +184,7 @@ class LivePolishAndLimitsTest {
         )
 
         assertNull(engine.startBuyOrder("Wheat", 10, confirmBuy.confirmUnitPrice!!))
-        engine.onChatMessage("You are placing orders too fast! Please wait 1 minute.")
+        engine.onChatMessage("[Bazaar] Placing orders is on cooldown for up to 1 minute!")
         val st = engine.status()
         assertTrue(st.cooldownRemainingSec >= 60, "Expected >=60s cooldown, got ${st.cooldownRemainingSec}s")
 
@@ -217,24 +209,26 @@ class LivePolishAndLimitsTest {
     }
 
     @Test
-    fun `showAdvancedSettings false hides advancedOnly specs while search still finds them`() {
+    fun `developerMode false hides advancedOnly specs while search still finds them`() {
         val simpleSession = SettingsSession(AppConfig())
-        assertTrue(simpleSession.currentConfig.general.fuckItWeBallMode)
-        assertFalse(simpleSession.currentConfig.general.showAdvancedSettings)
+        assertFalse(simpleSession.currentConfig.general.developerMode)
 
         val flipVisible = simpleSession.visibleSpecs(SettingCategory.FLIP_FINDER).map { it.id }
         assertFalse("filters.maxSpreadRatio" in flipVisible)
-        assertTrue("filters.minMarginPercent" in flipVisible)
+        assertFalse("filters.minMarginPercent" in flipVisible)
+        assertTrue("filters.favoritesOnly" in flipVisible)
         assertTrue("filters.excludeGardenMutations" in flipVisible)
 
-        // Search ALWAYS finds advancedOnly specs even when Simple mode is on!
+        // Search ALWAYS finds developer-only specs even when Developer Mode is off!
         val hits = simpleSession.search("spread ratio").map { it.id }
         assertTrue("filters.maxSpreadRatio" in hits)
 
-        // Turning showAdvancedSettings on reveals everything!
-        val advSession = SettingsSession(AppConfig(general = AppConfig().general.copy(showAdvancedSettings = true)))
-        assertTrue("filters.maxSpreadRatio" in advSession.visibleSpecs(SettingCategory.FLIP_FINDER).map { it.id })
-        assertTrue(SettingRegistry.byId("general.fuckItWeBallMode") != null)
-        assertTrue(SettingRegistry.byId("general.showAdvancedSettings") != null)
+        // Turning developerMode on reveals everything!
+        val devSession = SettingsSession(AppConfig(general = AppConfig().general.copy(developerMode = true)))
+        assertTrue("filters.maxSpreadRatio" in devSession.visibleSpecs(SettingCategory.FLIP_FINDER).map { it.id })
+        assertTrue("filters.minMarginPercent" in devSession.visibleSpecs(SettingCategory.FLIP_FINDER).map { it.id })
+        assertTrue(SettingRegistry.byId("general.developerMode") != null)
+        assertEquals(FlipSpeed.NORMAL.actionDelayMs, simpleSession.currentConfig.effectiveActionDelayMs)
+        assertEquals(FlipSpeed.NORMAL.actionDelayMs, devSession.currentConfig.effectiveActionDelayMs)
     }
 }

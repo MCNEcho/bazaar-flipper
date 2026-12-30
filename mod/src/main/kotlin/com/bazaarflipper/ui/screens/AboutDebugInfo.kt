@@ -16,7 +16,6 @@ data class DebugInfoInput(
     val themeId: String,
     val maxActiveOrders: Int,
     val bazaarQuoteCount: Int,
-    val auctionListingCount: Int,
     val passingFlipCount: Int,
     val hasCoflnetToken: Boolean,
     val hasApiKey: Boolean,
@@ -44,7 +43,6 @@ object AboutDebugInfo {
             appendLine("theme_id: ${input.themeId}")
             appendLine("max_active_orders: ${input.maxActiveOrders}")
             appendLine("bazaar_quotes: ${input.bazaarQuoteCount}")
-            appendLine("auction_listings: ${input.auctionListingCount}")
             appendLine("passing_flips: ${input.passingFlipCount}")
             appendLine("coflnet_token: ${if (input.hasCoflnetToken) "configured" else "none"}")
             append("api_key: ${if (input.hasApiKey) "configured" else "none"}")

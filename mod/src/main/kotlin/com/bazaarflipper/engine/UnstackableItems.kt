@@ -28,7 +28,7 @@ object UnstackableItems {
         "PRECURSOR_EYE",
     )
 
-    fun isUnstackableItem(
+    fun isEnchantedBook(
         itemName: String,
         itemId: String? = null,
         mcItemId: String? = null,
@@ -38,14 +38,28 @@ object UnstackableItems {
         }
         val normId = itemId?.trim()?.uppercase(Locale.ROOT)
         if (normId != null) {
-            if (normId in KNOWN_UNSTACKABLE_IDS) return true
             if (normId.startsWith("ENCHANTMENT_")) return true
-            if (normId.endsWith("_MASTER_STAR")) return true
-            if (normId.endsWith("_POTATO_BOOK")) return true
+            if (normId.endsWith("_POTATO_BOOK") || normId == "BOOK_OF_STATS" || normId == "JALAPENO_BOOK") return true
         }
         val trimmedName = itemName.trim()
         if (ENCHANT_TIER_REGEX.matches(trimmedName)) {
             return true
+        }
+        return false
+    }
+
+    fun isUnstackableItem(
+        itemName: String,
+        itemId: String? = null,
+        mcItemId: String? = null,
+    ): Boolean {
+        if (isEnchantedBook(itemName, itemId, mcItemId)) {
+            return true
+        }
+        val normId = itemId?.trim()?.uppercase(Locale.ROOT)
+        if (normId != null) {
+            if (normId in KNOWN_UNSTACKABLE_IDS) return true
+            if (normId.endsWith("_MASTER_STAR")) return true
         }
         return false
     }

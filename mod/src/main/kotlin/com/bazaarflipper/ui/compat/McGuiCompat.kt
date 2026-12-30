@@ -225,7 +225,12 @@ object McGuiCompat {
 
     fun playClickSound(volume: Float = 0.6f, pitch: Float = 1.0f, client: Minecraft = Minecraft.getInstance()) {
         if (volume <= 0f) return
-        client.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, pitch))
+        client.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), pitch, volume.coerceIn(0f, 1f)))
+    }
+
+    fun playAlertSound(volume: Float = 0.8f, pitch: Float = 1.15f, client: Minecraft = Minecraft.getInstance()) {
+        if (volume <= 0f) return
+        client.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, pitch, volume.coerceIn(0f, 1f)))
     }
 
     fun openPath(path: Path) {

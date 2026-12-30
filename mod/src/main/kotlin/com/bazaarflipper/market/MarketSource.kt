@@ -38,6 +38,12 @@ data class BazaarQuote(
     /** Highest active Buy Order price (what a player receives when instant-selling). */
     val instantSellPrice: Double
         get() = buyOrderPrice
+
+    fun isStale(
+        nowMillis: Long = System.currentTimeMillis(),
+        staleThresholdSec: Int = MarketSnapshot.DEFAULT_STALE_THRESHOLD_SEC,
+    ): Boolean = capturedAtEpochMs > 0L &&
+        (nowMillis - capturedAtEpochMs).coerceAtLeast(0L) >= staleThresholdSec.coerceAtLeast(0).toLong() * 1_000L
 }
 
 data class MarketSnapshot(
@@ -47,8 +53,11 @@ data class MarketSnapshot(
     val apiLastUpdatedEpochMs: Long = 0L,
     val nextRecommendedPollEpochMs: Long = 0L,
 ) {
+    fun freshnessEpochMs(): Long =
+        if (apiLastUpdatedEpochMs > 0L) apiLastUpdatedEpochMs else capturedAtEpochMs
+
     fun ageMillis(nowMillis: Long = System.currentTimeMillis()): Long =
-        (nowMillis - capturedAtEpochMs).coerceAtLeast(0L)
+        (nowMillis - freshnessEpochMs()).coerceAtLeast(0L)
 
     fun isStale(
         nowMillis: Long = System.currentTimeMillis(),

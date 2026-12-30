@@ -1,6 +1,7 @@
 package com.bazaarflipper.engine
 
 import com.bazaarflipper.config.FlipSortBy
+import com.bazaarflipper.config.FlipStyle
 import com.bazaarflipper.config.model.AppConfig
 import com.bazaarflipper.config.model.FilterPreset
 import com.bazaarflipper.config.model.FilterPresetValues
@@ -9,48 +10,64 @@ import com.bazaarflipper.market.GuiBazaarMarketSource
 
 object FlipPresets {
     val EDITABLE_PRESETS: List<FilterPreset> = listOf(
-        FilterPreset.SAFE,
         FilterPreset.BALANCED,
         FilterPreset.HIGH_MARGIN,
+        FilterPreset.SAFE,
         FilterPreset.HIGH_VOLUME,
     )
 
     val DEFAULT_BUILT_IN_PRESETS: Map<String, FilterPresetValues> = linkedMapOf(
-        FilterPreset.SAFE.name to FilterPresetValues(
-            minMarginCoins = 250.0,
-            minMarginPercent = 2.0,
-            minHourlyVolume = 100.0,
-            minEstimatedProfitPerHour = 250_000.0,
-            estimatedFillShare = 0.12,
-            maxSpreadRatio = 4.0,
-            excludeManipulatedFlips = true,
-        ),
         FilterPreset.BALANCED.name to FilterPresetValues(
             minMarginCoins = 100.0,
-            minMarginPercent = 0.6,
-            minHourlyVolume = 40.0,
-            minEstimatedProfitPerHour = 150_000.0,
+            minMarginPercent = 0.5,
+            minHourlyVolume = 15.0,
+            minEstimatedProfitPerHour = 100_000.0,
             estimatedFillShare = 0.15,
-            maxSpreadRatio = 10.0,
-            excludeManipulatedFlips = false,
+            maxSpreadRatio = 1.35,
+            excludeManipulatedFlips = true,
+            maxActiveOrders = 8,
+            outbidRelistCooldownSec = 45L,
+            budgetFractionOfPurse = 0.20,
+            flipStyle = FlipStyle.ACTIVE,
         ),
         FilterPreset.HIGH_MARGIN.name to FilterPresetValues(
-            minMarginCoins = 500.0,
-            minMarginPercent = 4.0,
+            minMarginCoins = 5_000.0,
+            minMarginPercent = 2.0,
             minHourlyVolume = 15.0,
-            minEstimatedProfitPerHour = 200_000.0,
+            minEstimatedProfitPerHour = 350_000.0,
             estimatedFillShare = 0.12,
-            maxSpreadRatio = 15.0,
-            excludeManipulatedFlips = false,
+            maxSpreadRatio = 1.50,
+            excludeManipulatedFlips = true,
+            maxActiveOrders = 6,
+            outbidRelistCooldownSec = 60L,
+            budgetFractionOfPurse = 0.25,
+            flipStyle = FlipStyle.ACTIVE,
+        ),
+        FilterPreset.SAFE.name to FilterPresetValues(
+            minMarginCoins = 250.0,
+            minMarginPercent = 1.5,
+            minHourlyVolume = 80.0,
+            minEstimatedProfitPerHour = 300_000.0,
+            estimatedFillShare = 0.12,
+            maxSpreadRatio = 1.25,
+            excludeManipulatedFlips = true,
+            maxActiveOrders = 6,
+            outbidRelistCooldownSec = 60L,
+            budgetFractionOfPurse = 0.18,
+            flipStyle = FlipStyle.ACTIVE,
         ),
         FilterPreset.HIGH_VOLUME.name to FilterPresetValues(
             minMarginCoins = 50.0,
-            minMarginPercent = 0.4,
-            minHourlyVolume = 200.0,
-            minEstimatedProfitPerHour = 200_000.0,
+            minMarginPercent = 0.6,
+            minHourlyVolume = 150.0,
+            minEstimatedProfitPerHour = 250_000.0,
             estimatedFillShare = 0.20,
-            maxSpreadRatio = 8.0,
-            excludeManipulatedFlips = false,
+            maxSpreadRatio = 1.28,
+            excludeManipulatedFlips = true,
+            maxActiveOrders = 10,
+            outbidRelistCooldownSec = 35L,
+            budgetFractionOfPurse = 0.15,
+            flipStyle = FlipStyle.ACTIVE,
         ),
     )
 
@@ -71,8 +88,15 @@ object FlipPresets {
             ?: DEFAULT_BUILT_IN_PRESETS.getValue(FilterPreset.BALANCED.name)
 
     fun applyPreset(config: AppConfig, preset: FilterPreset): AppConfig {
+        if (preset == FilterPreset.CUSTOM) {
+            return config.copy(filters = config.filters.copy(activePreset = FilterPreset.CUSTOM))
+        }
         val values = valuesFor(config, preset)
+        val maxTierSlots = config.general.bazaarFlipperUpgrade.maxBazaarOrderSlots
         return config.copy(
+            general = config.general.copy(
+                flipStyle = values.flipStyle,
+            ),
             filters = config.filters.copy(
                 activePreset = preset,
                 minMarginCoins = values.minMarginCoins,
@@ -82,8 +106,43 @@ object FlipPresets {
                 estimatedFillShare = values.estimatedFillShare,
                 maxSpreadRatio = values.maxSpreadRatio,
                 excludeManipulatedFlips = values.excludeManipulatedFlips,
+                budgetFractionOfPurse = values.budgetFractionOfPurse,
+            ),
+            orders = config.orders.copy(
+                maxActiveOrders = values.maxActiveOrders.coerceIn(1, maxTierSlots),
+                outbidRelistCooldownSec = values.outbidRelistCooldownSec,
             ),
         )
+    }
+
+    fun matchesPreset(config: AppConfig, preset: FilterPreset): Boolean {
+        if (preset == FilterPreset.CUSTOM) return false
+        val v = valuesFor(config, preset)
+        val f = config.filters
+        val o = config.orders
+        val maxTierSlots = config.general.bazaarFlipperUpgrade.maxBazaarOrderSlots
+        fun close(a: Double, b: Double): Boolean = kotlin.math.abs(a - b) < 1e-6
+        return close(f.minMarginCoins, v.minMarginCoins) &&
+            close(f.minMarginPercent, v.minMarginPercent) &&
+            close(f.minHourlyVolume, v.minHourlyVolume) &&
+            close(f.minEstimatedProfitPerHour, v.minEstimatedProfitPerHour) &&
+            close(f.estimatedFillShare, v.estimatedFillShare) &&
+            close(f.maxSpreadRatio, v.maxSpreadRatio) &&
+            f.excludeManipulatedFlips == v.excludeManipulatedFlips &&
+            close(f.budgetFractionOfPurse, v.budgetFractionOfPurse) &&
+            o.maxActiveOrders == v.maxActiveOrders.coerceIn(1, maxTierSlots) &&
+            o.outbidRelistCooldownSec == v.outbidRelistCooldownSec &&
+            config.general.flipStyle == v.flipStyle
+    }
+
+    fun syncActivePreset(config: AppConfig): AppConfig {
+        val current = config.filters.activePreset
+        if (current != FilterPreset.CUSTOM && matchesPreset(config, current)) {
+            return config
+        }
+        val matched = EDITABLE_PRESETS.firstOrNull { matchesPreset(config, it) }
+        val next = matched ?: FilterPreset.CUSTOM
+        return if (next == current) config else config.copy(filters = config.filters.copy(activePreset = next))
     }
 
     fun saveCurrentToPreset(config: AppConfig, preset: FilterPreset): AppConfig {
@@ -99,6 +158,10 @@ object FlipPresets {
             estimatedFillShare = f.estimatedFillShare,
             maxSpreadRatio = f.maxSpreadRatio,
             excludeManipulatedFlips = f.excludeManipulatedFlips,
+            maxActiveOrders = config.orders.maxActiveOrders,
+            outbidRelistCooldownSec = config.orders.outbidRelistCooldownSec,
+            budgetFractionOfPurse = f.budgetFractionOfPurse,
+            flipStyle = config.general.flipStyle,
         )
         return config.copy(filters = f.copy(activePreset = preset, presets = updatedPresets))
     }

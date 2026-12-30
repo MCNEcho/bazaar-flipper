@@ -217,7 +217,7 @@ object FlipHudOverlay {
                         lines.add(row to if (idx == 0) palette.bazaarProfit else palette.primaryText)
                     }
                 }
-                lines.add("[G] Start/Stop  [P] Pause  [B] Menu" to palette.mutedText)
+                lines.add("[G] Start/Stop  [P] Pause  [K] Stop  [B] Menu" to palette.mutedText)
                 lines
             }
             HudBoxId.ACTIVE_ORDERS -> {
@@ -225,6 +225,7 @@ object FlipHudOverlay {
                 lines.add("Orders: ${autoStatus.activeOrdersCount}/${cfg.maxActiveOrders} (${cfg.flipSpeed})" to palette.accent)
                 when {
                     autoStatus.dailyLimitPaused -> lines.add("Daily limit reached" to palette.warning)
+                    autoStatus.marketDataStale -> lines.add("Market data stale (buys paused)" to palette.staleData)
                     autoStatus.paused -> lines.add("Paused — orders kept open" to palette.warning)
                     autoStatus.cooldownRemainingSec > 0 -> lines.add("Cooldown: ${autoStatus.cooldownRemainingSec}s" to palette.warning)
                     autoStatus.thinkRemainingSec > 0 -> lines.add("Thinking: ${autoStatus.thinkRemainingSec}s" to palette.info)
@@ -244,7 +245,17 @@ object FlipHudOverlay {
             }
             HudBoxId.SESSION_PROFIT -> {
                 val lines = ArrayList<Pair<String, Int>>(4)
-                lines.add("Profit: ${BazaarClientController.formatCompact(profit.sessionRealizedProfit)} (${BazaarClientController.formatCompact(profit.realizedProfitPerHour)}/h)" to palette.bazaarProfit)
+                val profitCol = when {
+                    profit.sessionRealizedProfit < 0.0 -> palette.error
+                    profit.sessionRealizedProfit > 0.0 -> palette.bazaarProfit
+                    else -> palette.mutedText
+                }
+                val rateLabel = if (profit.activeRunSeconds >= 10.0) {
+                    "${BazaarClientController.formatSignedCompact(profit.realizedProfitPerHour)}/h"
+                } else {
+                    "0/h"
+                }
+                lines.add("Profit: ${BazaarClientController.formatSignedCompact(profit.sessionRealizedProfit)} ($rateLabel)" to profitCol)
                 lines.add("Est: ${BazaarClientController.formatCompact(pred.conservativeCoinsPerHour)}-${BazaarClientController.formatCompact(pred.optimisticCoinsPerHour)}/h" to palette.info)
                 val hrsLeft = profit.estimatedHoursToDailyLimit?.let { String.format(Locale.US, " ~%.1fh", it) } ?: ""
                 lines.add("Limit: ${BazaarClientController.formatCompact(profit.dailyLimitRemainingCoins)}$hrsLeft" to palette.mutedText)
@@ -257,7 +268,7 @@ object FlipHudOverlay {
                 val syncSec = BazaarClientController.secondsUntilNextApiSync()
                 val out = ArrayList<Pair<String, Int>>(3)
                 out.add("${cfg.marketSourceMode}/$navShort • ${cfg.bazaarFlipperUpgrade.taxPercent}%" to palette.accent)
-                out.add("BZ:${BazaarClientController.bazaarCount()} AH:${BazaarClientController.auctionCount()} • $ageText" to if (stale) palette.staleData else palette.mutedText)
+                out.add("BZ:${BazaarClientController.bazaarCount()} • $ageText" to if (stale) palette.staleData else palette.mutedText)
                 if (syncSec > 0 || samplePreview) {
                     val s = if (syncSec > 0) syncSec else 11
                     out.add("Next API sync in ${s}s" to palette.info)

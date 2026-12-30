@@ -2,8 +2,8 @@ package com.bazaarflipper.config.model
 
 import com.bazaarflipper.config.BazaarNavigationMode
 import com.bazaarflipper.config.BazaarTaxTier
-import com.bazaarflipper.config.FlipSpeed
 import com.bazaarflipper.config.FlipSortBy
+import com.bazaarflipper.config.FlipSpeed
 import com.bazaarflipper.config.FlipStyle
 import com.bazaarflipper.config.MarketSourceMode
 import com.bazaarflipper.config.ModConfig
@@ -12,22 +12,12 @@ import kotlinx.serialization.Serializable
 import java.net.URI
 
 @Serializable
-enum class FlipSortMode {
-    SCORE,
-    NET_PROFIT,
-    ROI_PERCENT,
-    HOURLY_VOLUME,
-    EST_PROFIT_PER_HOUR,
-    ITEM_NAME,
-}
-
-@Serializable
-enum class FilterPreset {
-    CUSTOM,
-    SAFE,
-    BALANCED,
-    HIGH_MARGIN,
-    HIGH_VOLUME,
+enum class FilterPreset(val displayName: String) {
+    CUSTOM("Custom"),
+    SAFE("Safe & Steady"),
+    BALANCED("Max Profit"),
+    HIGH_MARGIN("High-Ticket"),
+    HIGH_VOLUME("Fast Turnover"),
 }
 
 @Serializable
@@ -51,23 +41,12 @@ enum class UiDensity {
 }
 
 @Serializable
-enum class GraphStyle {
-    LINE,
-    AREA,
-    BAR,
-    STEP,
-    SPARKLINE,
-}
-
-@Serializable
 data class GeneralConfig(
     val bazaarFlipperUpgrade: BazaarTaxTier = BazaarTaxTier.NONE,
-    val onboardingCompleted: Boolean = false,
-    val activeProfileName: String = "Default",
     val compactNumbers: Boolean = true,
     val showItemIcons: Boolean = true,
-    val fuckItWeBallMode: Boolean = true,
-    val showAdvancedSettings: Boolean = false,
+    val developerMode: Boolean = false,
+    val quickSetupShown: Boolean = false,
     val flipStyle: FlipStyle = FlipStyle.ACTIVE,
     val flipSpeed: FlipSpeed = FlipSpeed.NORMAL,
 )
@@ -80,7 +59,11 @@ data class FilterPresetValues(
     val minEstimatedProfitPerHour: Double,
     val estimatedFillShare: Double,
     val maxSpreadRatio: Double,
-    val excludeManipulatedFlips: Boolean = false,
+    val excludeManipulatedFlips: Boolean = true,
+    val maxActiveOrders: Int = 8,
+    val outbidRelistCooldownSec: Long = 45L,
+    val budgetFractionOfPurse: Double = 0.20,
+    val flipStyle: FlipStyle = FlipStyle.ACTIVE,
 )
 
 @Serializable
@@ -94,49 +77,54 @@ data class TableColumnConfig(
 data class FilterConfig(
     val minMarginCoins: Double = 100.0,
     val minMarginPercent: Double = 0.5,
-    val minHourlyVolume: Double = 5.0,
+    val minHourlyVolume: Double = 15.0,
     val preferKnownVolume: Boolean = true,
     val estimatedFillShare: Double = 0.15,
     val minEstimatedProfitPerHour: Double = 100_000.0,
+    val minEstimatedTotalProfitCoins: Double = 0.0,
     val maxOrderBudgetCoins: Double = 50_000_000.0,
     val budgetFractionOfPurse: Double = 0.20,
-    val maxSpreadRatio: Double = 10.0,
+    val pinnedItemScoreBoost: Double = 1.5,
+    val maxSpreadRatio: Double = 1.35,
     val minOrderCount: Int = 1,
     val applyUndercut: Boolean = true,
     val requireVerifiedBazaarCatalog: Boolean = true,
     val excludeGardenMutations: Boolean = true,
+    val excludeEssence: Boolean = false,
+    val excludeUnstackables: Boolean = false,
+    val excludeEnchantedBooks: Boolean = false,
     val maxResults: Int = 20,
     val maxPricePerItem: Double = 0.0,
     val orderSizeLimit: Int = 71_680,
-    val sortMode: FlipSortMode = FlipSortMode.SCORE,
     val sortBy: FlipSortBy = FlipSortBy.SCORE,
     val sortAscending: Boolean = false,
     val activePreset: FilterPreset = FilterPreset.BALANCED,
     val allowedCategories: Set<String> = emptySet(),
-    val excludedCategories: Set<String> = emptySet(),
     val favoritesOnly: Boolean = false,
     val blacklist: Set<String> = emptySet(),
-    val watchlist: Set<String> = emptySet(),
     val manipulationWarningEnabled: Boolean = true,
     val manipulationDeviationPercent: Double = 12.0,
     val manipulationMinVolume: Double = 25.0,
-    val excludeManipulatedFlips: Boolean = false,
+    val excludeManipulatedFlips: Boolean = true,
     val presets: Map<String, FilterPresetValues> = FlipPresets.DEFAULT_BUILT_IN_PRESETS,
 )
 
 @Serializable
 data class OrdersAndAutomationConfig(
     val bazaarNavigationMode: BazaarNavigationMode = BazaarNavigationMode.SEARCH_SIGN,
-    val maxActiveOrders: Int = 14,
+    val maxActiveOrders: Int = 8,
     val requireLivePurseForAutoBuy: Boolean = true,
     val confirmPriceTolerancePercent: Double = 10.0,
     val minOrderAgeBeforeCancelSec: Long = 300L,
-    val outbidRelistCooldownSec: Long = 20L,
+    val outbidRelistCooldownSec: Long = 45L,
     val orderCancelMinutesPerMillion: Double = 15.0,
     val cancelSuppressSec: Long = 30L,
-    val actionDelayMs: Long = 350L,
+    val actionDelayMs: Long = FlipSpeed.NORMAL.actionDelayMs,
     val thinkPauseEnabled: Boolean = true,
-    val useFlipOrderOnFullFill: Boolean = false,
+    val backgroundRunAndUngrabMouse: Boolean = true,
+    val alertOnAutomationPause: Boolean = true,
+    val humanizedPacingEnabled: Boolean = true,
+    val naturalBreaksEnabled: Boolean = false,
     val dailyBazaarLimitCoins: Double = 15_000_000_000.0,
     val maxRelistLossPercent: Double = 5.0,
     val maxActiveOrdersPerItem: Int = 1,
@@ -153,9 +141,6 @@ data class DataSourceConfig(
     val apiBaseUrl: String = "https://api.hypixel.net",
     val apiKey: String = "",
     val bazaarApiPollIntervalSec: Int = 15,
-    val auctionApiEnabled: Boolean = true,
-    val auctionApiPollIntervalSec: Int = 60,
-    val auctionMaxPagesPerPoll: Int = 50,
     val staleDataThresholdSec: Int = 120,
     val requestTimeoutSec: Int = 15,
     val historyRetentionMinutes: Int = 180,
@@ -178,7 +163,6 @@ data class HudLayoutConfig(
     val enabled: Boolean = true,
     val hideInF1: Boolean = true,
     val hideInF3: Boolean = true,
-    val hideOutsideSkyBlock: Boolean = false,
     val hideInMenus: Boolean = false,
     val snapEnabled: Boolean = true,
     val showGrid: Boolean = false,
@@ -203,20 +187,6 @@ data class HudLayoutConfig(
         offsetY = -8,
         rowCount = 3,
     ),
-    val watchlist: HudElementConfig = HudElementConfig(
-        visible = false,
-        anchor = HudAnchor.MIDDLE_LEFT,
-        offsetX = 8,
-        offsetY = 0,
-        rowCount = 5,
-    ),
-    val miniGraph: HudElementConfig = HudElementConfig(
-        visible = false,
-        anchor = HudAnchor.BOTTOM_LEFT,
-        offsetX = 8,
-        offsetY = -36,
-        rowCount = 1,
-    ),
     val dataAge: HudElementConfig = HudElementConfig(
         visible = true,
         anchor = HudAnchor.TOP_RIGHT,
@@ -234,72 +204,7 @@ data class AppearanceConfig(
     val blurEnabled: Boolean = true,
     val roundedCorners: Boolean = true,
     val density: UiDensity = UiDensity.COZY,
-    val animationsEnabled: Boolean = true,
     val reduceMotion: Boolean = false,
-)
-
-@Serializable
-data class GraphConfig(
-    val defaultStyle: GraphStyle = GraphStyle.LINE,
-    val defaultWindowMinutes: Int = 60,
-    val maxSamplesPerItem: Int = 720,
-    val showGridLines: Boolean = true,
-    val showLegend: Boolean = true,
-    val showTradeMarkers: Boolean = true,
-    val smoothingEnabled: Boolean = false,
-    val pauseUpdates: Boolean = false,
-)
-
-@Serializable
-data class AlertChannelConfig(
-    val enabled: Boolean = false,
-    val toast: Boolean = true,
-    val chat: Boolean = false,
-    val title: Boolean = false,
-    val sound: Boolean = false,
-)
-
-@Serializable
-data class AlertConfig(
-    val enabled: Boolean = true,
-    val suppressOnStaleData: Boolean = true,
-    val cooldownSec: Int = 30,
-    val soundVolume: Double = 0.6,
-    val orderFilled: AlertChannelConfig = AlertChannelConfig(
-        enabled = true,
-        toast = true,
-        chat = true,
-        title = false,
-        sound = true,
-    ),
-    val outbid: AlertChannelConfig = AlertChannelConfig(
-        enabled = true,
-        toast = true,
-        chat = true,
-        title = false,
-        sound = false,
-    ),
-    val targetPrice: AlertChannelConfig = AlertChannelConfig(
-        enabled = false,
-        toast = true,
-        chat = false,
-        title = false,
-        sound = false,
-    ),
-    val marginThreshold: AlertChannelConfig = AlertChannelConfig(
-        enabled = false,
-        toast = true,
-        chat = false,
-        title = false,
-        sound = false,
-    ),
-    val priceSpike: AlertChannelConfig = AlertChannelConfig(
-        enabled = true,
-        toast = true,
-        chat = true,
-        title = false,
-        sound = false,
-    ),
 )
 
 @Serializable
@@ -326,7 +231,6 @@ data class AdvancedConfig(
     val stuckTimeoutMs: Long = 15_000L,
     val cooldownBackoffMs: Long = 3_000L,
     val guiSettleTicks: Int = 2,
-    val profileAutoSwitch: Boolean = false,
 )
 
 data class AppConfigValidationResult(
@@ -343,8 +247,6 @@ data class AppConfig(
     val dataSource: DataSourceConfig = DataSourceConfig(),
     val hud: HudLayoutConfig = HudLayoutConfig(),
     val appearance: AppearanceConfig = AppearanceConfig(),
-    val graphs: GraphConfig = GraphConfig(),
-    val alerts: AlertConfig = AlertConfig(),
     val flipTable: FlipTableConfig = FlipTableConfig(),
     val tableColumns: List<TableColumnConfig> = FlipPresets.DEFAULT_TABLE_COLUMNS,
     val advanced: AdvancedConfig = AdvancedConfig(),
@@ -354,6 +256,9 @@ data class AppConfig(
 
     val effectiveMaxActiveOrders: Int
         get() = orders.maxActiveOrders.coerceIn(1, general.bazaarFlipperUpgrade.maxBazaarOrderSlots)
+
+    val effectiveActionDelayMs: Long
+        get() = if (general.developerMode) orders.actionDelayMs else general.flipSpeed.actionDelayMs
 
     fun sanitized(): AppConfig = validated().config
 
@@ -408,13 +313,6 @@ data class AppConfig(
             rowCount = clampInt("$prefix.rowCount", el.rowCount, 1, 20),
         )
 
-        val fixedGeneral = general.copy(
-            activeProfileName = general.activeProfileName.trim().ifEmpty {
-                fixes.add("general.activeProfileName was blank; reset to Default")
-                "Default"
-            },
-        )
-
         val rawMinMarginCoins = filters.minMarginCoins
         val repairedMinMarginCoins = if (!rawMinMarginCoins.isFinite() || rawMinMarginCoins > 50_000_000.0) {
             fixes.add("filters.minMarginCoins was $rawMinMarginCoins (>50M slider bug); reset to ${defaults.filters.minMarginCoins}")
@@ -428,8 +326,10 @@ data class AppConfig(
             minHourlyVolume = clampDouble("filters.minHourlyVolume", filters.minHourlyVolume, 0.0, 100_000.0, defaults.filters.minHourlyVolume),
             estimatedFillShare = clampDouble("filters.estimatedFillShare", filters.estimatedFillShare, 0.001, 1.0, defaults.filters.estimatedFillShare),
             minEstimatedProfitPerHour = clampDouble("filters.minEstimatedProfitPerHour", filters.minEstimatedProfitPerHour, 0.0, 500_000_000.0, defaults.filters.minEstimatedProfitPerHour),
+            minEstimatedTotalProfitCoins = clampDouble("filters.minEstimatedTotalProfitCoins", filters.minEstimatedTotalProfitCoins, 0.0, 500_000_000.0, defaults.filters.minEstimatedTotalProfitCoins),
             maxOrderBudgetCoins = clampDouble("filters.maxOrderBudgetCoins", filters.maxOrderBudgetCoins, 1_000.0, 5_000_000_000.0, defaults.filters.maxOrderBudgetCoins),
             budgetFractionOfPurse = clampDouble("filters.budgetFractionOfPurse", filters.budgetFractionOfPurse, 0.01, 1.0, defaults.filters.budgetFractionOfPurse),
+            pinnedItemScoreBoost = clampDouble("filters.pinnedItemScoreBoost", filters.pinnedItemScoreBoost, 1.0, 3.0, defaults.filters.pinnedItemScoreBoost),
             maxSpreadRatio = clampDouble("filters.maxSpreadRatio", filters.maxSpreadRatio, 1.01, 100.0, defaults.filters.maxSpreadRatio),
             minOrderCount = clampInt("filters.minOrderCount", filters.minOrderCount, 0, 100_000),
             maxResults = clampInt("filters.maxResults", filters.maxResults, 1, 200),
@@ -440,7 +340,7 @@ data class AppConfig(
         )
 
         val fixedOrders = orders.copy(
-            maxActiveOrders = clampInt("orders.maxActiveOrders", orders.maxActiveOrders, 1, fixedGeneral.bazaarFlipperUpgrade.maxBazaarOrderSlots),
+            maxActiveOrders = clampInt("orders.maxActiveOrders", orders.maxActiveOrders, 1, general.bazaarFlipperUpgrade.maxBazaarOrderSlots),
             confirmPriceTolerancePercent = clampDouble("orders.confirmPriceTolerancePercent", orders.confirmPriceTolerancePercent, 0.0, 100.0, defaults.orders.confirmPriceTolerancePercent),
             minOrderAgeBeforeCancelSec = clampLong("orders.minOrderAgeBeforeCancelSec", orders.minOrderAgeBeforeCancelSec, 0L, 86_400L),
             outbidRelistCooldownSec = clampLong("orders.outbidRelistCooldownSec", orders.outbidRelistCooldownSec, 5L, 3_600L),
@@ -461,8 +361,6 @@ data class AppConfig(
             apiBaseUrl = sanitizeUrl("dataSource.apiBaseUrl", dataSource.apiBaseUrl, defaults.dataSource.apiBaseUrl),
             apiKey = dataSource.apiKey.trim(),
             bazaarApiPollIntervalSec = clampInt("dataSource.bazaarApiPollIntervalSec", dataSource.bazaarApiPollIntervalSec, 5, 3_600),
-            auctionApiPollIntervalSec = clampInt("dataSource.auctionApiPollIntervalSec", dataSource.auctionApiPollIntervalSec, 15, 3_600),
-            auctionMaxPagesPerPoll = clampInt("dataSource.auctionMaxPagesPerPoll", dataSource.auctionMaxPagesPerPoll, 1, 200),
             staleDataThresholdSec = clampInt("dataSource.staleDataThresholdSec", dataSource.staleDataThresholdSec, 15, 3_600),
             requestTimeoutSec = clampInt("dataSource.requestTimeoutSec", dataSource.requestTimeoutSec, 3, 120),
             historyRetentionMinutes = clampInt("dataSource.historyRetentionMinutes", dataSource.historyRetentionMinutes, 5, 10_080),
@@ -472,8 +370,6 @@ data class AppConfig(
             topFlips = validateHudElement("hud.topFlips", hud.topFlips),
             activeOrders = validateHudElement("hud.activeOrders", hud.activeOrders),
             sessionProfit = validateHudElement("hud.sessionProfit", hud.sessionProfit),
-            watchlist = validateHudElement("hud.watchlist", hud.watchlist),
-            miniGraph = validateHudElement("hud.miniGraph", hud.miniGraph),
             dataAge = validateHudElement("hud.dataAge", hud.dataAge),
         )
 
@@ -484,16 +380,6 @@ data class AppConfig(
             },
             uiScale = clampDouble("appearance.uiScale", appearance.uiScale, 0.75, 2.0, 1.0),
             backgroundOpacity = clampDouble("appearance.backgroundOpacity", appearance.backgroundOpacity, 0.1, 1.0, 0.85),
-        )
-
-        val fixedGraphs = graphs.copy(
-            defaultWindowMinutes = clampInt("graphs.defaultWindowMinutes", graphs.defaultWindowMinutes, 5, 10_080),
-            maxSamplesPerItem = clampInt("graphs.maxSamplesPerItem", graphs.maxSamplesPerItem, 60, 10_000),
-        )
-
-        val fixedAlerts = alerts.copy(
-            cooldownSec = clampInt("alerts.cooldownSec", alerts.cooldownSec, 0, 3_600),
-            soundVolume = clampDouble("alerts.soundVolume", alerts.soundVolume, 0.0, 1.0, 0.6),
         )
 
         val fixedFlipTable = flipTable.copy(
@@ -522,14 +408,11 @@ data class AppConfig(
         return AppConfigValidationResult(
             config = copy(
                 schemaVersion = fixedVersion,
-                general = fixedGeneral,
                 filters = fixedFilters,
                 orders = fixedOrders,
                 dataSource = fixedDataSource,
                 hud = fixedHud,
                 appearance = fixedAppearance,
-                graphs = fixedGraphs,
-                alerts = fixedAlerts,
                 flipTable = fixedFlipTable,
                 tableColumns = fixedTableColumns,
                 advanced = fixedAdvanced,
@@ -540,8 +423,7 @@ data class AppConfig(
 
     fun toLegacyModConfig(): ModConfig = ModConfig(
         bazaarFlipperUpgrade = general.bazaarFlipperUpgrade,
-        fuckItWeBallMode = general.fuckItWeBallMode,
-        showAdvancedSettings = general.showAdvancedSettings,
+        developerMode = general.developerMode,
         flipStyle = general.flipStyle,
         flipSpeed = general.flipSpeed,
         minMarginCoins = filters.minMarginCoins,
@@ -550,14 +432,21 @@ data class AppConfig(
         preferKnownVolume = filters.preferKnownVolume,
         estimatedFillShare = filters.estimatedFillShare,
         minEstimatedProfitPerHour = filters.minEstimatedProfitPerHour,
+        minEstimatedTotalProfitCoins = filters.minEstimatedTotalProfitCoins,
         maxOrderBudgetCoins = filters.maxOrderBudgetCoins,
         budgetFractionOfPurse = filters.budgetFractionOfPurse,
+        pinnedItemScoreBoost = filters.pinnedItemScoreBoost,
         maxSpreadRatio = filters.maxSpreadRatio,
         minOrderCount = filters.minOrderCount,
         applyUndercut = filters.applyUndercut,
         requireVerifiedBazaarCatalog = filters.requireVerifiedBazaarCatalog,
         excludeGardenMutations = filters.excludeGardenMutations,
+        excludeEssence = filters.excludeEssence,
+        excludeUnstackables = filters.excludeUnstackables,
+        excludeEnchantedBooks = filters.excludeEnchantedBooks,
         maxResults = filters.maxResults,
+        maxPricePerItem = filters.maxPricePerItem,
+        orderSizeLimit = filters.orderSizeLimit,
         allowedCategories = filters.allowedCategories,
         pinnedItems = flipTable.pinnedItems,
         favoritesOnly = filters.favoritesOnly,
@@ -577,9 +466,6 @@ data class AppConfig(
         apiBaseUrl = dataSource.apiBaseUrl,
         apiKey = dataSource.apiKey,
         bazaarApiPollIntervalSec = dataSource.bazaarApiPollIntervalSec,
-        auctionApiEnabled = dataSource.auctionApiEnabled,
-        auctionApiPollIntervalSec = dataSource.auctionApiPollIntervalSec,
-        auctionMaxPagesPerPoll = dataSource.auctionMaxPagesPerPoll,
         maxActiveOrders = orders.maxActiveOrders,
         requireLivePurseForAutoBuy = orders.requireLivePurseForAutoBuy,
         confirmPriceTolerancePercent = orders.confirmPriceTolerancePercent,
@@ -589,7 +475,10 @@ data class AppConfig(
         cancelSuppressSec = orders.cancelSuppressSec,
         actionDelayMs = orders.actionDelayMs,
         thinkPauseEnabled = orders.thinkPauseEnabled,
-        useFlipOrderOnFullFill = orders.useFlipOrderOnFullFill,
+        backgroundRunAndUngrabMouse = orders.backgroundRunAndUngrabMouse,
+        alertOnAutomationPause = orders.alertOnAutomationPause,
+        humanizedPacingEnabled = orders.humanizedPacingEnabled,
+        naturalBreaksEnabled = orders.naturalBreaksEnabled,
         dailyBazaarLimitCoins = orders.dailyBazaarLimitCoins,
         maxRelistLossPercent = orders.maxRelistLossPercent,
         maxActiveOrdersPerItem = orders.maxActiveOrdersPerItem,
@@ -601,15 +490,14 @@ data class AppConfig(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 5
+        const val CURRENT_SCHEMA_VERSION = 10
 
         fun fromLegacyModConfig(legacy: ModConfig, base: AppConfig = AppConfig()): AppConfig =
             base.copy(
                 schemaVersion = CURRENT_SCHEMA_VERSION,
                 general = base.general.copy(
                     bazaarFlipperUpgrade = legacy.bazaarFlipperUpgrade,
-                    fuckItWeBallMode = legacy.fuckItWeBallMode,
-                    showAdvancedSettings = legacy.showAdvancedSettings,
+                    developerMode = legacy.developerMode,
                     flipStyle = legacy.flipStyle,
                     flipSpeed = legacy.flipSpeed,
                 ),
@@ -620,14 +508,21 @@ data class AppConfig(
                     preferKnownVolume = legacy.preferKnownVolume,
                     estimatedFillShare = legacy.estimatedFillShare,
                     minEstimatedProfitPerHour = legacy.minEstimatedProfitPerHour,
+                    minEstimatedTotalProfitCoins = legacy.minEstimatedTotalProfitCoins,
                     maxOrderBudgetCoins = legacy.maxOrderBudgetCoins,
                     budgetFractionOfPurse = legacy.budgetFractionOfPurse,
+                    pinnedItemScoreBoost = legacy.pinnedItemScoreBoost,
                     maxSpreadRatio = legacy.maxSpreadRatio,
                     minOrderCount = legacy.minOrderCount,
                     applyUndercut = legacy.applyUndercut,
                     requireVerifiedBazaarCatalog = legacy.requireVerifiedBazaarCatalog,
                     excludeGardenMutations = legacy.excludeGardenMutations,
+                    excludeEssence = legacy.excludeEssence,
+                    excludeUnstackables = legacy.excludeUnstackables,
+                    excludeEnchantedBooks = legacy.excludeEnchantedBooks,
                     maxResults = legacy.maxResults,
+                    maxPricePerItem = legacy.maxPricePerItem,
+                    orderSizeLimit = legacy.orderSizeLimit,
                     allowedCategories = legacy.allowedCategories,
                     favoritesOnly = legacy.favoritesOnly,
                     blacklist = legacy.blacklistedItems,
@@ -649,7 +544,10 @@ data class AppConfig(
                     cancelSuppressSec = legacy.cancelSuppressSec,
                     actionDelayMs = legacy.actionDelayMs,
                     thinkPauseEnabled = legacy.thinkPauseEnabled,
-                    useFlipOrderOnFullFill = legacy.useFlipOrderOnFullFill,
+                    backgroundRunAndUngrabMouse = legacy.backgroundRunAndUngrabMouse,
+                    alertOnAutomationPause = legacy.alertOnAutomationPause,
+                    humanizedPacingEnabled = legacy.humanizedPacingEnabled,
+                    naturalBreaksEnabled = legacy.naturalBreaksEnabled,
                     dailyBazaarLimitCoins = legacy.dailyBazaarLimitCoins,
                     maxRelistLossPercent = legacy.maxRelistLossPercent,
                     maxActiveOrdersPerItem = legacy.maxActiveOrdersPerItem,
@@ -664,9 +562,6 @@ data class AppConfig(
                     apiBaseUrl = legacy.apiBaseUrl,
                     apiKey = legacy.apiKey,
                     bazaarApiPollIntervalSec = legacy.bazaarApiPollIntervalSec,
-                    auctionApiEnabled = legacy.auctionApiEnabled,
-                    auctionApiPollIntervalSec = legacy.auctionApiPollIntervalSec,
-                    auctionMaxPagesPerPoll = legacy.auctionMaxPagesPerPoll,
                 ),
                 hud = base.hud.copy(
                     enabled = legacy.hudEnabled,

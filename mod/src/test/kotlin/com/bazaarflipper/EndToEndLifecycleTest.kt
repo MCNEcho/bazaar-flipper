@@ -6,14 +6,14 @@ import com.bazaarflipper.client.BazaarScreenClassifier
 import com.bazaarflipper.client.ClassifiedBazaarScreen
 import com.bazaarflipper.client.ScreenCaptureCodec
 import com.bazaarflipper.config.BazaarNavigationMode
-import com.bazaarflipper.config.ConfigManager
 import com.bazaarflipper.config.MarketSourceMode
+import com.bazaarflipper.config.model.AppConfig
+import com.bazaarflipper.config.storage.ConfigStore
 import com.bazaarflipper.engine.FlipScorer
 import com.bazaarflipper.market.CoflnetBazaarSource
 import com.bazaarflipper.market.CoflnetWebSocketClient
 import com.bazaarflipper.market.GuiBazaarMarketSource
 import com.bazaarflipper.market.HybridMarketSource
-import com.bazaarflipper.market.HypixelAuctionApiSource
 import com.bazaarflipper.market.HypixelBazaarApiSource
 import com.bazaarflipper.market.MarketSnapshot
 import com.bazaarflipper.market.MarketSource
@@ -51,14 +51,16 @@ class EndToEndLifecycleTest {
     @Test
     fun `end-to-end config, hybrid sources, scorer, automation flows, disconnect abort, and clean shutdown`() {
         // 1. Config load / save round-trip
-        val cfgPath = ConfigManager.defaultPath(tempDir)
-        val cfg = ConfigManager.load(cfgPath)
+        val cfgPath = ConfigStore.defaultPath(tempDir)
+        val store = ConfigStore(cfgPath)
+        val cfg = store.load().toLegacyModConfig()
         assertEquals(MarketSourceMode.HYBRID, cfg.marketSourceMode)
         assertEquals(BazaarNavigationMode.SEARCH_SIGN, cfg.bazaarNavigationMode)
         assertTrue(cfg.requireLivePurseForAutoBuy)
         assertEquals(100.0, cfg.minMarginCoins, 1e-9)
         assertEquals(100_000.0, cfg.minEstimatedProfitPerHour, 1e-9)
-        ConfigManager.save(cfgPath, cfg)
+        store.saveNow(AppConfig.fromLegacyModConfig(cfg, store.current))
+        store.close()
 
         // 2. Hybrid sources: Hypixel API catalog + Coflnet snapshot + real GUI fixture
         val apiSnap = HypixelBazaarApiSource.parseBazaarResponse(
@@ -172,6 +174,7 @@ class EndToEndLifecycleTest {
         val buyPrice = confirmBuy.confirmUnitPrice!!
         assertNull(engine.startBuyOrder("Wheat", 10, buyPrice))
         assertEquals(13, (engine.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
+        engine.onChatMessage("[Bazaar] Buy Order Setup! 10x Wheat for ${buyPrice * 10} coins.")
         nowMs += 200L
         assertTrue(engine.tick(null, false) is AutomationAction.Completed)
 
@@ -181,6 +184,7 @@ class EndToEndLifecycleTest {
         nowMs += 200L
         assertNull(engine.startSellOffer("Enchanted Carrot", sellPrice))
         assertEquals(13, (engine.tick(confirmSell, false) as AutomationAction.ClickSlot).slotIndex)
+        engine.onChatMessage("[Bazaar] Sell Offer Setup! 10x Enchanted Carrot for ${sellPrice * 10} coins.")
         nowMs += 200L
         assertTrue(engine.tick(null, false) is AutomationAction.Completed)
 
@@ -199,10 +203,8 @@ class EndToEndLifecycleTest {
         // 5. Clean shutdown on all network clients (idempotent, no active sockets/threads left)
         val wsClient = CoflnetWebSocketClient({ "tester" }, "0.1.0-beta.1", { "" })
         val bzApi = HypixelBazaarApiSource({ cfg })
-        val ahApi = HypixelAuctionApiSource({ cfg })
         wsClient.stop()
         coflnet.stop()
         bzApi.stop()
-        ahApi.stop()
     }
 }

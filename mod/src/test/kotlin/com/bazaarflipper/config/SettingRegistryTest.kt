@@ -4,11 +4,14 @@ import com.bazaarflipper.config.definitions.SettingCategory
 import com.bazaarflipper.config.definitions.SettingRegistry
 import com.bazaarflipper.config.definitions.SettingSpec
 import com.bazaarflipper.config.model.AppConfig
+import com.bazaarflipper.config.model.FilterPreset
+import com.bazaarflipper.ui.screens.SettingsSession
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.nio.charset.StandardCharsets
@@ -23,14 +26,21 @@ class SettingRegistryTest {
     }
 
     @Test
-    fun `registry defines all 13 categories, unique IDs, all 35 active carried-over settings, and zero dead autoActionEnabled`() {
-        assertEquals(13, SettingCategory.entries.size)
+    fun `registry defines 10 active categories, unique IDs, Coflnet settings, and zero removed dead settings`() {
+        assertEquals(10, SettingCategory.entries.size)
         val ids = SettingRegistry.all.map { it.id }
         assertEquals(ids.size, ids.toSet().size, "Duplicate setting IDs detected")
         assertTrue(ids.none { it.contains("autoActionEnabled") })
+        assertNull(SettingRegistry.byId("general.fuckItWeBallMode"))
+        assertNull(SettingRegistry.byId("dataSource.auctionApiEnabled"))
+        assertNull(SettingRegistry.byId("keybinds.open_flip_table"))
+        assertNull(SettingRegistry.byId("keybinds.open_graphs"))
 
-        val requiredLegacyIds = listOf(
+        val requiredActiveIds = listOf(
+            "filters.activePreset",
             "general.bazaarFlipperUpgrade",
+            "general.flipSpeed",
+            "general.developerMode",
             "filters.minMarginCoins",
             "filters.minMarginPercent",
             "filters.minHourlyVolume",
@@ -51,10 +61,8 @@ class SettingRegistryTest {
             "dataSource.apiBaseUrl",
             "dataSource.apiKey",
             "dataSource.bazaarApiPollIntervalSec",
-            "dataSource.auctionApiEnabled",
-            "dataSource.auctionApiPollIntervalSec",
-            "dataSource.auctionMaxPagesPerPoll",
             "orders.maxActiveOrders",
+            "orders.backgroundRunAndUngrabMouse",
             "orders.requireLivePurseForAutoBuy",
             "orders.confirmPriceTolerancePercent",
             "orders.minOrderAgeBeforeCancelSec",
@@ -66,8 +74,8 @@ class SettingRegistryTest {
             "hud.topFlips.offsetY",
             "advanced.debugLogging",
         )
-        for (req in requiredLegacyIds) {
-            assertNotNull(SettingRegistry.byId(req), "Missing carried-over setting $req")
+        for (req in requiredActiveIds) {
+            assertNotNull(SettingRegistry.byId(req), "Missing active setting $req")
         }
     }
 
@@ -90,9 +98,7 @@ class SettingRegistryTest {
         assertTrue("key.bazaar_flipper.open_settings" in lang)
         assertTrue("key.bazaar_flipper.toggle_flipping" in lang)
         assertTrue("key.bazaar_flipper.pause_flipping" in lang)
-        assertTrue("key.bazaar_flipper.open_flip_table" in lang)
         assertTrue("key.bazaar_flipper.open_hud_editor" in lang)
-        assertTrue("key.bazaar_flipper.open_graphs" in lang)
 
         val keybindIds = SettingRegistry.byCategory(SettingCategory.KEYBINDS).map { it.id }.toSet()
         assertEquals(
@@ -102,9 +108,7 @@ class SettingRegistryTest {
                 "keybinds.pause_flipping",
                 "keybinds.emergency_stop",
                 "keybinds.toggle_hud",
-                "keybinds.open_flip_table",
                 "keybinds.open_hud_editor",
-                "keybinds.open_graphs",
             ),
             keybindIds,
         )
@@ -112,7 +116,7 @@ class SettingRegistryTest {
 
     @Test
     @Suppress("UNCHECKED_CAST")
-    fun `search, reset, modified marker, and enabledWhen behave accurately`() {
+    fun `search, reset, modified marker, preset apply, and simple vs developer mode visibility work accurately`() {
         val lang = loadLangMap()
         val purseHits = SettingRegistry.search("purse") { lang[it] ?: it }
         assertTrue(purseHits.any { it.id == "orders.requireLivePurseForAutoBuy" })
@@ -133,5 +137,59 @@ class SettingRegistryTest {
 
         val resetCats = SettingRegistry.resetCategory(edited, SettingCategory.FLIP_FINDER)
         assertEquals(defaults.filters.minMarginCoins, resetCats.filters.minMarginCoins, 1e-9)
+
+        // Finding #4: fresh AppConfig() already matches BALANCED (Max Profit) preset with zero drift!
+        assertEquals(defaults, com.bazaarflipper.engine.FlipPresets.applyPreset(defaults, FilterPreset.BALANCED))
+
+        // Changing Profit Preset via SettingRegistry applies full preset values (filters + orders)
+        val presetSpec = SettingRegistry.byId("filters.activePreset") as SettingSpec<FilterPreset>
+        val highTicket = presetSpec.setter(defaults, FilterPreset.HIGH_MARGIN)
+        assertEquals(FilterPreset.HIGH_MARGIN, highTicket.filters.activePreset)
+        assertEquals(5_000.0, highTicket.filters.minMarginCoins, 1e-9)
+        assertEquals(2.0, highTicket.filters.minMarginPercent, 1e-9)
+        assertEquals(6, highTicket.orders.maxActiveOrders)
+        assertEquals(60L, highTicket.orders.outbidRelistCooldownSec)
+
+        // Finding #5: editing any preset-controlled field flips activePreset to CUSTOM, and resetting restores it
+        val maxOrdersSpec = SettingRegistry.byId("orders.maxActiveOrders") as SettingSpec<Int>
+        val customOrders = maxOrdersSpec.setter(highTicket, 10)
+        assertEquals(FilterPreset.CUSTOM, customOrders.filters.activePreset)
+        val backToHighTicket = maxOrdersSpec.setter(customOrders, 6)
+        assertEquals(FilterPreset.HIGH_MARGIN, backToHighTicket.filters.activePreset)
+
+        // Finding #6: FlipSpeed syncs actionDelayMs and enabling Developer Mode keeps current FlipSpeed's delay
+        val speedSpec = SettingRegistry.byId("general.flipSpeed") as SettingSpec<FlipSpeed>
+        val devSpec = SettingRegistry.byId("general.developerMode") as SettingSpec<Boolean>
+        val slowSimple = speedSpec.setter(defaults, FlipSpeed.LEGIT)
+        assertEquals(FlipSpeed.LEGIT.actionDelayMs, slowSimple.orders.actionDelayMs)
+        val slowDev = devSpec.setter(slowSimple, true)
+        assertEquals(FlipSpeed.LEGIT.actionDelayMs, slowDev.effectiveActionDelayMs)
+
+        // Simple mode (developerMode = false) shows only minimal Quick Start settings & hides Coflnet/advanced tuning
+        val simpleSession = SettingsSession(AppConfig())
+        val simpleGeneral = simpleSession.visibleSpecs(SettingCategory.GENERAL).map { it.id }
+        assertEquals(
+            listOf(
+                "filters.activePreset",
+                "general.bazaarFlipperUpgrade",
+                "general.flipSpeed",
+                "orders.maxActiveOrders",
+                "orders.backgroundRunAndUngrabMouse",
+                "orders.alertOnAutomationPause",
+                "orders.naturalBreaksEnabled",
+                "general.developerMode",
+            ),
+            simpleGeneral,
+        )
+        assertTrue(simpleSession.visibleSpecs(SettingCategory.DATA).isEmpty())
+        assertTrue(simpleSession.visibleSpecs(SettingCategory.ORDERS_AND_PROFIT).isEmpty())
+        assertTrue(simpleSession.visibleSpecs(SettingCategory.ADVANCED).isEmpty())
+
+        // Enabling Developer Mode unlocks Orders & Profit, Data (including Coflnet), Advanced, and full Flip Finder controls
+        val devSession = SettingsSession(AppConfig(general = AppConfig().general.copy(developerMode = true)))
+        assertTrue("dataSource.coflnetApiBaseUrl" in devSession.visibleSpecs(SettingCategory.DATA).map { it.id })
+        assertTrue("dataSource.coflnetSessionToken" in devSession.visibleSpecs(SettingCategory.DATA).map { it.id })
+        assertTrue("orders.outbidRelistCooldownSec" in devSession.visibleSpecs(SettingCategory.ORDERS_AND_PROFIT).map { it.id })
+        assertTrue("filters.maxSpreadRatio" in devSession.visibleSpecs(SettingCategory.FLIP_FINDER).map { it.id })
     }
 }

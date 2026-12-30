@@ -250,6 +250,7 @@ class Stage03PolishSafetyTest {
         nowMs += 1_200L
         val cancelAfterCollect = engine.tick(orderOptionsClean, false) as AutomationAction.ClickSlot
         assertEquals(11, cancelAfterCollect.slotIndex)
+        engine.onChatMessage("[Bazaar] Cancelled! Refunded 10.0 coins from cancelling Buy Order!")
 
         // Cancelled order is suppressed for 30s
         assertTrue(tracker.isSuppressed("BUY", "Wheat", nowMs))

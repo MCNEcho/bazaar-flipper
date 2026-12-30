@@ -51,6 +51,9 @@ object ItemStackLimits {
         mcItemId: String? = null,
         observedMaxStackSize: Int? = null,
     ): Int {
+        if (EssenceItems.isEssenceItem(itemName, itemId)) {
+            return EssenceItems.MAX_ORDER_QTY
+        }
         if (freeSlots <= 0) return 0
         val cappedSlots = min(freeSlots, MAIN_INVENTORY_SIZE)
         return cappedSlots * maxStackSizeFor(itemName, itemId, mcItemId, observedMaxStackSize)

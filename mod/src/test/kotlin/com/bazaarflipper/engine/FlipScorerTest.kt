@@ -76,19 +76,19 @@ class FlipScorerTest {
             val compShare = 0.15 / (1.0 + 5 * 0.08) // min(10,6)=6 near-top orders fallback
             val realisticBuy = 1_000.0 * compShare
             val realisticSell = 600.0 * compShare
-            val sideSellCap = floor(realisticSell * ((20.0 - 0.75) / 60.0))
-            val rtCap = floor((35.0 - 1.5) / ((60.0 / realisticBuy) + (60.0 / realisticSell)))
+            val sideSellCap = floor(realisticSell * ((FlipStyle.ACTIVE.maxSellFillMinutes - 0.75) / 60.0))
+            val rtCap = floor((FlipStyle.ACTIVE.maxRoundTripMinutes - 1.5) / ((60.0 / realisticBuy) + (60.0 / realisticSell)))
             val qty = min(min(min(floor(50_000_000.0 / entry), floor(effectiveVol * 0.15)), max(1.0, min(sideSellCap, rtCap))), 71_680.0).toInt()
             val capitalReq = entry * qty
             val estBuyMin = (qty / realisticBuy) * 60.0 + 0.75
             val estSellMin = (qty / realisticSell) * 60.0 + 0.75
             val rtMin = estBuyMin + estSellMin
             val liqBounded = netProfit * min(realisticBuy, realisticSell)
-            val realizedSlotHr = (netProfit * qty) / (rtMin / 60.0)
+            val realizedSlotHr = (netProfit * qty) / ((rtMin + 2.0) / 60.0)
             val estProfitPerHr = min(liqBounded, realizedSlotHr * 1.5)
             val velocity = estProfitPerHr / capitalReq
-            val turnsPerHour = 60.0 / max(1.5, rtMin)
-            val expectedScore = estProfitPerHr * (0.6 + 0.4 * ln1p(turnsPerHour))
+            val orderProfitFactor = (0.75 + 0.25 * ln1p((netProfit * qty) / 50_000.0)).coerceIn(0.75, 1.85)
+            val expectedScore = estProfitPerHr * orderProfitFactor
 
             assertEquals(entry, candidate.entryBuyPrice, 1e-9)
             assertEquals(exit, candidate.exitSellPrice, 1e-9)
@@ -227,7 +227,7 @@ class FlipScorerTest {
 
         val hardCappedUnknown = FlipScorer.evaluateQuote(
             quote(buyOrderPrice = 100.0, sellOfferPrice = 1_000.0, buyVolumePerHour = null, sellVolumePerHour = null),
-            cfg.copy(maxOrderBudgetCoins = 100_000_000.0),
+            cfg.copy(maxOrderBudgetCoins = 100_000_000.0, maxSpreadRatio = 20.0),
         )!!
         assertTrue(hardCappedUnknown.volumeUnknown)
         assertEquals(71_680, hardCappedUnknown.recommendedQuantity)
@@ -253,7 +253,7 @@ class FlipScorerTest {
         )
         assertTrue(rejected.rankedCandidates.isEmpty())
         assertEquals(1, rejected.primaryRemovalCounts[FilterRejectionReason.BELOW_MIN_ESTIMATED_PROFIT_PER_HOUR])
-        val expectedRejProfitHr = min(188.0 * 25.0, ((188.0 * 8.0) / (((8.0 / 25.0) * 60.0 + 0.75 + (8.0 / 40.0) * 60.0 + 0.75) / 60.0)) * 1.5)
+        val expectedRejProfitHr = min(188.0 * 25.0, ((188.0 * 11.0) / (((11.0 / 25.0) * 60.0 + 0.75 + (11.0 / 40.0) * 60.0 + 0.75 + 2.0) / 60.0)) * 1.5)
         assertEquals(expectedRejProfitHr, rejected.rejectedQuotes.single().estimatedProfitPerHour!!, 1e-9)
 
         val accepted = FlipScorer.analyzeFlips(
@@ -272,8 +272,8 @@ class FlipScorerTest {
         val accShare = (0.10 / (1.0 + 5 * 0.08)).coerceIn(0.06, 0.10)
         val accBuy = 500.0 * accShare
         val accSell = 800.0 * accShare
-        val accQty = max(1.0, min(floor(accSell * ((20.0 - 0.75) / 60.0)), floor((35.0 - 1.5) / ((60.0 / accBuy) + (60.0 / accSell)))))
-        val expectedAccProfitHr = min(188.0 * accBuy, ((188.0 * accQty) / (((accQty / accBuy) * 60.0 + 0.75 + (accQty / accSell) * 60.0 + 0.75) / 60.0)) * 1.5)
+        val accQty = max(1.0, min(floor(accSell * ((FlipStyle.ACTIVE.maxSellFillMinutes - 0.75) / 60.0)), floor((FlipStyle.ACTIVE.maxRoundTripMinutes - 1.5) / ((60.0 / accBuy) + (60.0 / accSell)))))
+        val expectedAccProfitHr = min(188.0 * accBuy, ((188.0 * accQty) / (((accQty / accBuy) * 60.0 + 0.75 + (accQty / accSell) * 60.0 + 0.75 + 2.0) / 60.0)) * 1.5)
         assertEquals(expectedAccProfitHr, accepted.rankedCandidates.single().estimatedProfitPerHour!!, 1e-9)
     }
 
@@ -336,7 +336,7 @@ class FlipScorerTest {
 
     @Test
     fun `caps recommended quantity by budget, hourly volume fraction, and 71680 hard limit`() {
-        val baseCfg = ModConfig(minMarginCoins = 0.0, minMarginPercent = 0.0, minHourlyVolume = 1.0, minEstimatedProfitPerHour = 0.0, applyUndercut = false)
+        val baseCfg = ModConfig(minMarginCoins = 0.0, minMarginPercent = 0.0, minHourlyVolume = 1.0, minEstimatedProfitPerHour = 0.0, maxSpreadRatio = 10.0, applyUndercut = false)
 
         val budgetLimited = FlipScorer.evaluateQuote(
             quote(buyOrderPrice = 4_000.0, sellOfferPrice = 5_000.0, buyVolumePerHour = 10_000.0, sellVolumePerHour = 10_000.0),

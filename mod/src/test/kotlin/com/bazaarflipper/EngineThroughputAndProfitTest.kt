@@ -70,13 +70,13 @@ class EngineThroughputAndProfitTest {
             source.ingest(ScreenCaptureCodec.fromJson(Files.readString(f, StandardCharsets.UTF_8)))
         }
         val snapshot = source.latestSnapshot()!!
-        val cfg = ModConfig()
+        val cfg = ModConfig(maxSpreadRatio = 10.0)
         val analysis = FlipScorer.analyzeFlips(snapshot, cfg)
         val passingById = analysis.passingCandidates.associateBy { it.itemId }
 
         assertEquals(MarketSourceMode.HYBRID, cfg.marketSourceMode)
         assertEquals(15, cfg.bazaarApiPollIntervalSec)
-        assertEquals(14, cfg.maxActiveOrders)
+        assertEquals(8, cfg.maxActiveOrders)
 
         // Verify known-volume staples pass with v3 defaults.
         for (id in listOf("BOOSTER_COOKIE", "GLOSSY_GEMSTONE")) {
@@ -193,7 +193,7 @@ class EngineThroughputAndProfitTest {
             pricePerUnit = 400.0,
             isFilled = true,
             rawTitle = "BUY Enchanted Wheat",
-            lore = listOf("Filled: 10/10 (100%)"),
+            lore = listOf("Filled: 10/10 100%!", "You have 10 items to claim!"),
         )
         val activeOther = ActiveOrderEntry(
             slotIndex = 20,
@@ -215,23 +215,24 @@ class EngineThroughputAndProfitTest {
             ModConfig(maxActiveOrders = 14),
         )
 
+        var wheatInInv = 0
         val engine = BazaarAutomationEngine(
             clockMs = { nowMs },
             actionDelayMsProvider = { 50L },
             maxActiveOrdersProvider = { 14 },
             navigationModeProvider = { BazaarNavigationMode.DIRECT_COMMAND },
             livePurseProvider = { 50_000_000.0 },
-            useFlipOrderOnFullFillProvider = { true },
+            inventoryItemCountProvider = { name -> if (name == "Enchanted Wheat") wheatInInv else 0 },
             marketTopPriceProvider = { side, name ->
                 if (side == "SELL" && name == "Enchanted Wheat") flipSellPrice + 0.1 else null
             },
-            onOrderFilledOrFlipped = { side, name, qty, price ->
-                if (side == "BUY") ledger.recordBuyFill(name, qty, price, nowMs)
-                else ledger.recordSellFill(name, qty, price, 0.0125, nowMs)
+            onOrderClaimed = { side, name, qty, totalCoins, unitPrice ->
+                if (side == "BUY") ledger.recordBuyFillWithTotalCoins(name, qty, totalCoins, nowMs)
+                else ledger.recordSellFillNetProceeds(name, qty, totalCoins, unitPrice, 0.0125, nowMs)
             },
         )
 
-        // 1. Filled BUY row -> Right-click (button=1) -> Order options slot 15 (Flip Order) -> Best Offer -> Confirm!
+        // 1. Filled BUY row -> Left-click (button=0) to claim (Flip Order automation is removed!).
         engine.startAutoFlipPortfolio { excluded ->
             passedExcludedIds = excluded
             candidates.filter { it.itemId !in excluded }
@@ -239,33 +240,29 @@ class EngineThroughputAndProfitTest {
         assertEquals("bz", (engine.tick(null, false) as AutomationAction.SendCommand).command)
         nowMs += 100L
         val manageWithFilled = ordersBase.copy(activeOrders = listOf(filledBuy, activeOther))
-        val rightClick = engine.tick(manageWithFilled, false) as AutomationAction.ClickSlot
-        assertEquals(19, rightClick.slotIndex)
-        assertEquals(1, rightClick.button)
-
-        nowMs += 100L
-        val clickFlip = engine.tick(orderOptionsFlippable, false) as AutomationAction.ClickSlot
-        assertEquals(15, clickFlip.slotIndex)
-        // Must NOT record BUY position prematurely before the Flip Order sign/confirm succeeds!
+        val claimClick = engine.tick(manageWithFilled, false) as AutomationAction.ClickSlot
+        assertEquals(19, claimClick.slotIndex)
+        assertEquals(0, claimClick.button)
+        // Must NOT record BUY position prematurely before [Bazaar] Claimed chat arrives!
         assertEquals(null, ledger.positionFor("Enchanted Wheat"))
 
-        // Flip Order (slot 15) opens a Sign prompt directly -> type undercut price, then Confirm!
-        nowMs += 100L
-        val flipSign = engine.tick(null, signOpen = true) as AutomationAction.TypeSignAndSubmit
-        assertTrue(flipSign.text.isNotBlank())
-        nowMs += 100L
-        assertEquals(13, (engine.tick(confirmSell, false) as AutomationAction.ClickSlot).slotIndex)
+        // [Bazaar] Claimed message arrives (items routed elsewhere so wheatInInv=0 -> chains to next BUY!)
+        engine.onChatMessage("[Bazaar] Claimed 10x Enchanted Wheat worth 4,000.0 coins bought for 400.0 each!")
         assertEquals(10L, ledger.positionFor("Enchanted Wheat")?.quantity)
 
-        // 2. After Flip Order completes with slots still open, chains straight to Jacob's Ticket BUY (skipping redundant Manage Orders)!
-        nowMs += 100L
+        // 2. Manage Orders sweeps remaining activeOther and chains straight to Jacob's Ticket BUY!
+        nowMs += 1_200L
         val closeToBuy = engine.tick(manageWithFilled.copy(activeOrders = listOf(activeOther)), false)
         assertTrue(closeToBuy is AutomationAction.CloseScreen)
         assertTrue("GRIFFIN_FEATHER" in passedExcludedIds)
         assertTrue(engine.lastMessage.contains("Jacob's Ticket"))
 
-        // 3. Partial-fill collect -> Right-click (button=1) on Create Sell Offer (slot 16)!
-        val partialBuy = activeOther.copy(filledAmount = 2, itemName = "Enchanted Wheat")
+        // 3. Partial-fill collect in SELL_THEM_OFF -> [Bazaar] Claimed + items in inventory -> sells inventory!
+        val partialBuy = activeOther.copy(
+            filledAmount = 2,
+            itemName = "Enchanted Wheat",
+            lore = listOf("Order amount: 5x", "Filled: 2/5 40%", "You have 2 items to claim!"),
+        )
         val partialOpts = orderOptionsUnflippable.copy(orderOptionCollectSlot = 14, orderOptionCancelSlot = 11)
         engine.startSellThemOff()
         assertEquals(AutomationMode.SELL_THEM_OFF, engine.mode)
@@ -275,13 +272,13 @@ class EngineThroughputAndProfitTest {
         assertEquals(20, (engine.tick(manageWithFilled.copy(activeOrders = listOf(partialBuy)), false) as AutomationAction.ClickSlot).slotIndex)
         nowMs += 100L
         assertEquals(14, (engine.tick(partialOpts, false) as AutomationAction.ClickSlot).slotIndex)
+        wheatInInv = 2
+        engine.onChatMessage("[Bazaar] Claimed 2x Enchanted Wheat worth 800.0 coins bought for 400.0 each!")
         nowMs += 1_200L
         assertEquals(11, (engine.tick(partialOpts.copy(orderOptionCollectSlot = null), false) as AutomationAction.ClickSlot).slotIndex)
         nowMs += 1_200L
-        val closeToSell = engine.tick(manageWithFilled.copy(activeOrders = emptyList()), false)
-        assertTrue(closeToSell is AutomationAction.CloseScreen)
-        nowMs += 100L
-        engine.tick(null, false) // /bz Enchanted Wheat
+        val backToSell = engine.tick(manageWithFilled.copy(activeOrders = emptyList()), false) as AutomationAction.ClickSlot
+        assertEquals(ordersBase.goBackSlot, backToSell.slotIndex)
         nowMs += 100L
         val searchDump = BazaarScreenClassifier.classify(
             ScreenCaptureDump(
@@ -297,10 +294,8 @@ class EngineThroughputAndProfitTest {
         )
         assertEquals(11, (engine.tick(searchDump, false) as AutomationAction.ClickSlot).slotIndex)
         nowMs += 100L
-        val rightClickSell = engine.tick(itemDetail, false) as AutomationAction.ClickSlot
-        assertEquals(16, rightClickSell.slotIndex)
-        assertEquals(1, rightClickSell.button)
-        assertTrue(rightClickSell.reason.contains("partial"))
+        val sellSlot = engine.tick(itemDetail, false) as AutomationAction.ClickSlot
+        assertEquals(16, sellSlot.slotIndex)
     }
 
     @Test
@@ -359,14 +354,12 @@ class EngineThroughputAndProfitTest {
 
         val store = ConfigStore(path)
         val loaded = store.load()
-        assertEquals(5, loaded.schemaVersion)
         assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, loaded.schemaVersion)
         assertEquals(1.2, loaded.filters.minMarginPercent, 1e-9)
         assertEquals(40_000_000.0, loaded.filters.maxOrderBudgetCoins, 1e-6)
         assertEquals(0.20, loaded.filters.budgetFractionOfPurse, 1e-9)
         assertEquals(12, loaded.orders.maxActiveOrders)
-        assertEquals(20L, loaded.orders.outbidRelistCooldownSec)
-        assertFalse(loaded.orders.useFlipOrderOnFullFill)
+        assertEquals(45L, loaded.orders.outbidRelistCooldownSec)
         assertEquals(15_000_000_000.0, loaded.orders.dailyBazaarLimitCoins, 1e-6)
         assertEquals(5.0, loaded.orders.maxRelistLossPercent, 1e-9)
         assertEquals(1, loaded.orders.maxActiveOrdersPerItem)

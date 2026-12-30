@@ -47,6 +47,18 @@ data class PersistedProfitLedger(
     val dailyVolumeUsedCoins: Double = 0.0,
 )
 
+data class ItemRealizedPerformance(
+    val itemId: String,
+    val displayName: String,
+    val tradeCount: Int,
+    val winCount: Int,
+    val lossCount: Int,
+    val totalCostBasis: Double,
+    val totalRealizedProfit: Double,
+    val averageProfitPerTrade: Double,
+    val lastTradeEpochMs: Long,
+)
+
 data class ProfitSnapshot(
     val sessionRealizedProfit: Double,
     val last24hRealizedProfit: Double,
@@ -122,6 +134,17 @@ class RealizedProfitLedger(
     }
 
     @Synchronized
+    fun revertTradeVolume(
+        coins: Double,
+        nowMs: Long = clockMs(),
+    ) {
+        if (!coins.isFinite() || coins <= 0.0) return
+        rollDailyWindowIfNeeded(nowMs)
+        dailyVolumeUsedCoins = max(0.0, dailyVolumeUsedCoins - coins)
+        sessionDailyVolumeCoins = max(0.0, sessionDailyVolumeCoins - coins)
+    }
+
+    @Synchronized
     fun recordBuyFill(
         itemName: String,
         quantity: Int,
@@ -130,24 +153,35 @@ class RealizedProfitLedger(
         countDailyVolume: Boolean = true,
     ) {
         if (quantity <= 0 || !unitPrice.isFinite() || unitPrice <= 0.0) return
+        recordBuyFillWithTotalCoins(itemName, quantity, unitPrice * quantity.toDouble(), nowMs, countDailyVolume)
+    }
+
+    @Synchronized
+    fun recordBuyFillWithTotalCoins(
+        itemName: String,
+        quantity: Int,
+        totalCoins: Double,
+        nowMs: Long = clockMs(),
+        countDailyVolume: Boolean = true,
+    ) {
+        if (quantity <= 0 || !totalCoins.isFinite() || totalCoins <= 0.0) return
         rollDailyWindowIfNeeded(nowMs)
         val itemId = GuiBazaarMarketSource.normalizeItemId(itemName)
         if (itemId.isEmpty()) return
 
-        val fillCost = unitPrice * quantity.toDouble()
         val existing = positions[itemId]
         positions[itemId] = if (existing == null) {
-            PositionCost(displayName = itemName.trim(), quantity = quantity.toLong(), totalCostCoins = fillCost)
+            PositionCost(displayName = itemName.trim(), quantity = quantity.toLong(), totalCostCoins = totalCoins)
         } else {
             PositionCost(
                 displayName = existing.displayName.ifEmpty { itemName.trim() },
                 quantity = existing.quantity + quantity.toLong(),
-                totalCostCoins = existing.totalCostCoins + fillCost,
+                totalCostCoins = existing.totalCostCoins + totalCoins,
             )
         }
         if (countDailyVolume) {
-            dailyVolumeUsedCoins += fillCost
-            sessionDailyVolumeCoins += fillCost
+            dailyVolumeUsedCoins += totalCoins
+            sessionDailyVolumeCoins += totalCoins
         }
     }
 
@@ -162,12 +196,46 @@ class RealizedProfitLedger(
     ): RealizedTrade? {
         if (quantity <= 0 || !unitPrice.isFinite() || unitPrice <= 0.0) return null
         val safeTax = if (taxRate.isFinite()) taxRate.coerceIn(0.0, 1.0) else 0.0
+        val grossProceeds = unitPrice * quantity.toDouble()
+        return recordSellFillNetProceeds(
+            itemName = itemName,
+            quantity = quantity,
+            netProceedsCoins = grossProceeds * (1.0 - safeTax),
+            grossUnitPrice = unitPrice,
+            taxRate = safeTax,
+            nowMs = nowMs,
+            countDailyVolume = countDailyVolume,
+        )
+    }
+
+    /** Records a sell claim using the already-after-tax total coins reported in `[Bazaar] Claimed ...`. */
+    @Synchronized
+    fun recordSellFillNetProceeds(
+        itemName: String,
+        quantity: Int,
+        netProceedsCoins: Double,
+        grossUnitPrice: Double,
+        taxRate: Double = 0.0,
+        nowMs: Long = clockMs(),
+        countDailyVolume: Boolean = true,
+    ): RealizedTrade? {
+        if (quantity <= 0 || !netProceedsCoins.isFinite() || netProceedsCoins < 0.0) return null
+        val safeTax = if (taxRate.isFinite()) taxRate.coerceIn(0.0, 1.0) else 0.0
         rollDailyWindowIfNeeded(nowMs)
         val itemId = GuiBazaarMarketSource.normalizeItemId(itemName)
         if (itemId.isEmpty()) return null
 
-        val grossProceeds = unitPrice * quantity.toDouble()
-        val netProceeds = grossProceeds * (1.0 - safeTax)
+        val netProceeds = netProceedsCoins
+        val grossProceeds = if (grossUnitPrice.isFinite() && grossUnitPrice > 0.0) {
+            grossUnitPrice * quantity.toDouble()
+        } else {
+            netProceeds
+        }
+        val effectiveUnitPrice = if (grossUnitPrice.isFinite() && grossUnitPrice > 0.0) {
+            grossUnitPrice
+        } else {
+            netProceeds / quantity.toDouble()
+        }
         val existing = positions[itemId]
         val costBasis = if (existing != null && existing.quantity > 0L) {
             val qtyUsed = min(existing.quantity, quantity.toLong())
@@ -199,7 +267,7 @@ class RealizedProfitLedger(
             itemId = itemId,
             displayName = itemName.trim(),
             quantity = quantity,
-            sellUnitPrice = unitPrice,
+            sellUnitPrice = effectiveUnitPrice,
             taxRate = safeTax,
             netProceeds = netProceeds,
             costBasis = costBasis,
@@ -217,6 +285,81 @@ class RealizedProfitLedger(
         }
         return trade
     }
+
+    /**
+     * Records an instant sell (`[Bazaar] Sold Nx Item for X coins!`) against an open flip position.
+     * If no tracked position exists for the item (e.g. player instant-sold unrelated farm drops),
+     * returns null without polluting trade history while still tracking daily volume when requested.
+     */
+    @Synchronized
+    fun recordInstantSell(
+        itemName: String,
+        quantity: Int,
+        totalCoins: Double,
+        nowMs: Long = clockMs(),
+        countDailyVolume: Boolean = true,
+    ): RealizedTrade? {
+        if (quantity <= 0 || !totalCoins.isFinite() || totalCoins < 0.0) return null
+        rollDailyWindowIfNeeded(nowMs)
+        val itemId = GuiBazaarMarketSource.normalizeItemId(itemName)
+        if (itemId.isEmpty()) return null
+        if (countDailyVolume) {
+            dailyVolumeUsedCoins += totalCoins
+            sessionDailyVolumeCoins += totalCoins
+        }
+        val existing = positions[itemId]
+        if (existing == null || existing.quantity <= 0L) {
+            return null
+        }
+        val matchedQty = min(existing.quantity, quantity.toLong())
+        val costBasis = existing.averageUnitCost * matchedQty.toDouble()
+        val remainingQty = existing.quantity - matchedQty
+        if (remainingQty <= 0L) {
+            positions.remove(itemId)
+        } else {
+            positions[itemId] = existing.copy(
+                quantity = remainingQty,
+                totalCostCoins = max(0.0, existing.totalCostCoins - costBasis),
+            )
+        }
+        val matchedNet = totalCoins * (matchedQty.toDouble() / quantity.toDouble())
+        val realized = matchedNet - costBasis
+        val trade = RealizedTrade(
+            timestampEpochMs = nowMs,
+            itemId = itemId,
+            displayName = itemName.trim(),
+            quantity = matchedQty.toInt(),
+            sellUnitPrice = totalCoins / quantity.toDouble(),
+            taxRate = 0.0,
+            netProceeds = matchedNet,
+            costBasis = costBasis,
+            realizedProfit = realized,
+        )
+        trades.add(trade)
+        if (trades.size > MAX_STORED_TRADES) {
+            trades.removeAt(0)
+        }
+        sessionRealizedProfit += realized
+        allTimeRealizedProfit += realized
+        return trade
+    }
+
+    @Synchronized
+    fun clearPosition(itemName: String): Boolean {
+        val itemId = GuiBazaarMarketSource.normalizeItemId(itemName)
+        if (itemId.isEmpty()) return false
+        return positions.remove(itemId) != null
+    }
+
+    @Synchronized
+    fun clearAllPositions(): Int {
+        val removed = positions.size
+        positions.clear()
+        return removed
+    }
+
+    @Synchronized
+    fun openPositionCount(): Int = positions.count { it.value.quantity > 0L }
 
     @Synchronized
     fun realizedProfitPerHour(nowMs: Long = clockMs()): Double {
@@ -275,6 +418,88 @@ class RealizedProfitLedger(
     @Synchronized
     fun heldItemNames(): List<String> =
         positions.values.filter { it.quantity > 0L }.map { it.displayName }
+
+    @Synchronized
+    fun itemPerformance(
+        nowMs: Long = clockMs(),
+        lookbackMs: Long = DAY_MS,
+    ): Map<String, ItemRealizedPerformance> {
+        if (trades.isEmpty()) return emptyMap()
+        val cutoff = nowMs - lookbackMs.coerceAtLeast(0L)
+        data class Acc(
+            var displayName: String,
+            var tradeCount: Int = 0,
+            var winCount: Int = 0,
+            var lossCount: Int = 0,
+            var totalCostBasis: Double = 0.0,
+            var totalProfit: Double = 0.0,
+            var lastTs: Long = 0L,
+        )
+        val byItem = LinkedHashMap<String, Acc>()
+        for (t in trades) {
+            if (t.timestampEpochMs < cutoff) continue
+            val acc = byItem.getOrPut(t.itemId) { Acc(t.displayName) }
+            if (acc.displayName.isBlank() && t.displayName.isNotBlank()) acc.displayName = t.displayName
+            acc.tradeCount++
+            if (t.realizedProfit > 0.0) acc.winCount++ else if (t.realizedProfit < 0.0) acc.lossCount++
+            acc.totalCostBasis += max(0.0, t.costBasis)
+            acc.totalProfit += t.realizedProfit
+            if (t.timestampEpochMs > acc.lastTs) acc.lastTs = t.timestampEpochMs
+        }
+        val result = LinkedHashMap<String, ItemRealizedPerformance>(byItem.size)
+        for ((id, acc) in byItem) {
+            result[id] = ItemRealizedPerformance(
+                itemId = id,
+                displayName = acc.displayName,
+                tradeCount = acc.tradeCount,
+                winCount = acc.winCount,
+                lossCount = acc.lossCount,
+                totalCostBasis = acc.totalCostBasis,
+                totalRealizedProfit = acc.totalProfit,
+                averageProfitPerTrade = if (acc.tradeCount > 0) acc.totalProfit / acc.tradeCount.toDouble() else 0.0,
+                lastTradeEpochMs = acc.lastTs,
+            )
+        }
+        return result
+    }
+
+    /**
+     * Converts recent realized per-item profit/loss performance (last 6h, decayed smoothly toward 1.0)
+     * into bounded FlipScorer score multipliers (0.45..1.35) using aggregate cost/profit so splitting
+     * an order across partial claims never distorts the bonus or penalty.
+     */
+    @Synchronized
+    fun itemProfitScoreMultipliers(nowMs: Long = clockMs()): Map<String, Double> {
+        val perf = itemPerformance(nowMs = nowMs, lookbackMs = FEEDBACK_WINDOW_MS)
+        if (perf.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<String, Double>(perf.size * 2)
+        for ((id, p) in perf) {
+            val ageMs = (nowMs - p.lastTradeEpochMs).coerceAtLeast(0L)
+            if (ageMs >= FEEDBACK_WINDOW_MS) continue
+            val decay = (1.0 - ageMs.toDouble() / FEEDBACK_WINDOW_MS.toDouble()).coerceIn(0.0, 1.0)
+            val raw = when {
+                p.totalRealizedProfit < 0.0 -> {
+                    val lossPct = if (p.totalCostBasis > 0.0) (-p.totalRealizedProfit / p.totalCostBasis) * 100.0 else 0.0
+                    when {
+                        lossPct >= 2.0 || p.totalRealizedProfit <= -100_000.0 -> 0.45
+                        else -> 0.70
+                    }
+                }
+                p.totalRealizedProfit > 0.0 && p.winCount > 0 -> {
+                    val winRate = p.winCount.toDouble() / p.tradeCount.toDouble()
+                    val magBonus = (kotlin.math.ln1p(p.totalRealizedProfit / 100_000.0) * 0.14).coerceIn(0.04, 0.35)
+                    (1.0 + magBonus * winRate).coerceIn(1.0, 1.35)
+                }
+                else -> 1.0
+            }
+            if (raw != 1.0) {
+                val multiplier = (1.0 + (raw - 1.0) * decay).coerceIn(0.45, 1.35)
+                out[id] = multiplier
+                out[id.lowercase(java.util.Locale.ROOT)] = multiplier
+            }
+        }
+        return out
+    }
 
     @Synchronized
     fun snapshot(dailyLimitCoins: Double = DEFAULT_DAILY_LIMIT_COINS, nowMs: Long = clockMs()): ProfitSnapshot {
@@ -347,6 +572,7 @@ class RealizedProfitLedger(
     companion object {
         const val DEFAULT_DAILY_LIMIT_COINS = 15_000_000_000.0
         private const val DAY_MS = 86_400_000L
+        const val FEEDBACK_WINDOW_MS = 6L * 3_600_000L
         private const val MAX_STORED_TRADES = 10_000
         private val JSON = Json {
             ignoreUnknownKeys = true
