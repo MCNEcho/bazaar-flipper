@@ -1381,17 +1381,18 @@ class BazaarAutomationEngine(
             BazaarScreenKind.CONFIRM_BUY_ORDER -> {
                 if (confirmClicked) {
                     val pending = pendingSubmitVerification
+                    if (pending != null && pending.confirmedBySetup) {
+                        return completeVerifiedSubmit(pending, now, screen)
+                    }
                     if (screen.hasCooldownWarning) {
                         consecutiveCooldownWarnings++
                         val delayMs = if (consecutiveCooldownWarnings >= 2) ONE_MINUTE_COOLDOWN_BACKOFF_MS else cooldownBackoffMs
                         backoffUntilMs = now + delayMs
                         lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
                         pending?.needsManageVerify = true
+                        openedBzCommandSent = false
                         lastMessage = "Unclear confirm (cooldown); verifying in Manage Orders after backoff"
                         return AutomationAction.None
-                    }
-                    if (pending != null && pending.confirmedBySetup) {
-                        return completeVerifiedSubmit(pending, now, screen)
                     }
                     if (pending != null && !pending.confirmedBySetup && now - pending.confirmClickedAtMs >= CONFIRM_WAIT_TIMEOUT_MS) {
                         pending.needsManageVerify = true
@@ -1648,6 +1649,7 @@ class BazaarAutomationEngine(
                         backoffUntilMs = now + delayMs
                         lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
                         pending?.needsManageVerify = true
+                        openedBzCommandSent = false
                         lastMessage = "Unclear confirm (cooldown); verifying in Manage Orders after backoff"
                         return AutomationAction.None
                     }

@@ -284,6 +284,31 @@ class PrAFindingsRegressionTest {
         assertEquals(AutomationAction.CloseScreen, engine.tick(confirmBuy, false))
     }
 
+    @Test
+    fun `confirm screen showing cooldown then closing during backoff still sends bz to verify in Manage Orders`() {
+        val confirmBuy = loadClassified("session-20261225-055812/007-confirm-buy-order.json")
+            .copy(hasCooldownWarning = false, confirmUnitPrice = 1_000.0)
+        var nowMs = 1_000L
+        val engine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            cooldownBackoffMs = 3_000L,
+            livePurseProvider = { 50_000_000.0 },
+        )
+
+        assertNull(engine.startBuyOrder("Wheat", 10, customUnitPrice = 1_000.0))
+        assertEquals("bz", (engine.tick(null, false) as AutomationAction.SendCommand).command)
+        nowMs += 100L
+        assertEquals(13, (engine.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
+        // Confirm screen shows cooldown warning -> backs off and requests Manage Orders verify
+        nowMs += 100L
+        assertEquals(AutomationAction.None, engine.tick(confirmBuy.copy(hasCooldownWarning = true), false))
+        // Screen closes during backoff with no chat message -> after backoff expires, MUST send /bz (never stuck-timeout!)
+        nowMs += 3_100L
+        val verifyOpen = engine.tick(null, false)
+        assertTrue(verifyOpen is AutomationAction.SendCommand && verifyOpen.command == "bz", "Expected /bz verify open, got $verifyOpen")
+    }
+
     // --- 3. Claims ONLY from [Bazaar] Claimed messages using total coins (after-tax sells), warning on missing chat ---
 
     @Test
