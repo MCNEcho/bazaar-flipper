@@ -488,6 +488,7 @@ class SafetyAndAuditFixesTest {
                 minMarginPercent = 0.0,
                 minHourlyVolume = 1.0,
                 minEstimatedProfitPerHour = 0.0,
+                maxSpreadRatio = 10.0,
             ),
         )
         val modCfg = appCfg.toLegacyModConfig()

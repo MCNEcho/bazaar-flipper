@@ -70,13 +70,13 @@ class EngineThroughputAndProfitTest {
             source.ingest(ScreenCaptureCodec.fromJson(Files.readString(f, StandardCharsets.UTF_8)))
         }
         val snapshot = source.latestSnapshot()!!
-        val cfg = ModConfig()
+        val cfg = ModConfig(maxSpreadRatio = 10.0)
         val analysis = FlipScorer.analyzeFlips(snapshot, cfg)
         val passingById = analysis.passingCandidates.associateBy { it.itemId }
 
         assertEquals(MarketSourceMode.HYBRID, cfg.marketSourceMode)
         assertEquals(15, cfg.bazaarApiPollIntervalSec)
-        assertEquals(14, cfg.maxActiveOrders)
+        assertEquals(8, cfg.maxActiveOrders)
 
         // Verify known-volume staples pass with v3 defaults.
         for (id in listOf("BOOSTER_COOKIE", "GLOSSY_GEMSTONE")) {

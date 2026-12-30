@@ -145,7 +145,7 @@ class LiquidityAndPredictorTest {
         assertEquals(540L, legitOpt.actionDelayMs)
         assertEquals(110L, machOpt.actionDelayMs)
         assertEquals(300L, legitOpt.outbidRelistCooldownSec)
-        assertEquals(20L, machOpt.outbidRelistCooldownSec)
+        assertEquals(45L, machOpt.outbidRelistCooldownSec)
 
         // Session slow-item penalty deprioritizes stalled items
         val liquid = trap.copy(buyVolumePerHour = 500.0, sellVolumePerHour = 500.0)

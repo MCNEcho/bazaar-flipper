@@ -12,8 +12,10 @@ import com.bazaarflipper.client.BazaarScreenKind
 import com.bazaarflipper.client.CancelDecision
 import com.bazaarflipper.client.CapturedSlot
 import com.bazaarflipper.client.ClassifiedBazaarScreen
+import com.bazaarflipper.client.OrderOutbidDetector
 import com.bazaarflipper.client.ScreenCaptureCodec
 import com.bazaarflipper.client.ScreenCaptureDump
+import com.bazaarflipper.client.TrackedOrder
 import com.bazaarflipper.config.BazaarNavigationMode
 import com.bazaarflipper.config.BazaarTaxTier
 import com.bazaarflipper.config.FlipStyle
@@ -29,6 +31,7 @@ import com.bazaarflipper.engine.ItemStackLimits
 import com.bazaarflipper.engine.PurseOptimizer
 import com.bazaarflipper.market.BazaarQuote
 import com.bazaarflipper.market.MarketSnapshot
+import com.bazaarflipper.market.OrderBookLevel
 import com.bazaarflipper.profit.RealizedProfitLedger
 import kotlinx.serialization.json.JsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -709,5 +712,180 @@ class LiveFixesAndScoringTest {
         assertEquals("+1.9M", BazaarClientController.formatSignedCompact(1_900_000.0))
         assertEquals("0", BazaarClientController.formatSignedCompact(0.0))
         assertEquals("-250.0k", BazaarClientController.formatSignedCompact(-250_000.0))
+    }
+
+    @Test
+    fun `engine recalibration - portfolio sizing, fake-spread defense, volume-aware outbid, and thin sell-bait protection`() {
+        // 1. Portfolio capital sizing: 50M cash + 50M tied up = 100M portfolio -> still sizes 2x Recombobulator (20M), not 1x!
+        val recomb = BazaarQuote(
+            itemId = "RECOMBOBULATOR_3000",
+            displayName = "Recombobulator 3000",
+            buyOrderPrice = 10_000_000.0,
+            sellOfferPrice = 10_260_000.0,
+            buyVolumePerHour = 120.0,
+            sellVolumePerHour = 120.0,
+            buyOrderCount = 10,
+            sellOrderCount = 10,
+        )
+        val cfg = ModConfig(
+            bazaarFlipperUpgrade = BazaarTaxTier.TIER_2,
+            budgetFractionOfPurse = 0.25,
+            maxSingleItemPursePercent = 25.0,
+            maxOrderBudgetCoins = 50_000_000.0,
+            requireVerifiedBazaarCatalog = false,
+        )
+        val cashOnly = FlipScorer.evaluateQuote(recomb, cfg, livePurse = 50_000_000.0)!!
+        val withPortfolio = FlipScorer.evaluateQuote(
+            recomb,
+            cfg,
+            livePurse = 50_000_000.0,
+            portfolioCapitalCoins = 100_000_000.0,
+        )!!
+        assertEquals(1, cashOnly.recommendedQuantity)
+        assertEquals(2, withPortfolio.recommendedQuantity, "Portfolio capital 100M should size 2x Recomb even with 50M cash")
+
+        // 2. Fake-spread trap (Enchanted Tender Wood 30k -> 201k = 6.7x spread) rejected by default maxSpreadRatio=1.35
+        val tenderWoodTrap = BazaarQuote(
+            itemId = "ENCHANTED_TENDER_WOOD",
+            displayName = "Enchanted Tender Wood",
+            buyOrderPrice = 30_010.0,
+            sellOfferPrice = 201_238.0,
+            buyVolumePerHour = 25.0,
+            sellVolumePerHour = 25.0,
+            buyOrderCount = 5,
+            sellOrderCount = 5,
+        )
+        assertNull(FlipScorer.evaluateQuote(tenderWoodTrap, cfg, livePurse = 100_000_000.0))
+        // Even if maxSpreadRatio is relaxed to 10.0, margin cap keeps fake spread below Recombobulator 3000!
+        val relaxedCfg = cfg.copy(maxSpreadRatio = 10.0, minEstimatedProfitPerHour = 10_000.0, minEstimatedTotalProfitCoins = 1_000.0)
+        val ranked = FlipScorer.scoreQuotes(listOf(tenderWoodTrap, recomb), relaxedCfg, livePurse = 100_000_000.0)
+        assertEquals("RECOMBOBULATOR_3000", ranked.first().itemId)
+
+        // 3. Volume-aware outbid cancelling: 1 item ahead on a 100/h item holds queue; 50 items ahead (30m wait) cancels!
+        var t = 100_000L
+        val tracker = BazaarOrderTracker(clockMs = { t })
+        val scrapEntry = ActiveOrderEntry(12, "SELL", "Suspicious Scrap", 26, 0, 136_230.8, false, "SELL Suspicious Scrap", emptyList())
+        tracker.recordOrderPlaced("SELL", "Suspicious Scrap", 136_230.8, 26, t)
+        t += 60_000L
+        val tinyOutbidQuote = BazaarQuote(
+            itemId = "SUSPICIOUS_SCRAP",
+            displayName = "Suspicious Scrap",
+            buyOrderPrice = 128_000.0,
+            sellOfferPrice = 136_230.7,
+            buyVolumePerHour = 100.0,
+            sellVolumePerHour = 100.0,
+            buyOrderCount = 10,
+            sellOrderCount = 10,
+            sellOfferLevels = listOf(OrderBookLevel(136_230.7, 1L, 1), OrderBookLevel(136_230.8, 26L, 1)),
+        )
+        val tinyStatus = OrderOutbidDetector.evaluate(tracker.tracked("SELL", "Suspicious Scrap")!!, tinyOutbidQuote)!!
+        assertNull(
+            tracker.shouldCancel(scrapEntry, 136_230.7, t, outbidRelistCooldownSec = 45L, outbidStatus = tinyStatus, sideHourlyVolume = 100.0, secondSellOfferPrice = 136_230.8),
+            "1 item ahead (0.6 min flow) with 0.1c undercut must NOT trigger cancel churn",
+        )
+        val heavyOutbidQuote = tinyOutbidQuote.copy(
+            sellOfferLevels = listOf(OrderBookLevel(136_230.7, 50L, 2), OrderBookLevel(136_230.8, 26L, 1)),
+        )
+        val heavyStatus = OrderOutbidDetector.evaluate(tracker.tracked("SELL", "Suspicious Scrap")!!, heavyOutbidQuote)!!
+        assertEquals(
+            CancelDecision.OUTBID,
+            tracker.shouldCancel(scrapEntry, 136_230.7, t, outbidRelistCooldownSec = 45L, outbidStatus = heavyStatus, sideHourlyVolume = 100.0, secondSellOfferPrice = 136_230.8),
+        )
+
+        // 4. Thin level-1 sell bait guard: Enchanted Sponge at 27,567 with a 2-item bait dump at 19,566 (level 2 = 27,600)
+        //    (a) Existing Sell Offer holds instead of cancelling into the bait!
+        val spongeEntry = ActiveOrderEntry(13, "SELL", "Enchanted Sponge", 36, 0, 27_566.9, false, "SELL Enchanted Sponge", emptyList())
+        tracker.recordOrderPlaced("SELL", "Enchanted Sponge", 27_566.9, 36, t - 60_000L)
+        val baitQuote = BazaarQuote(
+            itemId = "ENCHANTED_SPONGE",
+            displayName = "Enchanted Sponge",
+            buyOrderPrice = 18_855.0,
+            sellOfferPrice = 19_566.0,
+            secondSellOfferPrice = 27_600.0,
+            topSellLevelUnits = 2L,
+            buyVolumePerHour = 120.0,
+            sellVolumePerHour = 120.0,
+            buyOrderCount = 10,
+            sellOrderCount = 10,
+            sellOfferLevels = listOf(OrderBookLevel(19_566.0, 2L, 1), OrderBookLevel(27_600.0, 50L, 2)),
+        )
+        val baitStatus = OrderOutbidDetector.evaluate(tracker.tracked("SELL", "Enchanted Sponge")!!, baitQuote)!!
+        assertNull(
+            tracker.shouldCancel(spongeEntry, 19_566.0, t, outbidRelistCooldownSec = 45L, outbidStatus = baitStatus, sideHourlyVolume = 120.0, secondSellOfferPrice = 27_600.0),
+            "Thin level-1 bait undercut must NOT cancel a profitable Sell Offer",
+        )
+
+        //    (b) New Sell Offer undercuts level-2 (27,599.9 via Custom Price slot 16) instead of dumping at 19,565.9!
+        val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
+        val sellPrice = loadClassified("session-20261225-055812/047-at-what-price-are-you-selling.json")
+        val invSponge = CapturedSlot(60, 24, true, "minecraft:sponge", 36, "Enchanted Sponge", emptyList())
+        val spongeDetail = BazaarScreenClassifier.classify(
+            ScreenCaptureDump(
+                capturedAtUtc = "2026-12-30T05:36:15Z",
+                label = "sponge-detail",
+                title = "Sponge ➜ Enchanted Sponge",
+                screenClass = "ContainerScreen",
+                containerId = 30,
+                totalSlots = 72,
+                containerSlotCount = 36,
+                slots = listOf(
+                    CapturedSlot(10, 10, false, "minecraft:golden_horse_armor", 1, "Buy Instantly", emptyList()),
+                    CapturedSlot(13, 13, false, "minecraft:sponge", 1, "Enchanted Sponge", emptyList()),
+                    CapturedSlot(15, 15, false, "minecraft:filled_map", 1, "Create Buy Order", emptyList()),
+                    CapturedSlot(16, 16, false, "minecraft:map", 1, "Create Sell Offer", listOf("Click to create sell offer!")),
+                ),
+            ),
+        )
+        var nowMs = 1_000L
+        val baitEngine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            livePurseProvider = { 50_000_000.0 },
+            heldSellItemProvider = { "Enchanted Sponge" },
+            inventoryItemCountProvider = { name -> if (name == "Enchanted Sponge") 36 else 0 },
+            marketTopPriceProvider = { side, _ -> if (side == "SELL") 19_566.0 else 18_855.0 },
+            marketQuoteProvider = { baitQuote },
+        )
+        baitEngine.startAutoFlipPortfolio { emptyList() }
+        baitEngine.tick(null, false)
+        nowMs += 100L
+        val invClick = baitEngine.tick(ordersBase.copy(activeOrders = emptyList(), playerInventorySlots = listOf(invSponge)), false) as AutomationAction.ClickSlot
+        assertEquals(60, invClick.slotIndex)
+        nowMs += 100L
+        assertEquals(16, (baitEngine.tick(spongeDetail, false) as AutomationAction.ClickSlot).slotIndex)
+        nowMs += 100L
+        // Must click Custom Price (slot 16), NOT Best Offer -0.1 (slot 12)!
+        val customPriceBtn = baitEngine.tick(sellPrice, false) as AutomationAction.ClickSlot
+        assertEquals(16, customPriceBtn.slotIndex, "Thin level-1 bait must trigger Custom Price (slot 16)")
+        nowMs += 100L
+        val signPrice = baitEngine.tick(null, true) as AutomationAction.TypeSignAndSubmit
+        assertEquals("27599.9", signPrice.text)
+
+        // 5. Post-SellCancelled inventory-packet settle prevents opening the next cancel screen before the refunded item arrives!
+        var t5 = 1_000L
+        var corleoniteInInv = 0
+        val otherOutbid = ActiveOrderEntry(11, "SELL", "Enchanted Sponge", 34, 0, 20_000.0, false, "SELL Enchanted Sponge", emptyList())
+        val cancelRaceEngine = BazaarAutomationEngine(
+            clockMs = { t5 },
+            actionDelayMsProvider = { 50L },
+            livePurseProvider = { 50_000_000.0 },
+            outbidRelistCooldownSecProvider = { 10L },
+            inventoryItemCountProvider = { name -> if (name == "Corleonite") corleoniteInInv else 0 },
+            marketTopPriceProvider = { _, _ -> 18_000.0 },
+        )
+        cancelRaceEngine.orderTracker.recordOrderPlaced("SELL", "Enchanted Sponge", 20_000.0, 34, t5)
+        t5 += 20_000L
+        cancelRaceEngine.startAutoFlipPortfolio { emptyList() }
+        cancelRaceEngine.tick(null, false)
+        cancelRaceEngine.onChatMessage("[Bazaar] Cancelled! Refunded 2x Corleonite from cancelling Sell Offer!")
+        // 400ms later, Corleonite inventory packet hasn't landed yet -> MUST wait (None), NOT click slot 11 to cancel Sponge!
+        t5 += 400L
+        assertEquals(AutomationAction.None, cancelRaceEngine.tick(ordersBase.copy(activeOrders = listOf(otherOutbid)), false))
+        // 100ms later, Corleonite lands in inventory -> immediately sells Corleonite!
+        corleoniteInInv = 2
+        t5 += 100L
+        val invCorleonite = CapturedSlot(61, 25, true, "minecraft:prismarine_crystals", 2, "Corleonite", emptyList())
+        val sellCorleoniteClick = cancelRaceEngine.tick(ordersBase.copy(activeOrders = listOf(otherOutbid), playerInventorySlots = listOf(invCorleonite)), false) as AutomationAction.ClickSlot
+        assertEquals(61, sellCorleoniteClick.slotIndex)
     }
 }

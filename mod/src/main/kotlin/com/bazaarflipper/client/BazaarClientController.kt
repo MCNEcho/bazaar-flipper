@@ -118,6 +118,7 @@ object BazaarClientController {
         maxActiveOrdersProvider = { BazaarFlipperClient.config.effectiveMaxActiveOrders },
         navigationModeProvider = { BazaarFlipperClient.config.bazaarNavigationMode },
         livePurseProvider = { cachedLivePurse },
+        portfolioCapitalProvider = { totalPortfolioCapital() },
         requireLivePurseProvider = { BazaarFlipperClient.config.requireLivePurseForAutoBuy },
         requireVerifiedBazaarCatalogProvider = { BazaarFlipperClient.config.requireVerifiedBazaarCatalog },
         excludeGardenMutationsProvider = { BazaarFlipperClient.config.excludeGardenMutations },
@@ -140,6 +141,14 @@ object BazaarClientController {
                 null
             }
             if (q == null) null else if (side.equals("BUY", ignoreCase = true)) q.buyOrderPrice else q.sellOfferPrice
+        },
+        marketQuoteProvider = { itemName ->
+            val staleThreshold = BazaarFlipperClient.appConfig.dataSource.staleDataThresholdSec
+            if (::hybridSource.isInitialized) {
+                hybridSource.latestFreshQuote(itemName, staleThresholdSec = staleThreshold)
+            } else {
+                null
+            }
         },
         heldSellItemProvider = { cachedHeldSellItem },
         dailyLimitRemainingProvider = {
@@ -365,6 +374,12 @@ object BazaarClientController {
 
     fun livePurse(): Double? = cachedLivePurse
 
+    fun totalPortfolioCapital(): Double? {
+        val purse = cachedLivePurse?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
+        val tied = profitLedger.coinsTiedUp(automation.activeBuyOrderCoins())
+        return purse + tied.coerceAtLeast(0.0)
+    }
+
     fun auctionCount(): Int =
         if (::auctionApiSource.isInitialized) auctionApiSource.latestSnapshot()?.listings?.size ?: 0 else 0
 
@@ -526,7 +541,7 @@ object BazaarClientController {
         } else if (apiTs == 0L) {
             marketPulseTracker.recordSnapshot(snapshot)
         }
-        val effectiveCfg = PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, cachedLivePurse)
+        val effectiveCfg = PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, totalPortfolioCapital() ?: cachedLivePurse)
         val sessionMultipliers = automation.orderTracker.sessionItemScoreMultipliers()
         val analysis = FlipScorer.analyzeFlips(
             snapshot,
@@ -535,6 +550,7 @@ object BazaarClientController {
             freeInventorySlots = cachedFreeSlots.takeIf { it >= 0 },
             sessionSlowItemPenalties = sessionMultipliers,
             marketPulses = marketPulseTracker.allPulses(),
+            portfolioCapitalCoins = totalPortfolioCapital(),
         )
         analysisRef.set(analysis)
     }

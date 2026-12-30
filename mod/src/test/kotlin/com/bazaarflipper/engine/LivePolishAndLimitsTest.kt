@@ -57,10 +57,10 @@ class LivePolishAndLimitsTest {
         val p100M = PurseOptimizer.optimizeForPurse(base, 100_000_000.0)
         val p500M = PurseOptimizer.optimizeForPurse(base, 500_000_000.0)
 
-        assertEquals(14, p1M.maxActiveOrders)
-        assertEquals(14, p20M.maxActiveOrders)
-        assertEquals(14, p100M.maxActiveOrders)
-        assertEquals(14, p500M.maxActiveOrders)
+        assertEquals(8, p1M.maxActiveOrders)
+        assertEquals(8, p20M.maxActiveOrders)
+        assertEquals(8, p100M.maxActiveOrders)
+        assertEquals(8, p500M.maxActiveOrders)
 
         // User-managed maxActiveOrders is preserved even with FIWB enabled, capped by upgrade tier
         assertEquals(10, PurseOptimizer.optimizeForPurse(base.copy(maxActiveOrders = 10), 500_000_000.0).maxActiveOrders)
