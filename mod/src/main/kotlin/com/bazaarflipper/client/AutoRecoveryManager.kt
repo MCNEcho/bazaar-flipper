@@ -52,8 +52,30 @@ class AutoRecoveryManager(
         const val PURSE_VERIFY_TIMEOUT_MS = 20_000L
         const val STABLE_RESET_MS = 5L * 60_000L
 
-        fun isRecoverableSafetyPause(reason: String): Boolean =
-            reason.startsWith("Server safety auto-pause (", ignoreCase = true)
+        // Explicit allowlist of involuntary kick / reboot / Limbo safety pauses.
+        // Intentionally excludes manual warps ("warping...", "sending to server", "sending you to")
+        // so typing /hub or /warp yourself pauses safely without dragging you back to /warp home.
+        private val RECOVERABLE_PATTERNS = listOf(
+            "evacuating to hub",
+            "game update",
+            "scheduled reboot",
+            "server will restart",
+            "you were spawned in limbo",
+            "an exception occurred in your connection",
+            "a kick occurred in your connection",
+            "you were kicked while joining",
+            "cannot join skyblock",
+            "problem joining skyblock",
+            "connection throttled",
+            "dynamic pool error",
+            "server closed",
+        )
+
+        fun isRecoverableSafetyPause(reason: String): Boolean {
+            if (!reason.startsWith("Server safety auto-pause (", ignoreCase = true)) return false
+            val lower = reason.lowercase(java.util.Locale.ROOT)
+            return RECOVERABLE_PATTERNS.any { lower.contains(it) }
+        }
     }
 
     fun isActive(): Boolean =

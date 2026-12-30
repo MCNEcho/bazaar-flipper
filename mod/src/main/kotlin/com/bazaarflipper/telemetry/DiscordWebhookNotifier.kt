@@ -70,6 +70,7 @@ class DiscordWebhookNotifier(
         const val MAX_PENDING_EVENTS = 32
         const val MIN_SEND_INTERVAL_MS = 2_000L
         const val MAX_RETRY_AFTER_MS = 60_000L
+        const val MAX_429_RETRIES = 2
         const val COLOR_ALERT_RED = 0xE74C3C
         const val COLOR_PROFIT_GREEN = 0x2ECC71
         const val COLOR_UNWIND_ORANGE = 0xF39C12
@@ -256,29 +257,36 @@ class DiscordWebhookNotifier(
     }
 
     private fun deliverWithBackoff(url: String, payloadJson: String, allowSleep: Boolean): WebhookSendResult {
-        val now = clockMs()
-        val earliest = maxOf(lastSentAtMs + MIN_SEND_INTERVAL_MS, rateLimitedUntilMs)
-        if (allowSleep && earliest > now) {
-            val wait = (earliest - now).coerceAtMost(MAX_RETRY_AFTER_MS)
-            try {
-                sleepMs(wait)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                return WebhookSendResult(0, error = "interrupted")
+        var attempt = 0
+        while (true) {
+            val now = clockMs()
+            val earliest = maxOf(lastSentAtMs + MIN_SEND_INTERVAL_MS, rateLimitedUntilMs)
+            if (allowSleep && earliest > now) {
+                val wait = (earliest - now).coerceAtMost(MAX_RETRY_AFTER_MS)
+                try {
+                    sleepMs(wait)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return WebhookSendResult(0, error = "interrupted")
+                }
             }
+            val result = try {
+                sender?.invoke(url, payloadJson) ?: postHttp(url, payloadJson)
+            } catch (ex: Exception) {
+                WebhookSendResult(0, error = ex.message ?: ex.javaClass.simpleName)
+            }
+            val finishedAt = clockMs()
+            lastSentAtMs = finishedAt
+            if (result.statusCode == 429) {
+                val retryMs = result.retryAfterMs.coerceIn(MIN_SEND_INTERVAL_MS, MAX_RETRY_AFTER_MS)
+                rateLimitedUntilMs = finishedAt + retryMs
+                if (allowSleep && attempt < MAX_429_RETRIES) {
+                    attempt++
+                    continue
+                }
+            }
+            return result
         }
-        val result = try {
-            sender?.invoke(url, payloadJson) ?: postHttp(url, payloadJson)
-        } catch (ex: Exception) {
-            WebhookSendResult(0, error = ex.message ?: ex.javaClass.simpleName)
-        }
-        val finishedAt = clockMs()
-        lastSentAtMs = finishedAt
-        if (result.statusCode == 429) {
-            val retryMs = result.retryAfterMs.coerceIn(MIN_SEND_INTERVAL_MS, MAX_RETRY_AFTER_MS)
-            rateLimitedUntilMs = finishedAt + retryMs
-        }
-        return result
     }
 
     private fun postHttp(url: String, payloadJson: String): WebhookSendResult {

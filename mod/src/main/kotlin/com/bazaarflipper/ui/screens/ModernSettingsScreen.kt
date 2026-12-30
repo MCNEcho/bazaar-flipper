@@ -823,9 +823,13 @@ class ModernSettingsScreen(
                     variant = ButtonVariant.DANGER,
                     enabled = BazaarClientController.secretsStore.hasDiscordWebhook() || webhookUrlDraft.isNotBlank(),
                 ) {
-                    BazaarClientController.secretsStore.clearDiscordWebhookUrl()
-                    webhookUrlDraft = ""
-                    webhookStatusNotice = tr("bazaar_flipper.webhook.cleared")
+                    val err = BazaarClientController.secretsStore.clearDiscordWebhookUrl()
+                    if (err != null) {
+                        webhookStatusNotice = err
+                    } else {
+                        webhookUrlDraft = ""
+                        webhookStatusNotice = tr("bazaar_flipper.webhook.cleared")
+                    }
                     rebuildRows()
                 }
                 webhookUrlInput = input

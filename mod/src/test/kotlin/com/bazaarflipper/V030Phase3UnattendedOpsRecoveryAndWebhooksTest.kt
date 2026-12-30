@@ -12,6 +12,7 @@ import com.bazaarflipper.client.SessionAutoUnwindGuard
 import com.bazaarflipper.config.model.AppConfig
 import com.bazaarflipper.config.storage.ConfigStore
 import com.bazaarflipper.config.storage.SecretsStore
+import com.bazaarflipper.profit.RealizedProfitLedger
 import com.bazaarflipper.telemetry.DiscordWebhookNotifier
 import com.bazaarflipper.telemetry.GitHubUpdateChecker
 import com.bazaarflipper.telemetry.WebhookSendResult
@@ -141,13 +142,14 @@ class V030Phase3UnattendedOpsRecoveryAndWebhooksTest {
         reloaded.attachAndLoad(secretsFile)
         assertEquals(validUrl, reloaded.discordWebhookUrl())
 
-        // Notifier sends valid escaped JSON embed, respects toggles, handles 429 backoff & test callback.
+        // Notifier sends valid escaped JSON embed, respects toggles, retries same payload on 429 & test callback.
         val payloads = CopyOnWriteArrayList<String>()
         val sleepCalls = CopyOnWriteArrayList<Long>()
         var alertsOn = false
         var hourlyOn = true
         var nowMs = 1_767_000_000_000L
-        val sendLatch = CountDownLatch(2)
+        // Finding #7: event 1 hits 429 once then succeeds on retry (2 sends), event 2 succeeds (1 send) -> 3 total sends!
+        val sendLatch = CountDownLatch(3)
         val notifier = DiscordWebhookNotifier(
             webhookUrlProvider = { reloaded.discordWebhookUrl() },
             alertsEnabledProvider = { alertsOn },
@@ -171,10 +173,11 @@ class V030Phase3UnattendedOpsRecoveryAndWebhooksTest {
         alertsOn = true
         assertTrue(notifier.notifyAlertPause("Server safety \"reboot\"\nLine 2", 6, "+5.4M"))
         assertTrue(sendLatch.await(3, TimeUnit.SECONDS))
-        assertEquals(2, payloads.size)
-        assertTrue(sleepCalls.any { it >= 5_000L }, "429 Retry-After must back off next delivery")
+        assertEquals(3, payloads.size, "429-rejected payload must be retried instead of dropped")
+        assertEquals(payloads[0], payloads[1], "Retry must resend the exact same rejected payload")
+        assertTrue(sleepCalls.any { it >= 5_000L }, "429 Retry-After must back off before retry")
 
-        val parsed = Json.parseToJsonElement(payloads[1]).jsonObject
+        val parsed = Json.parseToJsonElement(payloads[2]).jsonObject
         val embed = parsed["embeds"]!!.jsonArray[0].jsonObject
         assertEquals("Automation Alert / Paused", embed["title"]!!.jsonPrimitive.content)
         assertTrue(embed["description"]!!.jsonPrimitive.content.contains("\"reboot\""))
@@ -352,5 +355,107 @@ class V030Phase3UnattendedOpsRecoveryAndWebhooksTest {
         // Normal SELL at 1.2M fills & is claimed -> must NOT touch the 900k escape reservation!
         engine.onChatMessage("[Bazaar] Claimed 11,880,000 coins from selling 10x Null Ovoid at 1,200,000 each!")
         assertEquals(escapeLoss, engine.sessionStopLossEscapeSpent(), 1.0)
+    }
+
+    @Test
+    fun `6 Review regressions mid-flow resumeFromRecovery, start clears paused, manual warp excluded, Limbo after transfer pause, profit reset resync, session volume across midnight, and manual cancel with sibling`() {
+        val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
+        val confirmSellBase = loadClassified("session-20261225-055812/048-confirm-sell-offer.json")
+        var nowMs = 10_000L
+
+        // (a) Finding #1 & #3 & #9: mid-flow hub kick -> resumeFromRecovery() cleanly re-sends `/bz` instead of 15s stuck timeout;
+        //     startSellThemOff / startAutoFlipPortfolio while paused clears `paused = false`;
+        //     and hub kick during SELL_THEM_OFF also fires onServerSafetyPause!
+        val safetyCallbacks = ArrayList<String>()
+        val engine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            onServerSafetyPause = { safetyCallbacks.add(it) },
+        )
+        engine.startAutoFlipPortfolio { emptyList() }
+        // Advance into Manage Orders (mid-flow where openedBzCommandSent=true and screen was open)
+        val openBz = engine.tick(null, false)
+        assertTrue(openBz is AutomationAction.SendCommand && openBz.command == "bz")
+        nowMs += 100L
+        engine.tick(ordersBase.copy(activeOrders = emptyList()), false)
+
+        // World transfer pauses engine BEFORE Limbo chat arrives (Finding #2!) -> Limbo chat STILL triggers recovery callback!
+        engine.pause("World switch detected (awaiting server status)")
+        engine.onChatMessage("You were spawned in Limbo.")
+        assertEquals(1, safetyCallbacks.size, "Limbo chat after transfer pause must still trigger recovery")
+        assertTrue(engine.isPaused())
+
+        // Resume via resumeFromRecovery() with NO screen open (world switch closed container) -> MUST send `/bz`, NOT stuck timeout!
+        nowMs += 30_000L
+        engine.resumeFromRecovery()
+        assertFalse(engine.isPaused())
+        val afterRecovery = engine.tick(null, false)
+        assertTrue(afterRecovery is AutomationAction.SendCommand && afterRecovery.command == "bz", "Expected fresh /bz after recovery, got $afterRecovery")
+
+        // Starting Sell-Off or new Auto-Flip while paused MUST clear paused = false (Finding #3)!
+        engine.pause("Waiting recovery")
+        assertTrue(engine.isPaused())
+        engine.startSellThemOff()
+        assertFalse(engine.isPaused(), "startSellThemOff must clear paused")
+
+        // Hub kick during SELL_THEM_OFF triggers onServerSafetyPause (Finding #9)!
+        engine.onChatMessage("Evacuating to Hub...")
+        assertEquals(2, safetyCallbacks.size, "Hub kick during SELL_THEM_OFF must trigger recovery callback")
+        assertTrue(engine.isPaused())
+        engine.startAutoFlipPortfolio { emptyList() }
+        assertFalse(engine.isPaused(), "startAutoFlipPortfolio must clear paused")
+
+        // (b) Finding #5: Manual warps ("Warping...", "Sending to server") are NOT recoverable; kicks/reboots/Limbo ARE!
+        assertFalse(AutoRecoveryManager.isRecoverableSafetyPause("Server safety auto-pause (warping...)"))
+        assertFalse(AutoRecoveryManager.isRecoverableSafetyPause("Server safety auto-pause (sending to server)"))
+        assertFalse(AutoRecoveryManager.isRecoverableSafetyPause("Server safety auto-pause (sending you to)"))
+        assertTrue(AutoRecoveryManager.isRecoverableSafetyPause("Server safety auto-pause (evacuating to hub)"))
+        assertTrue(AutoRecoveryManager.isRecoverableSafetyPause("Server safety auto-pause (you were spawned in limbo)"))
+        assertTrue(AutoRecoveryManager.isRecoverableSafetyPause("Server safety auto-pause (a kick occurred in your connection)"))
+
+        // (c) Finding #8: resyncProfitBaseline preserves timer while resetting profit target baseline after /bzflip profit reset.
+        val guard = SessionAutoUnwindGuard(clockMs = { nowMs })
+        guard.onAutoFlipStarted(currentRealizedProfitCoins = 20_000_000.0, nowMs = nowMs)
+        nowMs += 20L * 60_000L
+        guard.resyncProfitBaseline(0.0)
+        assertEquals(40, guard.remainingMinutes(60, nowMs), "Timer must be preserved across profit reset")
+        val targetHit = guard.evaluate(5_100_000.0, 0.0, 15_000_000_000.0, 60, 5_000_000.0, 0.0, nowMs)
+        assertNotNull(targetHit, "Profit target must fire at +5.1M after profit reset, not wait for +25M")
+
+        // (d) Finding #10: sessionVolumeCoins survives UTC midnight without resetting!
+        var utcMs = 1_767_138_900_000L // 2025-12-30T23:55:00Z
+        val ledger = RealizedProfitLedger(clockMs = { utcMs })
+        ledger.recordTradeVolume(200_000_000.0, utcMs)
+        utcMs += 10L * 60_000L // cross UTC midnight into next day!
+        val snapAfterMidnight = ledger.snapshot(nowMs = utcMs)
+        assertEquals(0.0, snapAfterMidnight.dailyVolumeUsedCoins, 1e-6, "Daily limit volume resets at UTC midnight")
+        assertEquals(200_000_000.0, snapAfterMidnight.sessionVolumeCoins, 1e-6, "Session volume must persist across UTC midnight")
+
+        // (e) Finding #12: manual SELL cancel chat alongside a non-escape sibling SELL does NOT drop the escape reservation!
+        var t2 = 10_000L
+        val sibEngine = BazaarAutomationEngine(
+            clockMs = { t2 },
+            actionDelayMsProvider = { 50L },
+            maxRelistLossPercentProvider = { 5.0 },
+            timedStopLossEscapeMinutesProvider = { 60 },
+            maxSessionStopLossCoinsProvider = { 5_000_000.0 },
+            taxRateProvider = { 0.01 },
+            itemCostBasisProvider = { 1_000_000.0 },
+        )
+        sibEngine.orderJournal.recordStopLossHeld("Null Ovoid", 900_000.0, "Underwater", t2 - 65L * 60_000L)
+        // Place escape SELL at 900k (1.09M loss) + normal SELL at 1.2M (0 loss) -> 2 active SELLs, 1 escape reservation!
+        sibEngine.startSellOffer("Null Ovoid", customUnitPrice = 900_000.0)
+        t2 += 100L
+        assertTrue(sibEngine.tick(confirmSellBase.copy(confirmUnitPrice = 900_000.0, confirmQuantity = 10, hasCooldownWarning = false), false) is AutomationAction.ClickSlot)
+        sibEngine.onChatMessage("[Bazaar] Sell Offer Setup! 10x Null Ovoid for 9,000,000 coins")
+        sibEngine.startSellOffer("Null Ovoid", customUnitPrice = 1_200_000.0)
+        t2 += 100L
+        assertTrue(sibEngine.tick(confirmSellBase.copy(confirmUnitPrice = 1_200_000.0, confirmQuantity = 10, hasCooldownWarning = false), false) is AutomationAction.ClickSlot)
+        sibEngine.onChatMessage("[Bazaar] Sell Offer Setup! 10x Null Ovoid for 12,000,000 coins")
+        val escLoss = (1_000_000.0 - 900_000.0 * 0.99) * 10.0
+        assertEquals(escLoss, sibEngine.sessionStopLossEscapeSpent(), 1.0)
+        // Manual cancel chat (no price) -> hasNonEscapeSibling is true, so escape reservation stays intact!
+        sibEngine.onChatMessage("[Bazaar] Cancelled! Refunded 10x Null Ovoid from cancelling Sell Offer!")
+        assertEquals(escLoss, sibEngine.sessionStopLossEscapeSpent(), 1.0, "Manual SELL cancel with non-escape sibling must not drop escape reservation")
     }
 }

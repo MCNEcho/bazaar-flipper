@@ -73,6 +73,7 @@ data class ProfitSnapshot(
     val estimatedHoursToDailyLimit: Double?,
     val coinsTiedUp: Double,
     val tradeCount: Int,
+    val sessionVolumeCoins: Double = 0.0,
 )
 
 class RealizedProfitLedger(
@@ -84,6 +85,7 @@ class RealizedProfitLedger(
     private var allTimeRealizedProfit: Double = 0.0
     private var sessionRealizedProfit: Double = 0.0
     private var sessionDailyVolumeCoins: Double = 0.0
+    private var sessionTotalVolumeCoins: Double = 0.0
     private var dailyDateUtc: String = utcDateString(clockMs())
     private var dailyVolumeUsedCoins: Double = 0.0
     private var openBuyOrderCoins: Double = 0.0
@@ -108,6 +110,7 @@ class RealizedProfitLedger(
     fun startNewSession(nowMs: Long = clockMs()) {
         sessionRealizedProfit = 0.0
         sessionDailyVolumeCoins = 0.0
+        sessionTotalVolumeCoins = 0.0
         accumulatedActiveRunMs = 0L
         activeRunStartedAtMs = null
         rollDailyWindowIfNeeded(nowMs)
@@ -147,6 +150,7 @@ class RealizedProfitLedger(
         rollDailyWindowIfNeeded(nowMs)
         dailyVolumeUsedCoins += coins
         sessionDailyVolumeCoins += coins
+        sessionTotalVolumeCoins += coins
     }
 
     @Synchronized
@@ -158,6 +162,7 @@ class RealizedProfitLedger(
         rollDailyWindowIfNeeded(nowMs)
         dailyVolumeUsedCoins = max(0.0, dailyVolumeUsedCoins - coins)
         sessionDailyVolumeCoins = max(0.0, sessionDailyVolumeCoins - coins)
+        sessionTotalVolumeCoins = max(0.0, sessionTotalVolumeCoins - coins)
     }
 
     @Synchronized
@@ -543,6 +548,7 @@ class RealizedProfitLedger(
             estimatedHoursToDailyLimit = estimatedHoursToDailyLimit(dailyLimitCoins, nowMs),
             coinsTiedUp = coinsTiedUp(),
             tradeCount = trades.size,
+            sessionVolumeCoins = sessionTotalVolumeCoins,
         )
     }
 

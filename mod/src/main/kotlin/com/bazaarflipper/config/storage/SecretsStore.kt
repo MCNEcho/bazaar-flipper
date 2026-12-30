@@ -101,24 +101,29 @@ class SecretsStore {
             return "Webhook URL must be a valid https://discord.com/api/webhooks/<id>/<token> URL"
         }
         synchronized(lock) {
-            cached = cached.copy(discordWebhookUrl = trimmed)
-            persistLocked()
+            val next = cached.copy(discordWebhookUrl = trimmed)
+            val err = persistLocked(next)
+            if (err != null) return err
+            cached = next
         }
         return null
     }
 
-    fun clearDiscordWebhookUrl() {
+    fun clearDiscordWebhookUrl(): String? {
         synchronized(lock) {
-            cached = cached.copy(discordWebhookUrl = "")
-            persistLocked()
+            val next = cached.copy(discordWebhookUrl = "")
+            val err = persistLocked(next)
+            if (err != null) return err
+            cached = next
         }
+        return null
     }
 
-    private fun persistLocked() {
-        val target = path ?: return
-        try {
+    private fun persistLocked(data: SecretsData): String? {
+        val target = path ?: return null
+        return try {
             target.parent?.let { Files.createDirectories(it) }
-            val encoded = JSON.encodeToString(cached)
+            val encoded = JSON.encodeToString(data)
             val tmp = target.resolveSibling("${target.fileName}.tmp")
             Files.writeString(tmp, encoded, StandardCharsets.UTF_8)
             try {
@@ -128,8 +133,9 @@ class SecretsStore {
             } catch (_: IOException) {
                 Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING)
             }
-        } catch (_: Exception) {
-            // Best-effort secrets persistence.
+            null
+        } catch (ex: Exception) {
+            "Failed to save secrets.json: ${ex.message ?: ex.javaClass.simpleName}"
         }
     }
 }

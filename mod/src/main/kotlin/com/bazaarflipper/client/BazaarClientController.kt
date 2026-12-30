@@ -103,7 +103,11 @@ object BazaarClientController {
     @Volatile
     private var lastHourlyWebhookAtMs: Long = 0L
 
+    @Volatile
+    private var transferPauseStartedAtMs: Long = 0L
+
     private const val HOURLY_WEBHOOK_INTERVAL_MS = 3_600_000L
+    private const val WORLD_TRANSFER_GRACE_MS = 10_000L
 
     @Volatile
     private var lastProcessedApiUpdatedMs: Long = 0L
@@ -247,12 +251,14 @@ object BazaarClientController {
                 )
             ) {
                 is RecoveryAction.Scheduled -> {
+                    transferPauseStartedAtMs = 0L
                     val msg = "Auto-recovery scheduled in ${act.waitSeconds}s (attempt ${act.attempt}/${act.maxRetries}) after: ${act.reason}"
                     ModTelemetry.info("recovery", msg)
                     pendingChatAlerts.add(msg)
                     discordWebhook.notifyAutoRecovery("Scheduled", msg, isError = false)
                 }
                 is RecoveryAction.GiveUp -> {
+                    transferPauseStartedAtMs = 0L
                     ModTelemetry.warn("recovery", act.reason)
                     pendingChatAlerts.add(act.reason)
                     discordWebhook.notifyAutoRecovery("Gave Up", act.reason, isError = true)
@@ -390,9 +396,18 @@ object BazaarClientController {
 
     fun togglePauseFromAnyScreen(client: Minecraft) {
         if (!automation.isRunning()) return
+        // Pressing P during active auto-recovery cancels recovery and keeps flipping safely paused.
+        if (autoRecovery.isActive()) {
+            autoRecovery.reset(clearAttempts = true)
+            transferPauseStartedAtMs = 0L
+            val msg = "Auto-recovery cancelled (flipping remains paused; press P again to resume)."
+            ModTelemetry.info("recovery", msg)
+            client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] $msg"))
+            return
+        }
         val nowPaused = automation.togglePause()
         if (!nowPaused) {
-            autoRecovery.reset(clearAttempts = true)
+            transferPauseStartedAtMs = 0L
         }
         val msg = if (nowPaused) "Flipping paused (orders kept open)." else "Flipping resumed."
         if (nowPaused) profitLedger.onAutoFlipStopped() else profitLedger.onAutoFlipStarted()
@@ -402,6 +417,7 @@ object BazaarClientController {
 
     fun emergencyStopFromAnyScreen(client: Minecraft) {
         autoRecovery.reset(clearAttempts = true)
+        transferPauseStartedAtMs = 0L
         autoUnwindGuard.onStoppedOrUnwindStarted()
         profitLedger.onAutoFlipStopped()
         val aborted = automation.stop("Emergency stop")
@@ -482,7 +498,7 @@ object BazaarClientController {
     }
 
     private fun syncBackgroundAndMouseState(client: Minecraft) {
-        val shouldUnlock = ((automation.isRunning() && !automation.isPaused()) || autoRecovery.isActive()) &&
+        val shouldUnlock = ((automation.isRunning() && !automation.isPaused()) || autoRecovery.isActive() || transferPauseStartedAtMs > 0L) &&
             BazaarFlipperClient.config.backgroundRunAndUngrabMouse
         if (shouldUnlock) {
             if (savedPauseOnLostFocus == null) {
@@ -571,6 +587,7 @@ object BazaarClientController {
     fun startSellOffFromUi(ignoreStopLoss: Boolean = false) {
         markQuickSetupShownIfNeeded()
         autoRecovery.reset(clearAttempts = true)
+        transferPauseStartedAtMs = 0L
         autoUnwindGuard.onStoppedOrUnwindStarted()
         profitLedger.onAutoFlipStopped()
         automation.startSellThemOff(ignoreStopLoss = ignoreStopLoss)
@@ -585,10 +602,19 @@ object BazaarClientController {
 
     fun onDisconnect() {
         restorePauseOnLostFocus(runCatching { Minecraft.getInstance() }.getOrNull())
+        val wasRunning = automation.isRunning()
+        val openOrders = automation.activeOrdersCount
         autoRecovery.reset(clearAttempts = true)
+        transferPauseStartedAtMs = 0L
         autoUnwindGuard.onStoppedOrUnwindStarted()
         profitLedger.onAutoFlipStopped()
-        if (automation.isRunning()) {
+        if (wasRunning) {
+            val profitSnap = profitLedger.snapshot(BazaarFlipperClient.config.dailyBazaarLimitCoins)
+            discordWebhook.notifyAlertPause(
+                reason = "Disconnected from server — automation stopped",
+                activeOrders = openOrders,
+                sessionProfitText = formatSignedCompact(profitSnap.sessionRealizedProfit),
+            )
             val aborted = automation.stop("Disconnected")
             ModTelemetry.info("lifecycle", aborted.reason)
         }
@@ -953,11 +979,12 @@ object BazaarClientController {
                         .executes { ctx -> cmdWebhookClear(ctx.source) }
                 )
                 .then(
+                    ClientCommands.literal("paste")
+                        .executes { ctx -> cmdWebhookPaste(ctx.source) }
+                )
+                .then(
                     ClientCommands.literal("set")
-                        .then(
-                            ClientCommands.argument("url", StringArgumentType.greedyString())
-                                .executes { ctx -> cmdWebhookSet(ctx.source, StringArgumentType.getString(ctx, "url")) }
-                        )
+                        .executes { ctx -> cmdWebhookSetHint(ctx.source) }
                 )
         )
         .then(
@@ -1167,6 +1194,7 @@ object BazaarClientController {
         val now = System.currentTimeMillis()
         val cfg = BazaarFlipperClient.config
         autoRecovery.reset(clearAttempts = true)
+        transferPauseStartedAtMs = 0L
         profitLedger.onAutoFlipStarted()
         val baselineProfit = profitLedger.snapshot(cfg.dailyBazaarLimitCoins).sessionRealizedProfit
         autoUnwindGuard.onAutoFlipStarted(
@@ -1190,6 +1218,7 @@ object BazaarClientController {
 
     private fun cmdAutoStop(source: FabricClientCommandSource): Int {
         autoRecovery.reset(clearAttempts = true)
+        transferPauseStartedAtMs = 0L
         autoUnwindGuard.onStoppedOrUnwindStarted()
         profitLedger.onAutoFlipStopped()
         val aborted = automation.stop("Stopped via /bzflip auto stop")
@@ -1214,19 +1243,38 @@ object BazaarClientController {
         return Command.SINGLE_SUCCESS
     }
 
-    private fun cmdWebhookSet(source: FabricClientCommandSource, rawUrl: String): Int {
+    private fun cmdWebhookSetHint(source: FabricClientCommandSource): Int {
+        pendingOpenSettings = true
+        source.sendFeedback(
+            Component.literal(
+                "[BazaarFlipper] Opening Settings -> Orders & Profit to paste your Discord webhook privately (or copy it to clipboard and run /bzflip webhook paste — never type webhook URLs in chat).",
+            ),
+        )
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdWebhookPaste(source: FabricClientCommandSource): Int {
+        val rawUrl = com.bazaarflipper.ui.compat.McGuiCompat.getClipboard()
+        if (rawUrl.isBlank()) {
+            source.sendError(Component.literal("[BazaarFlipper] Clipboard is empty. Copy your Discord webhook URL first, then run /bzflip webhook paste."))
+            return Command.SINGLE_SUCCESS
+        }
         val err = secretsStore.setDiscordWebhookUrl(rawUrl)
         if (err != null) {
             source.sendError(Component.literal("[BazaarFlipper] $err"))
             return Command.SINGLE_SUCCESS
         }
-        ModTelemetry.info("webhook", "Updated Discord webhook URL in secrets.json")
-        source.sendFeedback(Component.literal("[BazaarFlipper] Saved Discord webhook URL to secrets.json."))
+        ModTelemetry.info("webhook", "Updated Discord webhook URL in secrets.json from clipboard")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Saved Discord webhook URL from clipboard to secrets.json."))
         return Command.SINGLE_SUCCESS
     }
 
     private fun cmdWebhookClear(source: FabricClientCommandSource): Int {
-        secretsStore.clearDiscordWebhookUrl()
+        val err = secretsStore.clearDiscordWebhookUrl()
+        if (err != null) {
+            source.sendError(Component.literal("[BazaarFlipper] $err"))
+            return Command.SINGLE_SUCCESS
+        }
         ModTelemetry.info("webhook", "Cleared Discord webhook URL from secrets.json")
         source.sendFeedback(Component.literal("[BazaarFlipper] Cleared Discord webhook URL from secrets.json."))
         return Command.SINGLE_SUCCESS
@@ -1242,6 +1290,7 @@ object BazaarClientController {
 
     private fun cmdSellOff(source: FabricClientCommandSource, ignoreStopLoss: Boolean = false): Int {
         autoRecovery.reset(clearAttempts = true)
+        transferPauseStartedAtMs = 0L
         autoUnwindGuard.onStoppedOrUnwindStarted()
         profitLedger.onAutoFlipStopped()
         automation.startSellThemOff(ignoreStopLoss = ignoreStopLoss)
@@ -1318,6 +1367,7 @@ object BazaarClientController {
 
     private fun cmdProfitReset(source: FabricClientCommandSource): Int {
         profitLedger.startNewSession()
+        autoUnwindGuard.resyncProfitBaseline(0.0)
         automation.orderTracker.resetSessionSummary()
         if (automation.mode == AutomationMode.AUTO_FLIP && !automation.isPaused()) {
             profitLedger.onAutoFlipStarted()
@@ -1486,6 +1536,7 @@ object BazaarClientController {
     private fun toggleFlipping(client: Minecraft) {
         if (automation.isRunning()) {
             autoRecovery.reset(clearAttempts = true)
+            transferPauseStartedAtMs = 0L
             autoUnwindGuard.onStoppedOrUnwindStarted()
             profitLedger.onAutoFlipStopped()
             val aborted = automation.stop("Flipping paused (key G)")
@@ -1517,6 +1568,7 @@ object BazaarClientController {
         }
         while (emergencyStopKey.consumeClick()) {
             autoRecovery.reset(clearAttempts = true)
+            transferPauseStartedAtMs = 0L
             autoUnwindGuard.onStoppedOrUnwindStarted()
             profitLedger.onAutoFlipStopped()
             val aborted = automation.stop("Emergency stop (key K)")
@@ -1588,12 +1640,30 @@ object BazaarClientController {
         val player = client.player
         val level = client.level
         if (player == null || level == null) {
-            // Preserve active auto-recovery across Hypixel server-switch loading screens;
-            // real disconnects are handled by ClientPlayConnectionEvents.DISCONNECT.
-            if (!autoRecovery.isActive()) {
-                onDisconnect()
+            // Preserve active auto-recovery AND pause active runs during brief Hypixel server
+            // reconfigurations (where client.player/level go null right before Limbo/kick chat
+            // arrives); real disconnects are handled by ClientPlayConnectionEvents.DISCONNECT.
+            if (autoRecovery.isActive()) {
+                return
             }
+            val cfg = BazaarFlipperClient.config
+            val recoverableMode = automation.mode == AutomationMode.AUTO_FLIP || automation.mode == AutomationMode.SELL_THEM_OFF
+            if (cfg.autoRecoveryEnabled && recoverableMode && (!automation.isPaused() || transferPauseStartedAtMs > 0L)) {
+                if (transferPauseStartedAtMs == 0L) {
+                    transferPauseStartedAtMs = System.currentTimeMillis()
+                    automation.pause("World switch detected (awaiting server status)")
+                    ModTelemetry.info("recovery", "Paused active ${automation.mode} during server transfer; waiting for server status")
+                }
+                return
+            }
+            onDisconnect()
             return
+        }
+        if (transferPauseStartedAtMs > 0L) {
+            val nowTransfer = System.currentTimeMillis()
+            if (autoRecovery.isActive() || !automation.isPaused() || nowTransfer - transferPauseStartedAtMs >= WORLD_TRANSFER_GRACE_MS) {
+                transferPauseStartedAtMs = 0L
+            }
         }
 
         BazaarFlipperClient.consumePendingConfigNotice()?.let { notice ->
@@ -1655,12 +1725,15 @@ object BazaarClientController {
                 player.connection.sendCommand(cleanCmd)
             }
             is RecoveryAction.ResumeFlipping -> {
+                transferPauseStartedAtMs = 0L
                 ModTelemetry.info("recovery", recAction.summary)
                 player.sendSystemMessage(Component.literal("[BazaarFlipper] ${recAction.summary}"))
                 discordWebhook.notifyAutoRecovery("Resumed", recAction.summary, isError = false)
                 if (automation.isRunning() && automation.isPaused()) {
-                    automation.resume()
-                    profitLedger.onAutoFlipStarted()
+                    automation.resumeFromRecovery()
+                    if (automation.mode == AutomationMode.AUTO_FLIP) {
+                        profitLedger.onAutoFlipStarted()
+                    }
                 }
             }
             is RecoveryAction.GiveUp -> {
@@ -1700,8 +1773,8 @@ object BazaarClientController {
             ) {
                 lastHourlyWebhookAtMs = nowMs
                 val summary = automation.orderTracker.sessionSummary()
-                val profitPer100M = if (profitSnap.dailyVolumeUsedCoins >= 1_000_000.0) {
-                    formatSignedCompact(profitSnap.sessionRealizedProfit / (profitSnap.dailyVolumeUsedCoins / 100_000_000.0))
+                val profitPer100M = if (profitSnap.sessionVolumeCoins >= 1_000_000.0) {
+                    formatSignedCompact(profitSnap.sessionRealizedProfit / (profitSnap.sessionVolumeCoins / 100_000_000.0))
                 } else {
                     "n/a"
                 }

@@ -369,6 +369,7 @@ class BazaarAutomationEngine(
     private val activeBuyItemIds = LinkedHashSet<String>()
     private val activeSellItemIds = LinkedHashSet<String>()
     private val activeOrderCountsByItem = LinkedHashMap<String, Int>()
+    private val activeSellOrderCountsByItem = LinkedHashMap<String, Int>()
     private val activeOrderCoinsByItem = LinkedHashMap<String, Double>()
     private val activeBuyCoinsByItem = LinkedHashMap<String, Double>()
     private val activeSellCoinsByItem = LinkedHashMap<String, Double>()
@@ -602,6 +603,43 @@ class BazaarAutomationEngine(
         lastMessage = "Resumed"
     }
 
+    /**
+     * Resumes after a hub-kick / Limbo auto-recovery: clears stale mid-flow screen/command flags
+     * and restarts cleanly at `OPEN_MANAGE` while preserving any `pendingSubmitVerification` so
+     * an unconfirmed order is still verified on Manage Orders.
+     */
+    fun resumeFromRecovery() {
+        if (!isRunning()) return
+        val now = clockMs()
+        paused = false
+        openedBzCommandSent = false
+        bzCommandSentAtMs = 0L
+        bzRetryCount = 0
+        confirmClicked = false
+        submitSent = false
+        pendingCancelOrder = null
+        pendingCancelDecision = null
+        pendingPartialClaimAndCancel = null
+        pendingPartialClaimAtMs = 0L
+        staleManageOrdersContainerId = null
+        staleManageOrdersRefreshAtMs = 0L
+        needsManageOrdersReopen = false
+        forceManageOrdersRefresh = false
+        backoffUntilMs = 0L
+        thinkUntilMs = 0L
+        orderTxnWaitUntilMs = 0L
+        lastActionAtMs = 0L
+        lastProgressAtMs = now
+        pendingSubmitVerification?.needsManageVerify = true
+        if (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) {
+            autoNextMode = AutomationMode.MANAGE_ORDERS
+            step = Step.OPEN_MANAGE
+        } else {
+            step = Step.OPEN_MANAGE
+        }
+        lastMessage = "Resumed after auto-recovery"
+    }
+
     fun togglePause(): Boolean {
         if (!isRunning()) return false
         if (paused) resume() else pause()
@@ -691,6 +729,7 @@ class BazaarAutomationEngine(
         val now = clockMs()
         mode = AutomationMode.SWITCH_ADVANCED
         step = Step.CHECK_MODE
+        paused = false
         resetTransientState(now)
         lastMessage = "Switching Bazaar to Advanced Mode"
     }
@@ -777,6 +816,7 @@ class BazaarAutomationEngine(
         }
 
         mode = AutomationMode.BUY_ORDER
+        paused = false
         targetItemName = sanitizedName
         targetQuantity = cappedQty
         targetCustomPrice = customUnitPrice
@@ -796,6 +836,7 @@ class BazaarAutomationEngine(
         }
         val now = clockMs()
         mode = AutomationMode.SELL_OFFER
+        paused = false
         targetItemName = sanitizedName
         targetQuantity = 0
         targetCustomPrice = customUnitPrice
@@ -811,6 +852,7 @@ class BazaarAutomationEngine(
         val now = clockMs()
         mode = AutomationMode.MANAGE_ORDERS
         step = Step.OPEN_MANAGE
+        paused = false
         resetTransientState(now)
         lastMessage = "Managing Bazaar orders"
     }
@@ -822,6 +864,7 @@ class BazaarAutomationEngine(
     fun startAutoFlipPortfolio(candidatesProvider: (activeItemIds: Set<String>) -> List<FlipCandidate>) {
         val now = clockMs()
         mode = AutomationMode.AUTO_FLIP
+        paused = false
         autoPortfolioProvider = candidatesProvider
         autoNextMode = AutomationMode.MANAGE_ORDERS
         step = Step.OPEN_MANAGE
@@ -836,6 +879,7 @@ class BazaarAutomationEngine(
     fun startSellThemOff(ignoreStopLoss: Boolean = false) {
         val now = clockMs()
         mode = AutomationMode.SELL_THEM_OFF
+        paused = false
         autoPortfolioProvider = null
         autoNextMode = AutomationMode.MANAGE_ORDERS
         step = Step.OPEN_MANAGE
@@ -914,6 +958,7 @@ class BazaarAutomationEngine(
             harvestAttemptCooldownUntilMs.clear()
             sessionStopLossEscapeRealizedCoins = 0.0
             activeEscapeReservationsBySlug.clear()
+            activeSellOrderCountsByItem.clear()
             lastManageOrdersActiveOrders = emptyList()
             lastObservedScreen = null
             pendingSellItems.clear()
@@ -941,10 +986,13 @@ class BazaarAutomationEngine(
         val now = clockMs()
         ServerSafetyDetector.detectPauseReason(clean)?.let { reason ->
             if (isRunning() && !suppressServerSafetyProvider()) {
-                val wasAutoFlip = mode == AutomationMode.AUTO_FLIP && !paused
+                val canRecover = mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF
+                val alreadySafetyPaused = paused && lastMessage.startsWith("Server safety auto-pause", ignoreCase = true)
                 pause(reason)
-                onNotification("ALERT", reason)
-                if (wasAutoFlip) {
+                if (!alreadySafetyPaused) {
+                    onNotification("ALERT", reason)
+                }
+                if (canRecover) {
                     onServerSafetyPause?.invoke(reason)
                 }
             }
@@ -1071,7 +1119,17 @@ class BazaarAutomationEngine(
                     pendingCancelConfirmation = null
                     finalizeCancel(pending.order, pending.decision, now)
                 } else {
-                    releaseOneEscapeReservation(slug, quantity = event.quantity, unitPrice = 0.0)
+                    val prevSellCount = activeSellOrderCountsByItem[slug] ?: 0
+                    val reservations = activeEscapeReservationsBySlug[slug]
+                    val hasNonEscapeSibling = reservations != null && prevSellCount > reservations.size
+                    if (!hasNonEscapeSibling) {
+                        releaseOneEscapeReservation(slug, quantity = event.quantity, unitPrice = 0.0)
+                    }
+                    if (prevSellCount <= 1) {
+                        activeSellOrderCountsByItem.remove(slug)
+                    } else {
+                        activeSellOrderCountsByItem[slug] = prevSellCount - 1
+                    }
                     orderTracker.recordCancelled("SELL", event.itemName, cancelSuppressSecProvider(), now, null)
                     orderJournal.recordCancelled("SELL", event.itemName, event.quantity, 0, 0.0, "MANUAL_CANCEL", now)
                 }
@@ -1587,6 +1645,14 @@ class BazaarAutomationEngine(
         } else {
             activeOrderCountsByItem[rb.slug] = prevCount - 1
         }
+        if (rb.side == "SELL") {
+            val prevSellCount = activeSellOrderCountsByItem[rb.slug] ?: 0
+            if (prevSellCount <= 1) {
+                activeSellOrderCountsByItem.remove(rb.slug)
+            } else {
+                activeSellOrderCountsByItem[rb.slug] = prevSellCount - 1
+            }
+        }
         if (rb.addedOrderCoins > 0.0) {
             val remainingCoins = (activeOrderCoinsByItem[rb.slug] ?: 0.0) - rb.addedOrderCoins
             if (remainingCoins <= 0.0) {
@@ -1662,6 +1728,9 @@ class BazaarAutomationEngine(
         activeOrderItemIds.add(rb.slug)
         if (rb.side == "BUY") activeBuyItemIds.add(rb.slug) else activeSellItemIds.add(rb.slug)
         activeOrderCountsByItem[rb.slug] = (activeOrderCountsByItem[rb.slug] ?: 0) + 1
+        if (rb.side == "SELL") {
+            activeSellOrderCountsByItem[rb.slug] = (activeSellOrderCountsByItem[rb.slug] ?: 0) + 1
+        }
         val restoreCoins = if (rb.addedOrderCoins > 0.0) rb.addedOrderCoins else event.totalCoins
         if (restoreCoins > 0.0) {
             activeOrderCoinsByItem[rb.slug] = (activeOrderCoinsByItem[rb.slug] ?: 0.0) + restoreCoins
@@ -2399,6 +2468,7 @@ class BazaarAutomationEngine(
                 activeOrderItemIds.add(sellSlug)
                 activeSellItemIds.add(sellSlug)
                 activeOrderCountsByItem[sellSlug] = (activeOrderCountsByItem[sellSlug] ?: 0) + 1
+                activeSellOrderCountsByItem[sellSlug] = (activeSellOrderCountsByItem[sellSlug] ?: 0) + 1
                 if (recordedVol > 0.0) {
                     activeOrderCoinsByItem[sellSlug] = (activeOrderCoinsByItem[sellSlug] ?: 0.0) + recordedVol
                     activeSellCoinsByItem[sellSlug] = (activeSellCoinsByItem[sellSlug] ?: 0.0) + recordedVol
@@ -2557,6 +2627,7 @@ class BazaarAutomationEngine(
                 activeBuyItemIds.clear()
                 activeSellItemIds.clear()
                 activeOrderCountsByItem.clear()
+                activeSellOrderCountsByItem.clear()
                 activeOrderCoinsByItem.clear()
                 activeBuyCoinsByItem.clear()
                 activeSellCoinsByItem.clear()
@@ -2571,6 +2642,7 @@ class BazaarAutomationEngine(
                         activeBuyCoinsByItem[slug] = (activeBuyCoinsByItem[slug] ?: 0.0) + openCoins
                     } else {
                         activeSellItemIds.add(slug)
+                        activeSellOrderCountsByItem[slug] = (activeSellOrderCountsByItem[slug] ?: 0) + 1
                         activeSellCoinsByItem[slug] = (activeSellCoinsByItem[slug] ?: 0.0) + openCoins
                     }
                     activeOrderCountsByItem[slug] = (activeOrderCountsByItem[slug] ?: 0) + 1

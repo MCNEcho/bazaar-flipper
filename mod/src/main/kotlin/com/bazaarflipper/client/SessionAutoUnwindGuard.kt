@@ -66,6 +66,12 @@ class SessionAutoUnwindGuard(
         overrideDailyLimitPercent = null
     }
 
+    /** Resyncs the profit baseline (e.g. on `/bzflip profit reset`) without resetting the active timer. */
+    fun resyncProfitBaseline(currentRealizedProfitCoins: Double) {
+        if (!active || triggered) return
+        baselineRealizedProfitCoins = if (currentRealizedProfitCoins.isFinite()) currentRealizedProfitCoins else 0.0
+    }
+
     fun onStoppedOrUnwindStarted() {
         active = false
         triggered = true
