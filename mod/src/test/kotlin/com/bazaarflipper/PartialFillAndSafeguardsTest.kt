@@ -546,11 +546,13 @@ class PartialFillAndSafeguardsTest {
         assertEquals(12, priceClick.slotIndex)
         assertTrue(priceClick.reason.contains("Top Order +0.1"))
 
-        // Confirm Buy Order with +20% deviation MUST STILL abort via ±10% failsafe!
+        // Confirm Buy Order with +20% deviation in AUTO_FLIP MUST skip (CloseScreen + suppress) and keep running!
         nowMs += 100L
-        val aborted = engine.tick(confirmBuySpike, false) as AutomationAction.Aborted
-        assertTrue(aborted.closeScreen)
-        assertTrue(aborted.reason.contains("deviates"))
+        val skipped = engine.tick(confirmBuySpike, false)
+        assertEquals(AutomationAction.CloseScreen, skipped)
+        assertTrue(engine.isRunning())
+        assertTrue(engine.orderTracker.isSuppressed("BUY", "Jacob's Ticket", nowMs))
+        assertTrue(engine.lastMessage.contains("deviates"))
     }
 
     @Test
@@ -599,7 +601,7 @@ class PartialFillAndSafeguardsTest {
         assertEquals(AutomationAction.None, engine.tick(confirmSellLow, false))
         assertTrue(notifications.any { it.contains("Stop-loss held Enchanted Wheat") })
 
-        // And a >10% deviation on Confirm Sell Offer STILL aborts via failsafe!
+        // And a >10% deviation on Confirm Sell Offer in AUTO_FLIP skips (CloseScreen + suppress) instead of halting!
         val confirmSellCrash = confirmSellLow.copy(confirmUnitPrice = 8_000.0)
         val engine2 = BazaarAutomationEngine(
             clockMs = { nowMs },
@@ -616,9 +618,11 @@ class PartialFillAndSafeguardsTest {
         nowMs += 100L
         engine2.tick(ordersEmpty.copy(playerInventorySlots = listOf(invWheat)), false)
         nowMs += 100L
-        val aborted = engine2.tick(confirmSellCrash, false) as AutomationAction.Aborted
-        assertTrue(aborted.closeScreen)
-        assertTrue(aborted.reason.contains("deviates"))
+        val skipped = engine2.tick(confirmSellCrash, false)
+        assertEquals(AutomationAction.CloseScreen, skipped)
+        assertTrue(engine2.isRunning())
+        assertTrue(engine2.orderTracker.isSuppressed("SELL", "Enchanted Wheat", nowMs))
+        assertTrue(engine2.lastMessage.contains("deviates"))
     }
 
     @Test

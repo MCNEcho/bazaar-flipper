@@ -122,6 +122,17 @@ class RealizedProfitLedger(
     }
 
     @Synchronized
+    fun revertTradeVolume(
+        coins: Double,
+        nowMs: Long = clockMs(),
+    ) {
+        if (!coins.isFinite() || coins <= 0.0) return
+        rollDailyWindowIfNeeded(nowMs)
+        dailyVolumeUsedCoins = max(0.0, dailyVolumeUsedCoins - coins)
+        sessionDailyVolumeCoins = max(0.0, sessionDailyVolumeCoins - coins)
+    }
+
+    @Synchronized
     fun recordBuyFill(
         itemName: String,
         quantity: Int,

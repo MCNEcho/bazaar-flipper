@@ -39,6 +39,44 @@ class HybridMarketSource(
         }
     }
 
+    fun isMarketDataStale(
+        nowMillis: Long = System.currentTimeMillis(),
+        staleThresholdSec: Int = MarketSnapshot.DEFAULT_STALE_THRESHOLD_SEC,
+    ): Boolean {
+        return when (modeProvider()) {
+            MarketSourceMode.API, MarketSourceMode.HYBRID -> {
+                val apiSnap = apiSource.latestSnapshot()
+                apiSnap == null || apiSnap.isStale(nowMillis, staleThresholdSec)
+            }
+            MarketSourceMode.COFLNET -> {
+                val apiSnap = apiSource.latestSnapshot()
+                val coflSnap = coflnetSource?.latestSnapshot()
+                val apiFresh = apiSnap != null && !apiSnap.isStale(nowMillis, staleThresholdSec)
+                val coflFresh = coflSnap != null && !coflSnap.isStale(nowMillis, staleThresholdSec)
+                !apiFresh && !coflFresh
+            }
+            MarketSourceMode.GUI -> {
+                val guiSnap = guiSource.latestSnapshot()
+                guiSnap == null || guiSnap.isStale(nowMillis, staleThresholdSec)
+            }
+        }
+    }
+
+    fun latestFreshQuote(
+        itemName: String,
+        nowMillis: Long = System.currentTimeMillis(),
+        staleThresholdSec: Int = MarketSnapshot.DEFAULT_STALE_THRESHOLD_SEC,
+    ): BazaarQuote? {
+        val snap = latestSnapshot() ?: return null
+        val normId = GuiBazaarMarketSource.normalizeItemId(itemName)
+        val q = snap.quotes[normId] ?: snap.quotes.values.firstOrNull {
+            it.displayName.equals(itemName, ignoreCase = true)
+        } ?: return null
+        val quoteTs = q.capturedAtEpochMs.takeIf { it > 0L } ?: snap.freshnessEpochMs()
+        val stale = (nowMillis - quoteTs).coerceAtLeast(0L) >= staleThresholdSec.coerceAtLeast(0).toLong() * 1_000L
+        return if (stale) null else q
+    }
+
     private fun mergeSnapshots(
         baseSnap: MarketSnapshot?,
         overlaySnap: MarketSnapshot?,
@@ -74,11 +112,19 @@ class HybridMarketSource(
             }
         }
 
+        val effectiveApiTs = if (isGuiOverlay) {
+            baseSnap.apiLastUpdatedEpochMs.takeIf { it > 0L } ?: baseSnap.capturedAtEpochMs
+        } else {
+            max(
+                baseSnap.apiLastUpdatedEpochMs.takeIf { it > 0L } ?: baseSnap.capturedAtEpochMs,
+                overlaySnap.apiLastUpdatedEpochMs.takeIf { it > 0L } ?: overlaySnap.capturedAtEpochMs,
+            )
+        }
         return MarketSnapshot(
             sourceId = SOURCE_ID,
             capturedAtEpochMs = max(baseSnap.capturedAtEpochMs, overlaySnap.capturedAtEpochMs),
             quotes = merged,
-            apiLastUpdatedEpochMs = baseSnap.apiLastUpdatedEpochMs.takeIf { it > 0L } ?: overlaySnap.apiLastUpdatedEpochMs,
+            apiLastUpdatedEpochMs = effectiveApiTs,
             nextRecommendedPollEpochMs = baseSnap.nextRecommendedPollEpochMs.takeIf { it > 0L } ?: overlaySnap.nextRecommendedPollEpochMs,
         )
     }

@@ -74,6 +74,16 @@ class BazaarOrderTracker(
     }
 
     @Synchronized
+    fun restoreOrRemoveOrder(side: String, itemName: String, previous: TrackedOrder?) {
+        val key = keyFor(side, itemName)
+        if (previous != null) {
+            trackedOrders[key] = previous
+        } else {
+            trackedOrders.remove(key)
+        }
+    }
+
+    @Synchronized
     fun recordOrderFilled(
         side: String,
         itemName: String,

@@ -132,17 +132,13 @@ object BazaarClientController {
         orderCancelMinutesPerMillionProvider = { PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, cachedLivePurse).orderCancelMinutesPerMillion },
         cancelSuppressSecProvider = { BazaarFlipperClient.config.cancelSuppressSec },
         marketTopPriceProvider = { side, itemName ->
-            val snap = if (::hybridSource.isInitialized) hybridSource.latestSnapshot() else null
             val staleThreshold = BazaarFlipperClient.appConfig.dataSource.staleDataThresholdSec
-            if (snap == null || snap.isStale(staleThresholdSec = staleThreshold)) {
-                null
+            val q = if (::hybridSource.isInitialized) {
+                hybridSource.latestFreshQuote(itemName, staleThresholdSec = staleThreshold)
             } else {
-                val normId = GuiBazaarMarketSource.normalizeItemId(itemName)
-                val q = snap.quotes[normId] ?: snap.quotes.values.firstOrNull {
-                    it.displayName.equals(itemName, ignoreCase = true)
-                }
-                if (q == null) null else if (side.equals("BUY", ignoreCase = true)) q.buyOrderPrice else q.sellOfferPrice
+                null
             }
+            if (q == null) null else if (side.equals("BUY", ignoreCase = true)) q.buyOrderPrice else q.sellOfferPrice
         },
         heldSellItemProvider = { cachedHeldSellItem },
         dailyLimitRemainingProvider = {
@@ -158,8 +154,7 @@ object BazaarClientController {
             if (!::hybridSource.isInitialized) {
                 true
             } else {
-                val snap = hybridSource.latestSnapshot()
-                snap == null || snap.isStale(
+                hybridSource.isMarketDataStale(
                     staleThresholdSec = BazaarFlipperClient.appConfig.dataSource.staleDataThresholdSec,
                 )
             }
@@ -172,6 +167,10 @@ object BazaarClientController {
         },
         onTradeVolumeRecorded = { coins ->
             profitLedger.recordTradeVolume(coins)
+            saveLedgerQuietly()
+        },
+        onTradeVolumeReverted = { coins ->
+            profitLedger.revertTradeVolume(coins)
             saveLedgerQuietly()
         },
         onOrderFilledOrFlipped = { side, itemName, qty, unitPrice ->
