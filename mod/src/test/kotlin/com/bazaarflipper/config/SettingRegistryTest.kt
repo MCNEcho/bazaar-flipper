@@ -67,6 +67,15 @@ class SettingRegistryTest {
             "orders.partialHarvestMinCoins",
             "orders.timedStopLossEscapeMinutes",
             "orders.maxSessionStopLossCoins",
+            "orders.sessionAutoUnwindMinutes",
+            "orders.sessionProfitTargetCoins",
+            "orders.sessionDailyLimitStopPercent",
+            "orders.autoRecoveryEnabled",
+            "orders.autoRecoveryDelaySec",
+            "orders.autoRecoveryMaxRetries",
+            "orders.discordWebhookAlertsEnabled",
+            "orders.discordHourlySummaryEnabled",
+            "general.updateCheckEnabled",
             "filters.spikeRejectionEnabled",
             "filters.maxSpikeAbove7dMedianPercent",
             "orders.backgroundRunAndUngrabMouse",
@@ -191,7 +200,17 @@ class SettingRegistryTest {
             simpleGeneral,
         )
         assertTrue(simpleSession.visibleSpecs(SettingCategory.DATA).isEmpty())
-        assertTrue(simpleSession.visibleSpecs(SettingCategory.ORDERS_AND_PROFIT).isEmpty())
+        assertEquals(
+            listOf(
+                "orders.sessionAutoUnwindMinutes",
+                "orders.sessionProfitTargetCoins",
+                "orders.sessionDailyLimitStopPercent",
+                "orders.autoRecoveryEnabled",
+                "orders.discordWebhookAlertsEnabled",
+                "orders.discordHourlySummaryEnabled",
+            ),
+            simpleSession.visibleSpecs(SettingCategory.ORDERS_AND_PROFIT).map { it.id },
+        )
         assertTrue(simpleSession.visibleSpecs(SettingCategory.ADVANCED).isEmpty())
 
         // Enabling Developer Mode unlocks Orders & Profit, Data (including Coflnet), Advanced, and full Flip Finder controls

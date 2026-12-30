@@ -128,6 +128,15 @@ class ModernSettingsScreen(
             override val height: Int,
         ) : ListRow
 
+        data class WebhookControlsRow(
+            val input: ValidatedTextWidget,
+            val saveButton: ActionButtonWidget,
+            val testButton: ActionButtonWidget,
+            val clearButton: ActionButtonWidget,
+            override var y: Int,
+            override val height: Int,
+        ) : ListRow
+
         data class DisabledFlipChipRow(
             val itemId: String,
             val enableButton: ActionButtonWidget,
@@ -167,6 +176,12 @@ class ModernSettingsScreen(
     private var flipCopyNoticeUntilMs: Long = 0L
     private var disableFlipDraft: String = ""
     private var disableFlipInput: ValidatedTextWidget? = null
+    private var webhookUrlDraft: String = BazaarClientController.secretsStore.discordWebhookUrl()
+    private var webhookUrlInput: ValidatedTextWidget? = null
+    @Volatile
+    private var webhookStatusNotice: String = ""
+    @Volatile
+    private var webhookNoticeDirty: Boolean = false
     private data class ColumnRect(val col: TableColumnConfig, val x: Int, val width: Int)
     private data class ClickRect(val x: Int, val y: Int, val w: Int, val h: Int, val onClick: () -> Unit) {
         fun contains(mx: Double, my: Double): Boolean = mx >= x && mx < x + w && my >= y && my < y + h
@@ -477,10 +492,12 @@ class ModernSettingsScreen(
                     passingFlipCount = previewAnalysis?.knownPassedCount ?: 0,
                     hasCoflnetToken = cfg.dataSource.coflnetSessionToken.isNotBlank(),
                     hasApiKey = cfg.dataSource.apiKey.isNotBlank(),
+                    hasDiscordWebhook = BazaarClientController.secretsStore.hasDiscordWebhook(),
                     sensitiveValues = listOfNotNull(
                         minecraft.user?.name,
                         cfg.dataSource.coflnetSessionToken,
                         cfg.dataSource.apiKey,
+                        BazaarClientController.secretsStore.discordWebhookUrl(),
                         configDir.toString(),
                     ),
                 ),
@@ -497,6 +514,7 @@ class ModernSettingsScreen(
         listRows.clear()
         rowRelativeY.clear()
         disableFlipInput = null
+        webhookUrlInput = null
 
         val c = layout.center
         listTop = c.y + 26
@@ -736,6 +754,98 @@ class ModernSettingsScreen(
             cursorY += 4
         }
 
+        // Always-visible Discord Webhook Secret URL editor under Orders & Profit (stored in secrets.json)
+        if (!searching && activeCategory == SettingCategory.ORDERS_AND_PROFIT) {
+            val sectionKey = "discord_webhook_secret"
+            val collapsed = sectionKey in collapsedGroups
+            listRows.add(ListRow.GroupHeader(sectionKey, tr("bazaar_flipper.webhook.title"), collapsed, listTop + cursorY, 20))
+            rowRelativeY.add(cursorY)
+            cursorY += 20
+
+            if (!collapsed) {
+                val clearW = 42
+                val testW = 38
+                val saveW = 40
+                val clearX = c.right - 10 - clearW
+                val testX = clearX - 4 - testW
+                val saveX = testX - 4 - saveW
+                val inputW = (saveX - 4 - (c.x + 8)).coerceAtLeast(60)
+                val input = ValidatedTextWidget(
+                    x = c.x + 8,
+                    y = listTop + cursorY + 4,
+                    width = inputW,
+                    height = 18,
+                    value = webhookUrlDraft,
+                    placeholder = tr("bazaar_flipper.webhook.placeholder"),
+                    maxLength = 300,
+                    secret = true,
+                    narrationLabel = tr("bazaar_flipper.webhook.title"),
+                ) { next ->
+                    webhookUrlDraft = next
+                }
+                val saveBtn = ActionButtonWidget(
+                    x = saveX,
+                    y = listTop + cursorY + 4,
+                    width = saveW,
+                    height = 18,
+                    label = tr("bazaar_flipper.webhook.save"),
+                    variant = ButtonVariant.PRIMARY,
+                ) {
+                    val err = BazaarClientController.secretsStore.setDiscordWebhookUrl(webhookUrlDraft)
+                    webhookStatusNotice = err ?: tr("bazaar_flipper.webhook.saved")
+                    if (err == null) {
+                        webhookUrlDraft = BazaarClientController.secretsStore.discordWebhookUrl()
+                    }
+                    rebuildRows()
+                }
+                val testBtn = ActionButtonWidget(
+                    x = testX,
+                    y = listTop + cursorY + 4,
+                    width = testW,
+                    height = 18,
+                    label = tr("bazaar_flipper.webhook.test"),
+                    variant = ButtonVariant.SECONDARY,
+                    enabled = BazaarClientController.secretsStore.hasDiscordWebhook(),
+                ) {
+                    webhookStatusNotice = "Sending test webhook..."
+                    BazaarClientController.discordWebhook.sendTestWebhook { _, msg ->
+                        webhookStatusNotice = msg
+                        webhookNoticeDirty = true
+                    }
+                    rebuildRows()
+                }
+                val clearBtn = ActionButtonWidget(
+                    x = clearX,
+                    y = listTop + cursorY + 4,
+                    width = clearW,
+                    height = 18,
+                    label = tr("bazaar_flipper.webhook.clear"),
+                    variant = ButtonVariant.DANGER,
+                    enabled = BazaarClientController.secretsStore.hasDiscordWebhook() || webhookUrlDraft.isNotBlank(),
+                ) {
+                    BazaarClientController.secretsStore.clearDiscordWebhookUrl()
+                    webhookUrlDraft = ""
+                    webhookStatusNotice = tr("bazaar_flipper.webhook.cleared")
+                    rebuildRows()
+                }
+                webhookUrlInput = input
+                listRows.add(ListRow.WebhookControlsRow(input, saveBtn, testBtn, clearBtn, listTop + cursorY, 26))
+                rowRelativeY.add(cursorY)
+                cursorY += 26
+
+                val statusText = webhookStatusNotice.ifBlank {
+                    if (BazaarClientController.secretsStore.hasDiscordWebhook()) {
+                        "Configured: ${com.bazaarflipper.config.storage.SecretsStore.maskWebhookUrl(BazaarClientController.secretsStore.discordWebhookUrl())}"
+                    } else {
+                        "No webhook configured (stored privately in secrets.json)."
+                    }
+                }
+                listRows.add(ListRow.InfoLineRow(statusText, listTop + cursorY, 18))
+                rowRelativeY.add(cursorY)
+                cursorY += 18
+            }
+        }
+
         // Always-visible Disabled Flips manager section under Flip Finder
         if (!searching && activeCategory == SettingCategory.FLIP_FINDER) {
             val sectionKey = "disabled_flips"
@@ -857,6 +967,13 @@ class ModernSettingsScreen(
                     row.y = newY
                     row.input.y = newY + 4
                     row.disableButton.y = newY + 4
+                    row.clearButton.y = newY + 4
+                }
+                is ListRow.WebhookControlsRow -> {
+                    row.y = newY
+                    row.input.y = newY + 4
+                    row.saveButton.y = newY + 4
+                    row.testButton.y = newY + 4
                     row.clearButton.y = newY + 4
                 }
                 is ListRow.DisabledFlipChipRow -> {
@@ -1411,6 +1528,10 @@ class ModernSettingsScreen(
         mouseY: Int,
         delta: Float,
     ) {
+        if (webhookNoticeDirty) {
+            webhookNoticeDirty = false
+            rebuildRows()
+        }
         val now = System.nanoTime()
         val deltaSec = ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
         lastFrameNanos = now
@@ -1584,6 +1705,12 @@ class ModernSettingsScreen(
                     is ListRow.DisabledFlipsInputRow -> {
                         row.input.render(graphics, ctx, mouseX, effMouseY)
                         row.disableButton.render(graphics, ctx, mouseX, effMouseY)
+                        row.clearButton.render(graphics, ctx, mouseX, effMouseY)
+                    }
+                    is ListRow.WebhookControlsRow -> {
+                        row.input.render(graphics, ctx, mouseX, effMouseY)
+                        row.saveButton.render(graphics, ctx, mouseX, effMouseY)
+                        row.testButton.render(graphics, ctx, mouseX, effMouseY)
                         row.clearButton.render(graphics, ctx, mouseX, effMouseY)
                     }
                     is ListRow.DisabledFlipChipRow -> {
@@ -2250,6 +2377,11 @@ class ModernSettingsScreen(
                 inp.focused = false
             }
         }
+        webhookUrlInput?.let { inp ->
+            if (!inp.contains(mouseX, mouseY)) {
+                inp.focused = false
+            }
+        }
         for (row in listRows) {
             if (row is ListRow.SettingRow && !row.widget.contains(mouseX, mouseY)) {
                 if (row.widget is ValidatedTextWidget || row.widget is SliderInputWidget) {
@@ -2383,6 +2515,15 @@ class ModernSettingsScreen(
                         if (row.disableButton.mouseClicked(mouseX, mouseY, button)) return true
                         if (row.clearButton.mouseClicked(mouseX, mouseY, button)) return true
                     }
+                    is ListRow.WebhookControlsRow -> {
+                        if (row.input.mouseClicked(mouseX, mouseY, button)) {
+                            McGuiCompat.onTextInputFocusChange(this, searchBox.focused || row.input.focused)
+                            return true
+                        }
+                        if (row.saveButton.mouseClicked(mouseX, mouseY, button)) return true
+                        if (row.testButton.mouseClicked(mouseX, mouseY, button)) return true
+                        if (row.clearButton.mouseClicked(mouseX, mouseY, button)) return true
+                    }
                     is ListRow.DisabledFlipChipRow -> {
                         if (row.enableButton.mouseClicked(mouseX, mouseY, button)) return true
                     }
@@ -2472,6 +2613,16 @@ class ModernSettingsScreen(
             }
             if (inp.keyPressed(scancode, keycode, modifiers)) return true
         }
+        webhookUrlInput?.let { inp ->
+            if (inp.focused && scancode == InputConstants.KEY_RETURN) {
+                val err = BazaarClientController.secretsStore.setDiscordWebhookUrl(webhookUrlDraft)
+                webhookStatusNotice = err ?: tr("bazaar_flipper.webhook.saved")
+                if (err == null) webhookUrlDraft = BazaarClientController.secretsStore.discordWebhookUrl()
+                rebuildRows()
+                return true
+            }
+            if (inp.keyPressed(scancode, keycode, modifiers)) return true
+        }
         for (row in listRows) {
             if (row is ListRow.SettingRow && row.widget.keyPressed(scancode, keycode, modifiers)) {
                 return true
@@ -2510,6 +2661,7 @@ class ModernSettingsScreen(
         if (activeModal != ConfirmModalKind.NONE) return true
         if (searchBox.charTyped(codepoint)) return true
         if (disableFlipInput?.charTyped(codepoint) == true) return true
+        if (webhookUrlInput?.charTyped(codepoint) == true) return true
         for (row in listRows) {
             if (row is ListRow.SettingRow && row.widget.charTyped(codepoint)) return true
         }

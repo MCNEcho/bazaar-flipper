@@ -165,6 +165,8 @@ class BazaarAutomationEngine(
     private val timedStopLossEscapeMinutesProvider: () -> Int = { 0 },
     private val maxSessionStopLossCoinsProvider: () -> Double = { 5_000_000.0 },
     private val baselineReadyProvider: (candidate: FlipCandidate) -> Boolean = { true },
+    private val suppressServerSafetyProvider: () -> Boolean = { false },
+    private val onServerSafetyPause: ((reason: String) -> Unit)? = null,
     private val maxRelistLossPercentProvider: () -> Double = { 5.0 },
     private val maxActiveOrdersPerItemProvider: () -> Int = { 1 },
     private val maxSingleItemPursePercentProvider: () -> Double = { 25.0 },
@@ -938,9 +940,13 @@ class BazaarAutomationEngine(
         }
         val now = clockMs()
         ServerSafetyDetector.detectPauseReason(clean)?.let { reason ->
-            if (isRunning()) {
+            if (isRunning() && !suppressServerSafetyProvider()) {
+                val wasAutoFlip = mode == AutomationMode.AUTO_FLIP && !paused
                 pause(reason)
                 onNotification("ALERT", reason)
+                if (wasAutoFlip) {
+                    onServerSafetyPause?.invoke(reason)
+                }
             }
             return
         }
@@ -998,26 +1004,32 @@ class BazaarAutomationEngine(
                 val claimSlug = GuiBazaarMarketSource.normalizeItemId(event.itemName)
                 val reservations = activeEscapeReservationsBySlug[claimSlug]
                 if (!reservations.isNullOrEmpty()) {
-                    val costBasis = itemCostBasisProvider(event.itemName)?.takeIf { it.isFinite() && it > 0.0 }
-                    val realizedLoss = if (costBasis != null && event.quantity > 0) {
-                        (costBasis * event.quantity.toDouble() - event.totalNetCoins).coerceAtLeast(0.0)
+                    val idx = if (event.grossUnitPrice > 0.0) {
+                        reservations.indexOfFirst {
+                            it.unitPrice > 0.0 && abs(it.unitPrice - event.grossUnitPrice) <= 0.11
+                        }
                     } else {
-                        0.0
+                        0
                     }
-                    sessionStopLossEscapeRealizedCoins += realizedLoss
-                    val idx = reservations.indexOfFirst {
-                        it.unitPrice > 0.0 && event.grossUnitPrice > 0.0 && abs(it.unitPrice - event.grossUnitPrice) <= 0.11
-                    }.takeIf { it >= 0 } ?: 0
-                    val res = reservations[idx]
-                    val claimedQty = event.quantity.coerceAtLeast(0)
-                    if (claimedQty >= res.remainingQuantity || res.remainingLossCoins - realizedLoss <= 1e-6) {
-                        reservations.removeAt(idx)
-                    } else {
-                        res.remainingQuantity = (res.remainingQuantity - claimedQty).coerceAtLeast(0)
-                        res.remainingLossCoins = (res.remainingLossCoins - realizedLoss).coerceAtLeast(0.0)
-                    }
-                    if (reservations.isEmpty()) {
-                        activeEscapeReservationsBySlug.remove(claimSlug)
+                    if (idx >= 0) {
+                        val costBasis = itemCostBasisProvider(event.itemName)?.takeIf { it.isFinite() && it > 0.0 }
+                        val realizedLoss = if (costBasis != null && event.quantity > 0) {
+                            (costBasis * event.quantity.toDouble() - event.totalNetCoins).coerceAtLeast(0.0)
+                        } else {
+                            0.0
+                        }
+                        sessionStopLossEscapeRealizedCoins += realizedLoss
+                        val res = reservations[idx]
+                        val claimedQty = event.quantity.coerceAtLeast(0)
+                        if (claimedQty >= res.remainingQuantity || res.remainingLossCoins - realizedLoss <= 1e-6) {
+                            reservations.removeAt(idx)
+                        } else {
+                            res.remainingQuantity = (res.remainingQuantity - claimedQty).coerceAtLeast(0)
+                            res.remainingLossCoins = (res.remainingLossCoins - realizedLoss).coerceAtLeast(0.0)
+                        }
+                        if (reservations.isEmpty()) {
+                            activeEscapeReservationsBySlug.remove(claimSlug)
+                        }
                     }
                 }
                 onOrderClaimed?.invoke("SELL", event.itemName, event.quantity, event.totalNetCoins, event.grossUnitPrice)
@@ -3256,7 +3268,8 @@ class BazaarAutomationEngine(
         }
         if (unitPrice > 0.0) {
             val byPrice = list.indexOfFirst { abs(it.unitPrice - unitPrice) <= 0.11 }
-            if (byPrice >= 0) return byPrice
+            // When price is known and matches no escape reservation, do NOT drop a sibling escape order at another price.
+            return byPrice
         }
         if (quantity > 0) {
             val byQty = list.indexOfFirst { it.remainingQuantity == quantity }
