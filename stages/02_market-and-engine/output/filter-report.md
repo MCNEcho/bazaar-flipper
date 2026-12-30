@@ -61,6 +61,7 @@ Fixtures ingested: **309** files (**217** screens yielded ≥ 1 parsed quote).
 | `INVALID_OR_MISSING_PRICE` | Missing, N/A, zero, negative, or non-finite price/value | 24 | 24 |
 | `MANIPULATED_SPREAD` | Thin top-of-book order spikes >15% away from level-2 price | 0 | 0 |
 | `MANIPULATED_EXCLUDED` | Flagged by ManipulationDetector while excludeManipulatedFlips=true | 0 | 0 |
+| `OVERHEATED_SPIKE` | Buy order price spikes above 7d historical median | 0 | 0 |
 | `NON_POSITIVE_SPREAD` | Exit sell price <= entry buy price after undercut | 0 | 0 |
 | `NON_POSITIVE_NET_PROFIT` | Net profit per unit <= 0 after Bazaar tax | 9 | 9 |
 | `BELOW_MIN_MARGIN_COINS` | Net profit per unit below minMarginCoins | 132 | 141 |
@@ -220,6 +221,10 @@ _None._
 _None._
 
 ### `MANIPULATED_EXCLUDED` (0 primary, 0 total matching)
+
+_None._
+
+### `OVERHEATED_SPIKE` (0 primary, 0 total matching)
 
 _None._
 

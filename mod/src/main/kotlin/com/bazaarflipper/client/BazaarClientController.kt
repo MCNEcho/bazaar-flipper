@@ -11,6 +11,7 @@ import com.bazaarflipper.engine.ProfitEstimator
 import com.bazaarflipper.engine.UnstackableItems
 import com.bazaarflipper.market.CoflnetBazaarSource
 import com.bazaarflipper.market.GuiBazaarMarketSource
+import com.bazaarflipper.market.HistoricalPriceBaselineCache
 import com.bazaarflipper.market.HybridMarketSource
 import com.bazaarflipper.market.HypixelBazaarApiSource
 import com.bazaarflipper.market.MarketPulseTracker
@@ -66,6 +67,12 @@ object BazaarClientController {
 
     val profitLedger = RealizedProfitLedger()
     val marketPulseTracker = MarketPulseTracker()
+    val historicalBaselines = HistoricalPriceBaselineCache(
+        onLog = { level, msg ->
+            if (level == "WARN" || level == "ERROR") ModTelemetry.warn("history", msg)
+            else ModTelemetry.debug("history", msg)
+        },
+    )
 
     @Volatile
     private var lastProcessedApiUpdatedMs: Long = 0L
@@ -170,6 +177,12 @@ object BazaarClientController {
             profitLedger.dailyLimitRemainingCoins(BazaarFlipperClient.config.dailyBazaarLimitCoins)
         },
         taxRateProvider = { BazaarFlipperClient.config.effectiveTaxRate },
+        taxTierProvider = { BazaarFlipperClient.config.bazaarFlipperUpgrade },
+        dynamicSlotScalingEnabledProvider = { BazaarFlipperClient.config.dynamicSlotScalingEnabled },
+        earlyPartialBuyHarvestEnabledProvider = { BazaarFlipperClient.config.earlyPartialBuyHarvestEnabled },
+        partialHarvestMinCoinsProvider = { BazaarFlipperClient.config.partialHarvestMinCoins },
+        timedStopLossEscapeMinutesProvider = { BazaarFlipperClient.config.timedStopLossEscapeMinutes },
+        maxSessionStopLossCoinsProvider = { BazaarFlipperClient.config.maxSessionStopLossCoins },
         maxRelistLossPercentProvider = { BazaarFlipperClient.config.maxRelistLossPercent },
         maxActiveOrdersPerItemProvider = { BazaarFlipperClient.config.maxActiveOrdersPerItem },
         maxSingleItemPursePercentProvider = { BazaarFlipperClient.config.maxSingleItemPursePercent },
@@ -506,6 +519,7 @@ object BazaarClientController {
             ModTelemetry.warn("profit", "Failed to persist profit ledger on shutdown: ${ex.message}")
         }
         automation.orderJournal.flushAndShutdown()
+        historicalBaselines.shutdown()
     }
 
     fun register(
@@ -523,6 +537,7 @@ object BazaarClientController {
             profitLedger.lastLoadWarning?.let { ModTelemetry.warn("profit", it) }
         }
         automation.orderJournal.attach(configPath.resolveSibling("order_journal.jsonl"))
+        historicalBaselines.attachAndLoad(configPath.resolveSibling("price_baselines_cache.json"))
         val customThemesPath = configPath.resolveSibling("custom_themes.json")
         this.themeManager = ThemeManager(ThemeEditorScreen.loadCustomThemes(customThemesPath))
         this.guiSource = guiSource
@@ -635,6 +650,11 @@ object BazaarClientController {
         }
         val realizedMultipliers = profitLedger.itemProfitScoreMultipliers()
         val observedFillMin = automation.orderTracker.observedFillMinutesByItem()
+        val freshBaselines = if (effectiveCfg.spikeRejectionEnabled) {
+            historicalBaselines.snapshotFreshBaselines()
+        } else {
+            emptyMap()
+        }
         val analysis = FlipScorer.analyzeFlips(
             snapshot,
             effectiveCfg,
@@ -645,8 +665,17 @@ object BazaarClientController {
             portfolioCapitalCoins = totalPortfolioCapital(),
             realizedProfitMultipliers = realizedMultipliers,
             observedFillMinutesByItem = observedFillMin,
+            historicalBaselines = freshBaselines,
         )
         analysisRef.set(analysis)
+        if (effectiveCfg.spikeRejectionEnabled && analysis.passingCandidates.isNotEmpty()) {
+            val topIds = analysis.passingCandidates.take(15).map { it.itemId }
+            historicalBaselines.requestRefreshForTopItems(
+                itemIds = topIds,
+                coflnetBaseUrl = effectiveCfg.coflnetApiBaseUrl,
+                onUpdated = { recomputeAnalysis() },
+            )
+        }
     }
 
     private fun evaluateBackgroundOutbids(snapshot: MarketSnapshot) {

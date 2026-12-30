@@ -64,6 +64,7 @@ class OrderJournal(
 ) {
     private val nextOrderId = AtomicLong(1L)
     private val activeByKey = LinkedHashMap<String, ActiveOrderProgress>()
+    private val previousActiveByKey = LinkedHashMap<String, ActiveOrderProgress>()
     private val underwaterSinceByItem = LinkedHashMap<String, Long>()
     private val lastStopLossLoggedAtMsByItem = LinkedHashMap<String, Long>()
     private val recentEvents = ArrayDeque<OrderJournalEvent>()
@@ -236,6 +237,46 @@ class OrderJournal(
     }
 
     @Synchronized
+    fun recordRollback(
+        side: String,
+        itemName: String,
+        orderedQuantity: Int,
+        unitPrice: Double,
+        nowMs: Long = clockMs(),
+    ): OrderJournalEvent {
+        return recordCancelled(side, itemName, orderedQuantity, 0, unitPrice, "ROLLBACK", nowMs)
+    }
+
+    /**
+     * Prunes active journal orders that disappeared from Manage Orders (e.g. manual cancels)
+     * past the placement grace window so stale BUYs never linger forever in the journal.
+     */
+    @Synchronized
+    fun pruneMissingOrders(
+        liveKeys: Set<String>,
+        nowMs: Long = clockMs(),
+        graceMs: Long = 10_000L,
+    ): Int {
+        val safeGrace = graceMs.coerceAtLeast(0L)
+        val missing = activeByKey.entries.filter { (key, prog) ->
+            key !in liveKeys && nowMs - prog.placedAtMs >= safeGrace
+        }.map { it.value }
+        for (prog in missing) {
+            previousActiveByKey.remove(keyFor(prog.side, prog.itemId))
+            recordCancelled(
+                side = prog.side,
+                itemName = prog.itemName,
+                orderedQuantity = prog.orderedQuantity,
+                filledQuantity = prog.filledQuantity,
+                unitPrice = prog.unitPrice,
+                reason = "PRUNED_MISSING",
+                nowMs = nowMs,
+            )
+        }
+        return missing.size
+    }
+
+    @Synchronized
     fun recordStopLossHeld(
         itemName: String,
         sellPrice: Double,
@@ -335,6 +376,9 @@ class OrderJournal(
         val key = keyFor(ev.side, ev.itemId)
         when (ev.type) {
             OrderJournalEventType.PLACED -> {
+                activeByKey[key]?.let { prev ->
+                    previousActiveByKey[key] = prev
+                }
                 activeByKey[key] = ActiveOrderProgress(
                     orderId = ev.orderId,
                     side = ev.side,
@@ -375,6 +419,7 @@ class OrderJournal(
                     val newFilled = maxOf(prev.filledQuantity, newClaimed)
                     if (prev.orderedQuantity <= 0 || newClaimed >= prev.orderedQuantity) {
                         activeByKey.remove(key)
+                        previousActiveByKey.remove(key)
                         if (ev.side == "SELL") {
                             underwaterSinceByItem.remove(ev.itemId)
                             lastStopLossLoggedAtMsByItem.remove(ev.itemId)
@@ -390,6 +435,14 @@ class OrderJournal(
             }
             OrderJournalEventType.CANCELLED -> {
                 activeByKey.remove(key)
+                if (ev.reason == "ROLLBACK") {
+                    previousActiveByKey.remove(key)?.let { prior ->
+                        // Preserve an earlier concurrent order on the same (side, item) across both live rollback and disk replay.
+                        activeByKey[key] = prior
+                    }
+                } else {
+                    previousActiveByKey.remove(key)
+                }
             }
             OrderJournalEventType.STOP_LOSS_HELD -> {
                 if (ev.itemId.isNotEmpty() && ev.itemId !in underwaterSinceByItem) {

@@ -63,6 +63,7 @@ object LegacyConfigMigrator {
         V8ToV9MigrationStep,
         V9ToV10MigrationStep,
         V10ToV11MigrationStep,
+        V11ToV12MigrationStep,
     )
 
     fun detectVersion(root: JsonObject): Int {
@@ -933,6 +934,59 @@ object LegacyConfigMigrator {
                 json = JsonObject(merged),
                 migratedKeys = migratedKeys,
                 warnings = listOf("Migrated config schema v10->v11 (added Purse Floor Reserve)"),
+            )
+        }
+    }
+
+    private object V11ToV12MigrationStep : MigrationStep {
+        override val fromVersion: Int = 11
+        override val toVersion: Int = 12
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(12)
+
+            val existingFilters = root["filters"] as? JsonObject
+            val filters = LinkedHashMap<String, JsonElement>(existingFilters ?: emptyMap())
+            if ("spikeRejectionEnabled" !in filters) {
+                filters["spikeRejectionEnabled"] = JsonPrimitive(true)
+                migratedKeys.add("filters.spikeRejectionEnabled")
+            }
+            if ("maxSpikeAbove7dMedianPercent" !in filters) {
+                filters["maxSpikeAbove7dMedianPercent"] = JsonPrimitive(20.0)
+                migratedKeys.add("filters.maxSpikeAbove7dMedianPercent")
+            }
+            merged["filters"] = JsonObject(filters)
+
+            val existingOrders = root["orders"] as? JsonObject
+            val orders = LinkedHashMap<String, JsonElement>(existingOrders ?: emptyMap())
+            if ("dynamicSlotScalingEnabled" !in orders) {
+                orders["dynamicSlotScalingEnabled"] = JsonPrimitive(false)
+                migratedKeys.add("orders.dynamicSlotScalingEnabled")
+            }
+            if ("earlyPartialBuyHarvestEnabled" !in orders) {
+                orders["earlyPartialBuyHarvestEnabled"] = JsonPrimitive(false)
+                migratedKeys.add("orders.earlyPartialBuyHarvestEnabled")
+            }
+            if ("partialHarvestMinCoins" !in orders) {
+                orders["partialHarvestMinCoins"] = JsonPrimitive(2_000_000.0)
+                migratedKeys.add("orders.partialHarvestMinCoins")
+            }
+            if ("timedStopLossEscapeMinutes" !in orders) {
+                orders["timedStopLossEscapeMinutes"] = JsonPrimitive(0)
+                migratedKeys.add("orders.timedStopLossEscapeMinutes")
+            }
+            if ("maxSessionStopLossCoins" !in orders) {
+                orders["maxSessionStopLossCoins"] = JsonPrimitive(5_000_000.0)
+                migratedKeys.add("orders.maxSessionStopLossCoins")
+            }
+            merged["orders"] = JsonObject(orders)
+
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                warnings = listOf("Migrated config schema v11->v12 (added Auto-Scale Order Slots, Partial BUY Harvesting, Timed Stop-Loss Escape, and 7d Spike Rejection)"),
             )
         }
     }

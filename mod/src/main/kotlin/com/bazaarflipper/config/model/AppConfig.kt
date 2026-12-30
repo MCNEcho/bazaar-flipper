@@ -106,6 +106,8 @@ data class FilterConfig(
     val manipulationDeviationPercent: Double = 12.0,
     val manipulationMinVolume: Double = 25.0,
     val excludeManipulatedFlips: Boolean = true,
+    val spikeRejectionEnabled: Boolean = true,
+    val maxSpikeAbove7dMedianPercent: Double = 20.0,
     val presets: Map<String, FilterPresetValues> = FlipPresets.DEFAULT_BUILT_IN_PRESETS,
 )
 
@@ -113,6 +115,11 @@ data class FilterConfig(
 data class OrdersAndAutomationConfig(
     val bazaarNavigationMode: BazaarNavigationMode = BazaarNavigationMode.SEARCH_SIGN,
     val maxActiveOrders: Int = 8,
+    val dynamicSlotScalingEnabled: Boolean = false,
+    val earlyPartialBuyHarvestEnabled: Boolean = false,
+    val partialHarvestMinCoins: Double = 2_000_000.0,
+    val timedStopLossEscapeMinutes: Int = 0,
+    val maxSessionStopLossCoins: Double = 5_000_000.0,
     val requireLivePurseForAutoBuy: Boolean = true,
     val confirmPriceTolerancePercent: Double = 10.0,
     val minOrderAgeBeforeCancelSec: Long = 300L,
@@ -338,10 +345,14 @@ data class AppConfig(
             orderSizeLimit = clampInt("filters.orderSizeLimit", filters.orderSizeLimit, 1, 71_680),
             manipulationDeviationPercent = clampDouble("filters.manipulationDeviationPercent", filters.manipulationDeviationPercent, 1.0, 10_000.0, defaults.filters.manipulationDeviationPercent),
             manipulationMinVolume = clampDouble("filters.manipulationMinVolume", filters.manipulationMinVolume, 0.0, 100_000.0, defaults.filters.manipulationMinVolume),
+            maxSpikeAbove7dMedianPercent = clampDouble("filters.maxSpikeAbove7dMedianPercent", filters.maxSpikeAbove7dMedianPercent, 5.0, 200.0, defaults.filters.maxSpikeAbove7dMedianPercent),
         )
 
         val fixedOrders = orders.copy(
             maxActiveOrders = clampInt("orders.maxActiveOrders", orders.maxActiveOrders, 1, general.bazaarFlipperUpgrade.maxBazaarOrderSlots),
+            partialHarvestMinCoins = clampDouble("orders.partialHarvestMinCoins", orders.partialHarvestMinCoins, 100_000.0, 5_000_000_000.0, defaults.orders.partialHarvestMinCoins),
+            timedStopLossEscapeMinutes = clampInt("orders.timedStopLossEscapeMinutes", orders.timedStopLossEscapeMinutes, 0, 1_440),
+            maxSessionStopLossCoins = clampDouble("orders.maxSessionStopLossCoins", orders.maxSessionStopLossCoins, 0.0, 5_000_000_000.0, defaults.orders.maxSessionStopLossCoins),
             confirmPriceTolerancePercent = clampDouble("orders.confirmPriceTolerancePercent", orders.confirmPriceTolerancePercent, 0.0, 100.0, defaults.orders.confirmPriceTolerancePercent),
             minOrderAgeBeforeCancelSec = clampLong("orders.minOrderAgeBeforeCancelSec", orders.minOrderAgeBeforeCancelSec, 0L, 86_400L),
             outbidRelistCooldownSec = clampLong("orders.outbidRelistCooldownSec", orders.outbidRelistCooldownSec, 5L, 3_600L),
@@ -457,6 +468,8 @@ data class AppConfig(
         manipulationDeviationPercent = filters.manipulationDeviationPercent,
         manipulationMinVolume = filters.manipulationMinVolume,
         excludeManipulatedFlips = filters.excludeManipulatedFlips,
+        spikeRejectionEnabled = filters.spikeRejectionEnabled,
+        maxSpikeAbove7dMedianPercent = filters.maxSpikeAbove7dMedianPercent,
         sortBy = filters.sortBy,
         sortAscending = filters.sortAscending,
         marketSourceMode = dataSource.marketSourceMode,
@@ -469,6 +482,11 @@ data class AppConfig(
         apiKey = dataSource.apiKey,
         bazaarApiPollIntervalSec = dataSource.bazaarApiPollIntervalSec,
         maxActiveOrders = orders.maxActiveOrders,
+        dynamicSlotScalingEnabled = orders.dynamicSlotScalingEnabled,
+        earlyPartialBuyHarvestEnabled = orders.earlyPartialBuyHarvestEnabled,
+        partialHarvestMinCoins = orders.partialHarvestMinCoins,
+        timedStopLossEscapeMinutes = orders.timedStopLossEscapeMinutes,
+        maxSessionStopLossCoins = orders.maxSessionStopLossCoins,
         requireLivePurseForAutoBuy = orders.requireLivePurseForAutoBuy,
         confirmPriceTolerancePercent = orders.confirmPriceTolerancePercent,
         minOrderAgeBeforeCancelSec = orders.minOrderAgeBeforeCancelSec,
@@ -493,7 +511,7 @@ data class AppConfig(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 11
+        const val CURRENT_SCHEMA_VERSION = 12
 
         fun fromLegacyModConfig(legacy: ModConfig, base: AppConfig = AppConfig()): AppConfig =
             base.copy(
@@ -533,12 +551,19 @@ data class AppConfig(
                     manipulationDeviationPercent = legacy.manipulationDeviationPercent,
                     manipulationMinVolume = legacy.manipulationMinVolume,
                     excludeManipulatedFlips = legacy.excludeManipulatedFlips,
+                    spikeRejectionEnabled = legacy.spikeRejectionEnabled,
+                    maxSpikeAbove7dMedianPercent = legacy.maxSpikeAbove7dMedianPercent,
                     sortBy = legacy.sortBy,
                     sortAscending = legacy.sortAscending,
                 ),
                 orders = base.orders.copy(
                     bazaarNavigationMode = legacy.bazaarNavigationMode,
                     maxActiveOrders = legacy.maxActiveOrders,
+                    dynamicSlotScalingEnabled = legacy.dynamicSlotScalingEnabled,
+                    earlyPartialBuyHarvestEnabled = legacy.earlyPartialBuyHarvestEnabled,
+                    partialHarvestMinCoins = legacy.partialHarvestMinCoins,
+                    timedStopLossEscapeMinutes = legacy.timedStopLossEscapeMinutes,
+                    maxSessionStopLossCoins = legacy.maxSessionStopLossCoins,
                     requireLivePurseForAutoBuy = legacy.requireLivePurseForAutoBuy,
                     confirmPriceTolerancePercent = legacy.confirmPriceTolerancePercent,
                     minOrderAgeBeforeCancelSec = legacy.minOrderAgeBeforeCancelSec,

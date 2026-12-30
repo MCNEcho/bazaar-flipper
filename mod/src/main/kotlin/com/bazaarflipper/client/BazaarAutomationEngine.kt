@@ -1,6 +1,7 @@
 package com.bazaarflipper.client
 
 import com.bazaarflipper.config.BazaarNavigationMode
+import com.bazaarflipper.config.BazaarTaxTier
 import com.bazaarflipper.config.FlipSpeed
 import com.bazaarflipper.config.FlipStyle
 import com.bazaarflipper.engine.EssenceItems
@@ -156,6 +157,12 @@ class BazaarAutomationEngine(
     private val heldSellItemProvider: () -> String? = { null },
     private val dailyLimitRemainingProvider: () -> Double = { Double.MAX_VALUE },
     private val taxRateProvider: () -> Double = { 0.0125 },
+    private val taxTierProvider: () -> BazaarTaxTier = { BazaarTaxTier.NONE },
+    private val dynamicSlotScalingEnabledProvider: () -> Boolean = { false },
+    private val earlyPartialBuyHarvestEnabledProvider: () -> Boolean = { false },
+    private val partialHarvestMinCoinsProvider: () -> Double = { 2_000_000.0 },
+    private val timedStopLossEscapeMinutesProvider: () -> Int = { 0 },
+    private val maxSessionStopLossCoinsProvider: () -> Double = { 5_000_000.0 },
     private val maxRelistLossPercentProvider: () -> Double = { 5.0 },
     private val maxActiveOrdersPerItemProvider: () -> Int = { 1 },
     private val maxSingleItemPursePercentProvider: () -> Double = { 25.0 },
@@ -234,6 +241,7 @@ class BazaarAutomationEngine(
         val previousTrackedOrder: TrackedOrder?,
         val preMatchingCount: Int,
         val confirmClickedAtMs: Long,
+        val escapeLossCoins: Double = 0.0,
         var confirmedBySetup: Boolean = false,
         var needsManageVerify: Boolean = false,
         var firstMissingAtMs: Long = 0L,
@@ -258,6 +266,8 @@ class BazaarAutomationEngine(
         const val BZ_RETRY_INTERVAL_MS = 4_000L
         const val MAX_BZ_RETRIES = 2
         const val STOP_LOSS_HOLD_MS = 120_000L
+        const val PARTIAL_HARVEST_IDLE_MS = 180_000L
+        const val TIMED_STOP_LOSS_HARD_FLOOR_PERCENT = 15.0
         const val MAX_ORDER_QTY = 71_680
         const val MAX_CONSECUTIVE_CONFIRM_SKIPS = 5
         const val CONFIRM_BUDGET_HEADROOM = 0.98
@@ -355,6 +365,8 @@ class BazaarAutomationEngine(
     @Volatile
     private var publishedSellOrderCoins: Double = 0.0
     private val stopLossHeldUntilMs = LinkedHashMap<String, Long>()
+    private val harvestedBuyOrderIds = HashSet<Long>()
+    private var sessionStopLossEscapeSpentCoins: Double = 0.0
     private val pendingSellItems = ArrayDeque<PendingSellItem>()
     private var activeSellPartialRightClick: Boolean = false
     private var sellOffIgnoreStopLoss: Boolean = false
@@ -597,13 +609,19 @@ class BazaarAutomationEngine(
      * Observes any fully loaded Manage Orders screen (even when automation is idle) to keep
      * activeOrdersCount current and prune manually cancelled ghost entries from orderTracker.
      */
+    fun sessionStopLossEscapeSpent(): Double = sessionStopLossEscapeSpentCoins
+
+    fun currentEffectiveMaxBuyOrders(now: Long = clockMs()): Int = effectiveMaxOrdersForNewBuy(now)
+
     fun observeManageOrdersScreen(screen: ClassifiedBazaarScreen) {
         if (screen.kind != BazaarScreenKind.MANAGE_ORDERS || !screen.isManageOrdersLoaded) return
         activeOrdersCount = screen.activeOrders.size
+        val now = clockMs()
         val liveKeys = screen.activeOrders.mapTo(HashSet()) {
             BazaarOrderTracker.keyFor(it.side, it.itemName)
         }
-        orderTracker.pruneMissingOrders(liveKeys, nowMs = clockMs(), containerId = screen.containerId)
+        orderTracker.pruneMissingOrders(liveKeys, nowMs = now, containerId = screen.containerId)
+        orderJournal.pruneMissingOrders(liveKeys, nowMs = now)
     }
 
     private fun reserveBuyPurse(slug: String, coins: Double, purseAtPlacement: Double?, now: Long) {
@@ -787,6 +805,8 @@ class BazaarAutomationEngine(
         autoNextMode = AutomationMode.MANAGE_ORDERS
         step = Step.OPEN_MANAGE
         resetTransientState(now)
+        harvestedBuyOrderIds.clear()
+        sessionStopLossEscapeSpentCoins = 0.0
         humanizedPacer.resetBreaks(now)
         lastMessage = "Auto-flip loop started"
     }
@@ -798,6 +818,8 @@ class BazaarAutomationEngine(
         autoNextMode = AutomationMode.MANAGE_ORDERS
         step = Step.OPEN_MANAGE
         resetTransientState(now)
+        harvestedBuyOrderIds.clear()
+        sessionStopLossEscapeSpentCoins = 0.0
         sellOffIgnoreStopLoss = ignoreStopLoss
         if (ignoreStopLoss) {
             stopLossHeldUntilMs.clear()
@@ -866,6 +888,8 @@ class BazaarAutomationEngine(
             autoNextMode = null
             recentBuyPurseReservations.clear()
             stopLossHeldUntilMs.clear()
+            harvestedBuyOrderIds.clear()
+            sessionStopLossEscapeSpentCoins = 0.0
             lastManageOrdersActiveOrders = emptyList()
             lastObservedScreen = null
             pendingSellItems.clear()
@@ -1530,7 +1554,10 @@ class BazaarAutomationEngine(
             }
         }
         orderTracker.restoreOrRemoveOrder(rb.side, rb.itemName, rb.previousTrackedOrder)
-        orderJournal.recordCancelled(rb.side, rb.itemName, rb.quantity, 0, rb.unitPrice, "ROLLBACK", now)
+        orderJournal.recordRollback(rb.side, rb.itemName, rb.quantity, rb.unitPrice, now)
+        if (rb.escapeLossCoins > 0.0) {
+            sessionStopLossEscapeSpentCoins = (sessionStopLossEscapeSpentCoins - rb.escapeLossCoins).coerceAtLeast(0.0)
+        }
         if (rb.side == "BUY") {
             val idx = recentBuyPurseReservations.indexOfLast { it.slug == rb.slug }
             if (idx >= 0) recentBuyPurseReservations.removeAt(idx)
@@ -1585,6 +1612,9 @@ class BazaarAutomationEngine(
             }
         }
         publishOpenOrderCoins()
+        if (rb.escapeLossCoins > 0.0) {
+            sessionStopLossEscapeSpentCoins += rb.escapeLossCoins
+        }
         if (restoreVol > 0.0) {
             onTradeVolumeRecorded(restoreVol)
         }
@@ -2258,15 +2288,24 @@ class BazaarAutomationEngine(
                     return handleConfirmFailure("SELL", reason, now)
                 }
                 val confirmPrice = screen.confirmUnitPrice ?: targetCustomPrice ?: 0.0
-                if (confirmPrice > 0.0 && !checkStopLoss(targetItemName, confirmPrice, now)) {
+                val sellQty = screen.confirmQuantity ?: targetQuantity.takeIf { it > 0 } ?: 1
+                if (confirmPrice > 0.0 && !checkStopLoss(targetItemName, confirmPrice, now, quantity = sellQty)) {
                     submitSent = false
                     return completeSubFlow("Stop-loss held $targetItemName")
+                }
+                val escapedLossCoins = if (confirmPrice > 0.0 && isBelowStopLossFloor(targetItemName, confirmPrice)) {
+                    (estimateStopLossEscapeLoss(targetItemName, confirmPrice, sellQty) ?: 0.0).also { loss ->
+                        if (loss > 0.0) {
+                            sessionStopLossEscapeSpentCoins += loss
+                        }
+                    }
+                } else {
+                    0.0
                 }
                 val sellSlug = GuiBazaarMarketSource.normalizeItemId(targetItemName)
                 val prevTracked = orderTracker.tracked("SELL", targetItemName)
                 val wasInOrderIds = sellSlug in activeOrderItemIds
                 val wasInSellIds = sellSlug in activeSellItemIds
-                val sellQty = screen.confirmQuantity ?: targetQuantity.takeIf { it > 0 } ?: 1
                 val preMatchCount = lastManageOrdersActiveOrders.count {
                     matchesOrderSignature(it, "SELL", sellSlug, sellQty, confirmPrice)
                 }
@@ -2306,6 +2345,7 @@ class BazaarAutomationEngine(
                     previousTrackedOrder = prevTracked,
                     preMatchingCount = preMatchCount,
                     confirmClickedAtMs = now,
+                    escapeLossCoins = escapedLossCoins,
                 )
                 submitSent = true
                 confirmClicked = true
@@ -2480,6 +2520,24 @@ class BazaarAutomationEngine(
                     BazaarOrderTracker.keyFor(it.side, it.itemName)
                 }
                 orderTracker.pruneMissingOrders(liveTrackerKeys, nowMs = now, containerId = screen.containerId)
+                orderJournal.pruneMissingOrders(liveTrackerKeys, nowMs = now)
+
+                // Proactively clear persisted underwater timers when live SELL prices recover above the
+                // stop-loss floor, even if the resting SELL order has not triggered an outbid/stale cancel.
+                if (!marketDataStaleProvider()) {
+                    for (entry in screen.activeOrders) {
+                        if (!entry.side.equals("SELL", ignoreCase = true)) continue
+                        if (orderJournal.underwaterSinceMs(entry.itemName) == null) continue
+                        val topSell = marketTopPriceProvider("SELL", entry.itemName)
+                            ?.takeIf { it.isFinite() && it > 0.0 }
+                            ?: continue
+                        val projected = (topSell - 0.1).coerceAtLeast(0.1)
+                        if (!isBelowStopLossFloor(entry.itemName, projected)) {
+                            orderJournal.clearUnderwater(entry.itemName, now, "price_recovered")
+                            stopLossHeldUntilMs.remove(GuiBazaarMarketSource.normalizeItemId(entry.itemName))
+                        }
+                    }
+                }
 
                 // Warn if a prior claim click finished without any [Bazaar] Claimed chat message (record nothing).
                 checkAwaitingClaimChat(screen, now)
@@ -2727,6 +2785,55 @@ class BazaarAutomationEngine(
                     return completeSubFlow("No open buy orders remaining", screen)
                 }
 
+                // Early Partial BUY Fill Harvesting (opt-in): claim a stalled partially-filled BUY once per
+                // order after 3m of no fill progress if filled value meets the coin threshold and spare slots exist.
+                if (mode == AutomationMode.AUTO_FLIP && earlyPartialBuyHarvestEnabledProvider()) {
+                    val tierMaxSlots = taxTierProvider().maxBazaarOrderSlots
+                    val hasSpareOrderSlots = activeOrdersCount + 2 <= tierMaxSlots
+                    val minHarvestCoins = partialHarvestMinCoinsProvider().coerceAtLeast(100_000.0)
+                    if (hasSpareOrderSlots) {
+                        val harvestCandidate = screen.activeOrders.firstOrNull { entry ->
+                            if (entry.isFilled || !entry.hasClaimable || !entry.side.equals("BUY", ignoreCase = true)) {
+                                return@firstOrNull false
+                            }
+                            if (isItemBlacklistedProvider(entry.itemName)) return@firstOrNull false
+                            val slug = GuiBazaarMarketSource.normalizeItemId(entry.itemName)
+                            if (slug in activeSellItemIds) return@firstOrNull false
+                            val orderKey = BazaarOrderTracker.keyFor(entry.side, entry.itemName)
+                            if ((claimSkipUntilMs[orderKey] ?: 0L) > now) return@firstOrNull false
+                            if (!EssenceItems.isEssenceItem(entry.itemName) && freeSlotsNow < 3) return@firstOrNull false
+                            val prog = orderJournal.activeOrderProgress("BUY", entry.itemName) ?: return@firstOrNull false
+                            if (prog.orderId in harvestedBuyOrderIds) return@firstOrNull false
+                            if (now - prog.lastProgressAtMs < PARTIAL_HARVEST_IDLE_MS) return@firstOrNull false
+                            val unclaimedUnits = ((entry.filledAmount ?: 0) - prog.claimedQuantity).coerceAtLeast(0)
+                            val unitPrice = entry.pricePerUnit?.takeIf { it.isFinite() && it > 0.0 } ?: prog.unitPrice
+                            val unclaimedCoins = unclaimedUnits.toDouble() * unitPrice
+                            unclaimedUnits > 0 && unclaimedCoins >= minHarvestCoins
+                        }
+                        if (harvestCandidate != null) {
+                            val prog = orderJournal.activeOrderProgress("BUY", harvestCandidate.itemName)
+                            if (prog != null) {
+                                harvestedBuyOrderIds.add(prog.orderId)
+                            }
+                            awaitingClaimCheck = AwaitingClaimCheck(
+                                label = "early partial harvest BUY ${harvestCandidate.itemName}",
+                                side = "BUY",
+                                itemSlug = GuiBazaarMarketSource.normalizeItemId(harvestCandidate.itemName),
+                                clickedAtMs = now,
+                            )
+                            return recordOrderTxnAction(
+                                now,
+                                AutomationAction.ClickSlot(
+                                    containerId = screen.containerId,
+                                    slotIndex = harvestCandidate.slotIndex,
+                                    button = 0,
+                                    reason = "Early harvest partial BUY ${harvestCandidate.itemName}",
+                                ),
+                            )
+                        }
+                    }
+                }
+
                 // Check volume-aware outbid relist (default 45s) and stale orders (default >= 300s).
                 val staleData = marketDataStaleProvider()
                 for (entry in screen.activeOrders) {
@@ -2780,13 +2887,22 @@ class BazaarAutomationEngine(
                             }
                             if (projectedSell != null) {
                                 if (isBelowStopLossFloor(entry.itemName, projectedSell)) {
-                                    orderJournal.recordStopLossHeld(
-                                        itemName = entry.itemName,
-                                        sellPrice = projectedSell,
-                                        reason = "Kept resting SELL offer above stop-loss floor ($decision)",
-                                        nowMs = now,
-                                    )
-                                    continue
+                                    val remQty = ((entry.orderAmount ?: 1) - (entry.filledAmount ?: 0)).coerceAtLeast(1)
+                                    if (isTimedStopLossEscapeAllowed(entry.itemName, projectedSell, remQty, now)) {
+                                        val heldMin = ((now - (orderJournal.underwaterSinceMs(entry.itemName) ?: now)) / 60_000L).coerceAtLeast(0L)
+                                        onNotification(
+                                            "WARN",
+                                            "Timed stop-loss escape: cancelling underwater SELL ${entry.itemName} after ${heldMin}m at ${formatPriceForSign(projectedSell)}",
+                                        )
+                                    } else {
+                                        orderJournal.recordStopLossHeld(
+                                            itemName = entry.itemName,
+                                            sellPrice = projectedSell,
+                                            reason = "Kept resting SELL offer above stop-loss floor ($decision)",
+                                            nowMs = now,
+                                        )
+                                        continue
+                                    }
                                 } else if (orderJournal.underwaterSinceMs(entry.itemName) != null) {
                                     orderJournal.clearUnderwater(entry.itemName, now, "price_recovered")
                                 }
@@ -3005,11 +3121,50 @@ class BazaarAutomationEngine(
         return netUnit < floorNetUnit
     }
 
-    private fun checkStopLoss(itemName: String, sellPrice: Double, now: Long): Boolean {
+    private fun estimateStopLossEscapeLoss(itemName: String, sellPrice: Double, quantity: Int): Double? {
+        val costBasis = itemCostBasisProvider(itemName) ?: return null
+        if (!costBasis.isFinite() || costBasis <= 0.0 || !sellPrice.isFinite() || sellPrice <= 0.0) return null
+        val taxRate = taxRateProvider().coerceIn(0.0, 1.0)
+        val netUnit = sellPrice * (1.0 - taxRate)
+        return (costBasis - netUnit).coerceAtLeast(0.0) * quantity.coerceAtLeast(1).toDouble()
+    }
+
+    private fun isTimedStopLossEscapeAllowed(
+        itemName: String,
+        sellPrice: Double,
+        quantity: Int,
+        now: Long,
+    ): Boolean {
+        val escapeMinutes = timedStopLossEscapeMinutesProvider()
+        if (escapeMinutes <= 0) return false
+        val since = orderJournal.underwaterSinceMs(itemName) ?: return false
+        if (now - since < escapeMinutes.toLong() * 60_000L) return false
+        val costBasis = itemCostBasisProvider(itemName) ?: return false
+        if (!costBasis.isFinite() || costBasis <= 0.0 || !sellPrice.isFinite() || sellPrice <= 0.0) return false
+        val taxRate = taxRateProvider().coerceIn(0.0, 1.0)
+        val netUnit = sellPrice * (1.0 - taxRate)
+        val maxLossPct = maxRelistLossPercentProvider().coerceIn(0.0, 50.0)
+        val hardFloorPct = maxOf(maxLossPct, TIMED_STOP_LOSS_HARD_FLOOR_PERCENT)
+        val hardFloorNetUnit = costBasis * (1.0 - hardFloorPct / 100.0)
+        if (netUnit < hardFloorNetUnit) return false
+        val estLoss = (costBasis - netUnit).coerceAtLeast(0.0) * quantity.coerceAtLeast(1).toDouble()
+        val cap = maxSessionStopLossCoinsProvider().coerceAtLeast(0.0)
+        return cap > 0.0 && sessionStopLossEscapeSpentCoins + estLoss <= cap
+    }
+
+    private fun checkStopLoss(itemName: String, sellPrice: Double, now: Long, quantity: Int = 1): Boolean {
         if (!isBelowStopLossFloor(itemName, sellPrice)) {
             if (orderJournal.underwaterSinceMs(itemName) != null) {
                 orderJournal.clearUnderwater(itemName, now, "price_recovered")
             }
+            return true
+        }
+        if (isTimedStopLossEscapeAllowed(itemName, sellPrice, quantity, now)) {
+            val heldMin = ((now - (orderJournal.underwaterSinceMs(itemName) ?: now)) / 60_000L).coerceAtLeast(0L)
+            val estLoss = estimateStopLossEscapeLoss(itemName, sellPrice, quantity) ?: 0.0
+            val msg = "Timed stop-loss escape allowed for $itemName after ${heldMin}m (est. loss ${formatPriceForSign(estLoss)})"
+            lastMessage = msg
+            onNotification("WARN", msg)
             return true
         }
         val costBasis = itemCostBasisProvider(itemName) ?: return true
@@ -3166,7 +3321,7 @@ class BazaarAutomationEngine(
                 val safeSellPrice = if (staleData) null else computeSafeSellCustomPrice(marketQuoteProvider(item.itemName), costBasis)
                 val topSell = if (staleData) null else marketTopPriceProvider("SELL", item.itemName)?.takeIf { it > 0.0 }
                 val effectiveTargetSell = safeSellPrice ?: topSell?.let { (it - 0.1).coerceAtLeast(0.1) }
-                if (effectiveTargetSell != null && !checkStopLoss(item.itemName, effectiveTargetSell, now)) {
+                if (effectiveTargetSell != null && !checkStopLoss(item.itemName, effectiveTargetSell, now, quantity = item.quantity.coerceAtLeast(1))) {
                     pendingSellItems.addLast(item)
                 } else {
                     return item
@@ -3176,13 +3331,24 @@ class BazaarAutomationEngine(
         return null
     }
 
+    private fun effectiveMaxOrdersForNewBuy(now: Long): Int =
+        DynamicSlotScaler.effectiveMaxTotalOrdersForNewBuy(
+            taxTier = taxTierProvider(),
+            configuredMaxOrders = maxActiveOrdersProvider(),
+            dynamicEnabled = dynamicSlotScalingEnabledProvider(),
+            activeBuyCount = activeOrdersCount,
+            activeSellCount = 0,
+            spendablePurse = effectiveAvailablePurse(now),
+            targetOrderBudgetCoins = maxOrderBudgetProvider(),
+        )
+
     private fun sweepIntervalMs(): Long =
         maxOf(15_000L, outbidRelistCooldownSecProvider().coerceAtLeast(0L) * 1_000L)
 
     private fun shouldSweepManageOrders(now: Long): Boolean =
         urgentFillPending ||
             needsManageOrdersSweep ||
-            activeOrdersCount >= maxActiveOrdersProvider().coerceAtLeast(1) ||
+            activeOrdersCount >= effectiveMaxOrdersForNewBuy(now) ||
             lastManageOrdersSweepMs == 0L ||
             (now - lastManageOrdersSweepMs) >= sweepIntervalMs()
 
@@ -3252,7 +3418,8 @@ class BazaarAutomationEngine(
                 val safeSellPrice = if (staleData) null else computeSafeSellCustomPrice(marketQuoteProvider(heldItem), itemCostBasisProvider(heldItem))
                 val topSell = if (staleData) null else marketTopPriceProvider("SELL", heldItem)?.takeIf { it > 0.0 }
                 val effectiveTargetSell = safeSellPrice ?: topSell?.let { (it - 0.1).coerceAtLeast(0.1) }
-                val allowedByStopLoss = effectiveTargetSell == null || checkStopLoss(heldItem, effectiveTargetSell, now)
+                val heldQty = inventoryItemCountProvider?.invoke(heldItem)?.coerceAtLeast(1) ?: 1
+                val allowedByStopLoss = effectiveTargetSell == null || checkStopLoss(heldItem, effectiveTargetSell, now, quantity = heldQty)
                 if (allowedByStopLoss) {
                     targetItemName = TextSanitizer.vanillaChatText(heldItem)
                     targetQuantity = 0
@@ -3311,7 +3478,7 @@ class BazaarAutomationEngine(
             lastMessage = "Paused: market data stale"
             return null
         }
-        val maxOrders = maxActiveOrdersProvider().coerceAtLeast(1)
+        val maxOrders = effectiveMaxOrdersForNewBuy(now)
         if (activeOrdersCount >= maxOrders) return null
         val remainingDaily = dailyLimitRemainingProvider()
         if (isDailyLimitChatActive(now) || remainingDaily <= 0.0) {
@@ -3559,7 +3726,7 @@ class BazaarAutomationEngine(
             }
 
             // 4. Place new BUY order when slots/purse/exposure/freshness allow (blocked while urgent buy fill awaits claim).
-            val maxOrders = maxActiveOrdersProvider().coerceAtLeast(1)
+            val maxOrders = effectiveMaxOrdersForNewBuy(now)
             if (!urgentFillPending && activeOrdersCount < maxOrders) {
                 if (marketDataStaleProvider()) {
                     lastMessage = "Paused: market data stale"

@@ -1,0 +1,57 @@
+package com.bazaarflipper.client
+
+import com.bazaarflipper.config.BazaarTaxTier
+import kotlin.math.ceil
+
+/**
+ * Computes effective Bazaar order slot limits for placing new BUY orders while preserving
+ * dedicated headroom for incoming SELL offers, partial-fill harvests, and claims.
+ */
+object DynamicSlotScaler {
+
+    fun reservedSellHeadroom(taxTier: BazaarTaxTier): Int = when (taxTier) {
+        BazaarTaxTier.NONE -> 3
+        BazaarTaxTier.TIER_1 -> 4
+        BazaarTaxTier.TIER_2 -> 4
+    }
+
+    /**
+     * Returns the effective total active-order ceiling allowed before placing a new BUY order.
+     * - When `dynamicEnabled == false`: preserves the user's explicit `configuredMaxOrders` cap
+     *   (bounded by the Bazaar Tax Tier total slot limit).
+     * - When `dynamicEnabled == true`: scales up to `tierMax - reservedSellHeadroom` (11 / 17 / 24)
+     *   so Tier I / Tier II players automatically utilize their extra slots while keeping 3–4 slots
+     *   strictly free for SELL offers and claims.
+     */
+    fun effectiveMaxTotalOrdersForNewBuy(
+        taxTier: BazaarTaxTier,
+        configuredMaxOrders: Int,
+        dynamicEnabled: Boolean,
+        activeBuyCount: Int = 0,
+        activeSellCount: Int = 0,
+        spendablePurse: Double? = null,
+        targetOrderBudgetCoins: Double = 0.0,
+    ): Int {
+        val tierMax = taxTier.maxBazaarOrderSlots
+        val manualCap = configuredMaxOrders.coerceIn(1, tierMax)
+        if (!dynamicEnabled) return manualCap
+
+        val safeCeiling = (tierMax - reservedSellHeadroom(taxTier)).coerceAtLeast(1)
+        val activeTotal = (activeBuyCount + activeSellCount).coerceAtLeast(0)
+        // If we know spendable purse & per-order budget, allow as many additional BUYs as cash can fund,
+        // never exceeding safeCeiling and never dipping below manualCap when cash allows.
+        val purseDrivenCap = if (
+            spendablePurse != null &&
+            spendablePurse.isFinite() &&
+            spendablePurse > 0.0 &&
+            targetOrderBudgetCoins.isFinite() &&
+            targetOrderBudgetCoins > 0.0
+        ) {
+            val additionalFundable = ceil(spendablePurse / targetOrderBudgetCoins).toInt().coerceAtLeast(1)
+            (activeTotal + additionalFundable).coerceIn(minOf(manualCap, safeCeiling), safeCeiling)
+        } else {
+            safeCeiling
+        }
+        return purseDrivenCap.coerceIn(1, safeCeiling)
+    }
+}
