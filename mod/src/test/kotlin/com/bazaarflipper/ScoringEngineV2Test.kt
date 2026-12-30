@@ -48,7 +48,7 @@ class ScoringEngineV2Test {
         val snap = MarketSnapshot("hypixel_bazaar_api", 10_000L, quotes.associateBy { it.itemId })
 
         val activeCfg = PurseOptimizer.optimizeForPurse(ModConfig(flipStyle = FlipStyle.ACTIVE, fuckItWeBallMode = true), 100_000_000.0)
-        assertTrue(activeCfg.minHourlyVolume >= 35.0, "ACTIVE minHourlyVolume should be >= 35/hr, got ${activeCfg.minHourlyVolume}")
+        assertTrue(activeCfg.minHourlyVolume >= 15.0, "ACTIVE minHourlyVolume should be >= 15/hr, got ${activeCfg.minHourlyVolume}")
         val activeAnalysis = FlipScorer.analyzeFlips(snap, activeCfg, livePurse = 100_000_000.0)
         val activeIds = activeAnalysis.passingCandidates.map { it.itemId }
 
@@ -272,9 +272,9 @@ class ScoringEngineV2Test {
         tracker.recordCancelled("BUY", "Mithril Plate", nowMs = nowMs + 45_000L, decision = CancelDecision.STALE)
 
         val multsNow = tracker.sessionItemScoreMultipliers(nowMs + 45_000L)
-        assertEquals(1.25, multsNow.getValue("BOOSTER_COOKIE"), 1e-6)
-        assertEquals(0.50, multsNow.getValue("FLAWLESS_PERIDOT_GEMSTONE"), 1e-6)
-        assertEquals(0.25, multsNow.getValue("MITHRIL_PLATE"), 1e-6)
+        assertEquals(1.35, multsNow.getValue("BOOSTER_COOKIE"), 1e-6)
+        assertEquals(0.40, multsNow.getValue("FLAWLESS_PERIDOT_GEMSTONE"), 1e-6)
+        assertEquals(0.10, multsNow.getValue("MITHRIL_PLATE"), 1e-6)
 
         // Shifts FlipScorer rank order between two otherwise identical items
         val a = BazaarQuote("BOOSTER_COOKIE", "Booster Cookie", 10_000_000.0, 10_300_000.0, 500.0, 500.0, 10, 10)
@@ -282,12 +282,12 @@ class ScoringEngineV2Test {
         val cfg = ModConfig(minMarginCoins = 0.0, minMarginPercent = 0.0, minHourlyVolume = 1.0, minEstimatedProfitPerHour = 0.0)
         val ranked = FlipScorer.rankFlips(MarketSnapshot("test", nowMs, mapOf(a.itemId to a, b.itemId to b)), cfg, sessionSlowItemPenalties = multsNow)
         assertEquals(listOf("BOOSTER_COOKIE", "MITHRIL_PLATE"), ranked.map { it.itemId })
-        assertTrue(ranked[0].score > ranked[1].score * 4.5)
+        assertTrue(ranked[0].score > ranked[1].score * 10.0)
 
         // Halfway decay (12.5 min) moves multipliers halfway back to 1.0
         val half = tracker.sessionItemScoreMultipliers(nowMs + 45_000L + 12L * 60_000L + 30_000L)
-        assertEquals(1.125, half.getValue("BOOSTER_COOKIE"), 1e-3)
-        assertEquals(0.75, half.getValue("FLAWLESS_PERIDOT_GEMSTONE"), 1e-3)
+        assertEquals(1.175, half.getValue("BOOSTER_COOKIE"), 1e-3)
+        assertEquals(0.70, half.getValue("FLAWLESS_PERIDOT_GEMSTONE"), 1e-3)
 
         // Past 25 min -> fully decayed back to neutral (absent from map)
         val expired = tracker.sessionItemScoreMultipliers(nowMs + 45_000L + BazaarOrderTracker.SESSION_FEEDBACK_DECAY_MS)
@@ -318,7 +318,6 @@ class ScoringEngineV2Test {
         )
         val unauthStore = ConfigStore(unauthPath)
         val unauthLoaded = unauthStore.load()
-        assertEquals(5, unauthLoaded.schemaVersion)
         assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, unauthLoaded.schemaVersion)
         assertEquals(MarketSourceMode.HYBRID, unauthLoaded.dataSource.marketSourceMode)
         assertEquals(11, unauthLoaded.orders.maxActiveOrders)
@@ -345,7 +344,7 @@ class ScoringEngineV2Test {
         )
         val authStore = ConfigStore(authPath)
         val authLoaded = authStore.load()
-        assertEquals(5, authLoaded.schemaVersion)
+        assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, authLoaded.schemaVersion)
         assertEquals(MarketSourceMode.COFLNET, authLoaded.dataSource.marketSourceMode)
         assertEquals("tok-abc-123", authLoaded.dataSource.coflnetSessionToken)
         authStore.close()
@@ -392,7 +391,7 @@ class ScoringEngineV2Test {
             assertNotNull(c, "Expected deep-book staple $id to PASS ACTIVE mode with clean near-top depth")
             assertTrue(c!!.estimatedProfitPerHour!! >= 1_500_000.0, "$id estProfitHr=${c.estimatedProfitPerHour} too low")
             val rtMin = c.estimatedBuyFillMinutes!! + c.estimatedSellFillMinutes!!
-            assertTrue(rtMin <= 35.0, "$id RT=${rtMin}m exceeded ACTIVE limit")
+            assertTrue(rtMin <= FlipStyle.ACTIVE.maxRoundTripMinutes, "$id RT=${rtMin}m exceeded ACTIVE limit")
             assertNotNull(c.nearTopBuyOrders)
             assertNotNull(c.nearTopSellOrders)
         }

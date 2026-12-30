@@ -24,7 +24,7 @@ class ConfigStoreTest {
         val initial = store.load()
         assertEquals(AppConfig(), initial)
         assertTrue(Files.exists(path))
-        assertTrue(Files.readString(path, StandardCharsets.UTF_8).contains("\"schemaVersion\": 5"))
+        assertTrue(Files.readString(path, StandardCharsets.UTF_8).contains("\"schemaVersion\": ${AppConfig.CURRENT_SCHEMA_VERSION}"))
 
         store.update { cfg ->
             cfg.copy(

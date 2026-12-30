@@ -1,0 +1,468 @@
+package com.bazaarflipper
+
+import com.bazaarflipper.client.ActiveOrderEntry
+import com.bazaarflipper.client.AutomationAction
+import com.bazaarflipper.client.BazaarAutomationEngine
+import com.bazaarflipper.client.BazaarChatEvent
+import com.bazaarflipper.client.BazaarChatParser
+import com.bazaarflipper.client.BazaarClientController
+import com.bazaarflipper.client.BazaarOrderTracker
+import com.bazaarflipper.client.BazaarScreenClassifier
+import com.bazaarflipper.client.CancelDecision
+import com.bazaarflipper.client.ClassifiedBazaarScreen
+import com.bazaarflipper.client.ScreenCaptureCodec
+import com.bazaarflipper.config.BazaarTaxTier
+import com.bazaarflipper.config.FlipStyle
+import com.bazaarflipper.config.ModConfig
+import com.bazaarflipper.config.model.AppConfig
+import com.bazaarflipper.config.storage.ConfigStore
+import com.bazaarflipper.config.storage.LegacyConfigMigrator
+import com.bazaarflipper.engine.FilterRejectionReason
+import com.bazaarflipper.engine.FlipCandidate
+import com.bazaarflipper.engine.FlipScorer
+import com.bazaarflipper.engine.PurseOptimizer
+import com.bazaarflipper.market.BazaarQuote
+import com.bazaarflipper.market.MarketSnapshot
+import kotlinx.serialization.json.JsonObject
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+
+class LiveFixesAndScoringTest {
+    @TempDir
+    lateinit var tempDir: Path
+
+    private fun fixturesRoot(): Path {
+        val resource = javaClass.classLoader.getResource("fixtures/bazaar-captures")
+        if (resource != null && resource.protocol == "file") return Paths.get(resource.toURI())
+        return Paths.get("src/test/resources/fixtures/bazaar-captures")
+    }
+
+    private fun loadClassified(relativePath: String): ClassifiedBazaarScreen =
+        BazaarScreenClassifier.classify(
+            ScreenCaptureCodec.fromJson(
+                Files.readString(fixturesRoot().resolve(relativePath), StandardCharsets.UTF_8),
+            ),
+        )
+
+    private fun candidate(itemId: String, displayName: String, buyPrice: Double, sellPrice: Double, qty: Int): FlipCandidate {
+        val tax = sellPrice * 0.01
+        val net = sellPrice - tax - buyPrice
+        return FlipCandidate(
+            itemId = itemId,
+            displayName = displayName,
+            buyOrderPrice = buyPrice,
+            sellOfferPrice = sellPrice,
+            entryBuyPrice = buyPrice,
+            exitSellPrice = sellPrice,
+            grossSpread = sellPrice - buyPrice,
+            taxRate = 0.01,
+            taxPerUnit = tax,
+            netProfitPerUnit = net,
+            netMarginPercent = (net / buyPrice) * 100.0,
+            effectiveHourlyVolume = 100.0,
+            volumeUnknown = false,
+            buyOrderCount = 10,
+            sellOrderCount = 10,
+            recommendedQuantity = qty,
+            capitalRequired = buyPrice * qty,
+            capitalVelocity = 1.0,
+            estimatedTotalProfit = net * qty,
+            estimatedProfitPerHour = 1_000_000.0,
+            score = 1_000_000.0,
+        )
+    }
+
+    @Test
+    fun `OrderFilled while Manage Orders is already open bounces Go Back to refresh instead of flickering Thinking`() {
+        val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
+        val mainAdv = loadClassified("session-20261225-055615/001-bazaar-oddities.json")
+        val staleRecomb = ActiveOrderEntry(23, "BUY", "Recombobulator 3000", 2, 0, 10_006_299.0, false, "BUY Recombobulator 3000", emptyList())
+        val freshFilledRecomb = staleRecomb.copy(filledAmount = 2, isFilled = true, hasClaimable = true)
+
+        var nowMs = 1_000L
+        val engine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            maxActiveOrdersProvider = { 1 },
+            thinkPauseEnabledProvider = { true },
+            thinkPauseRangeMsProvider = { 3_000L..4_000L },
+        )
+
+        engine.startAutoFlipPortfolio { emptyList() }
+        engine.tick(null, false)
+        nowMs += 100L
+        engine.tick(mainAdv, false)
+        nowMs += 100L
+        // First sweep sees 1/1 unfilled order -> enters THINKING (3-4s)
+        assertEquals(AutomationAction.None, engine.tick(ordersBase.copy(activeOrders = listOf(staleRecomb)), false))
+        assertTrue(engine.status().thinkRemainingSec in 3..4)
+
+        // OrderFilled arrives while Manage Orders is STILL open on screen!
+        engine.onChatMessage("[Bazaar] Your Buy Order for 2x Recombobulator 3000 was filled!")
+        assertEquals(0, engine.status().thinkRemainingSec)
+
+        // Calling triggerUrgentManageSweep + tick on the STALE open screen MUST click Go Back (slot 30) to refresh!
+        nowMs += 100L
+        engine.triggerUrgentManageSweep()
+        val refreshBack = engine.tick(ordersBase.copy(activeOrders = listOf(staleRecomb)), false) as AutomationAction.ClickSlot
+        assertEquals(ordersBase.goBackSlot, refreshBack.slotIndex)
+        assertEquals(0, engine.status().thinkRemainingSec, "Must NOT re-enter Thinking on stale screen")
+
+        // Back on MAIN_CATEGORY -> immediately clicks Manage Orders (slot 50)
+        nowMs += 100L
+        assertEquals(50, (engine.tick(mainAdv, false) as AutomationAction.ClickSlot).slotIndex)
+
+        // Fresh Manage Orders now shows filled Recombobulator -> claims immediately!
+        nowMs += 100L
+        val claim = engine.tick(ordersBase.copy(activeOrders = listOf(freshFilledRecomb)), false) as AutomationAction.ClickSlot
+        assertEquals(23, claim.slotIndex)
+        assertEquals(0, claim.button)
+    }
+
+    @Test
+    fun `plural Claiming orders progress message from Claim All Coins is cleanly ignored`() {
+        assertEquals(BazaarChatEvent.Ignored, BazaarChatParser.parse("[Bazaar] Claiming orders..."))
+        assertEquals(BazaarChatEvent.Ignored, BazaarChatParser.parse("[Bazaar] Claiming order..."))
+        assertEquals(
+            BazaarChatEvent.OrderFilled("SELL", 2_176, "Enchanted Mithril"),
+            BazaarChatParser.parse("[Bazaar] Your Sell Offer for 2,176x Enchanted Mithril was filled!"),
+        )
+    }
+
+    @Test
+    fun `Claude #1 healthy partial fill does not pin urgentFillPending or block new buys`() {
+        val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
+        val healthyPartial = ActiveOrderEntry(
+            slotIndex = 19,
+            side = "BUY",
+            itemName = "Toxic Arrow Poison",
+            orderAmount = 1_242,
+            filledAmount = 320,
+            pricePerUnit = 2_000.0,
+            isFilled = false,
+            rawTitle = "BUY Toxic Arrow Poison",
+            lore = listOf("Filled: 320/1,242 25.8%", "You have 320 items to claim!"),
+            hasClaimable = true,
+            isPartiallyFilled = true,
+        )
+        val filledCobble = ActiveOrderEntry(
+            slotIndex = 20,
+            side = "BUY",
+            itemName = "Cobblestone",
+            orderAmount = 70,
+            filledAmount = 70,
+            pricePerUnit = 0.3,
+            isFilled = true,
+            rawTitle = "BUY Cobblestone",
+            lore = listOf("Filled: 70/70 100%!"),
+            hasClaimable = true,
+        )
+
+        var nowMs = 1_000L
+        val engine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            maxActiveOrdersProvider = { 5 },
+            livePurseProvider = { 50_000_000.0 },
+        )
+        engine.startAutoFlipPortfolio { excluded ->
+            listOf(candidate("RECOMBOBULATOR_3000", "Recombobulator 3000", 10_000_000.0, 10_300_000.0, 2))
+                .filter { it.itemId !in excluded }
+        }
+        engine.tick(null, false)
+        engine.onChatMessage("[Bazaar] Your Buy Order for 70x Cobblestone was filled!")
+        assertTrue(engine.isUrgentFillPending())
+
+        // Claim filled Cobblestone
+        nowMs += 100L
+        assertEquals(20, (engine.tick(ordersBase.copy(activeOrders = listOf(healthyPartial, filledCobble)), false) as AutomationAction.ClickSlot).slotIndex)
+        engine.onChatMessage("[Bazaar] Claimed 70x Cobblestone worth 21.0 coins bought for 0.3 each!")
+
+        // Only healthy partial remains -> urgentFillPending MUST clear and new BUY MUST start!
+        nowMs += 1_200L
+        val action = engine.tick(ordersBase.copy(activeOrders = listOf(healthyPartial)), false)
+        assertFalse(engine.isUrgentFillPending(), "Healthy partial fill must not keep urgentFillPending stuck")
+        assertEquals(AutomationAction.CloseScreen, action)
+        assertTrue(engine.lastMessage.contains("Recombobulator 3000"), "Expected new BUY to start, got: ${engine.lastMessage}")
+    }
+
+    @Test
+    fun `Claude #2 dropped bz retries cleanly and triggerUrgentManageSweep never defeats stuck timeout`() {
+        var nowMs = 1_000L
+        val engine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            stuckTimeoutMs = 15_000L,
+        )
+        engine.startAutoFlipPortfolio { emptyList() }
+        engine.onChatMessage("[Bazaar] Your Buy Order for 2x Recombobulator 3000 was filled!")
+
+        // Initial /bz sent at t=1_000
+        assertEquals("bz", (engine.tick(null, false) as AutomationAction.SendCommand).command)
+
+        // Repeated triggerUrgentManageSweep calls while screen stays null must NOT freeze stuck timeout;
+        // dropped /bz retries at +4s and +8s, then aborts at +15s!
+        var retryCount = 0
+        var aborted = false
+        for (step in 1..40) {
+            nowMs += 500L
+            engine.triggerUrgentManageSweep()
+            val act = engine.tick(null, false)
+            if (act is AutomationAction.SendCommand && act.command == "bz") retryCount++
+            if (act is AutomationAction.Aborted) {
+                aborted = true
+                break
+            }
+        }
+        assertEquals(2, retryCount, "Expected 2 /bz retries before stuck timeout")
+        assertTrue(aborted, "Stuck timeout must fire when /bz never opens a screen")
+    }
+
+    @Test
+    fun `PR B v5 to v6 migration backs up v5, disables legacy FIWB and AH polling, queues notice, and stays idempotent`() {
+        val path = ConfigStore.defaultPath(tempDir)
+        Files.createDirectories(path.parent)
+        val v5Json = """
+            {
+              "schemaVersion": 5,
+              "general": {
+                "bazaarFlipperUpgrade": "TIER_2",
+                "fuckItWeBallMode": true
+              },
+              "orders": {
+                "maxActiveOrders": 7
+              },
+              "dataSource": {
+                "marketSourceMode": "HYBRID",
+                "auctionApiEnabled": true
+              }
+            }
+        """.trimIndent()
+        Files.writeString(path, v5Json, StandardCharsets.UTF_8)
+
+        val store = ConfigStore(path)
+        val loaded = store.load()
+        assertEquals(6, loaded.schemaVersion)
+        assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, loaded.schemaVersion)
+        assertFalse(loaded.general.fuckItWeBallMode)
+        assertFalse(loaded.dataSource.auctionApiEnabled)
+        assertTrue(loaded.orders.backgroundRunAndUngrabMouse)
+        assertEquals(1.5, loaded.filters.pinnedItemScoreBoost, 1e-9)
+        assertEquals(7, loaded.orders.maxActiveOrders)
+
+        val bak = path.resolveSibling("config.json.v5.bak")
+        assertTrue(Files.exists(bak), "Expected config.json.v5.bak backup")
+        val notice = store.consumePendingNotice()
+        assertNotNull(notice, "Expected one-time migration notice")
+        assertTrue(notice!!.contains("v5->v6") && notice.contains("config.json.v5.bak"))
+        assertNull(store.consumePendingNotice(), "Notice must be one-time only")
+
+        val reparsed = LegacyConfigMigrator.parser.parseToJsonElement(Files.readString(path, StandardCharsets.UTF_8)) as JsonObject
+        assertFalse(LegacyConfigMigrator.migrateIfNeeded(reparsed).migrated)
+        store.close()
+    }
+
+    @Test
+    fun `PR B daily limit latch only clears on UTC midnight, disconnect, or clearDailyLimitBlock, and K on sign only stops while running`() {
+        var nowMs = 1_766_649_600_000L
+        val engine = BazaarAutomationEngine(clockMs = { nowMs })
+        engine.onChatMessage("[Bazaar] You have reached the daily Bazaar limit!")
+        assertTrue(engine.status().dailyLimitPaused)
+
+        // G/K/failsafe stop() must NOT clear daily limit latch!
+        engine.stop("Emergency stop (key K)")
+        assertTrue(engine.status().dailyLimitPaused)
+
+        // Disconnect clears it
+        engine.onServerDisconnect()
+        assertFalse(engine.status().dailyLimitPaused)
+
+        // Re-latch and clear via /bzflip limit clear equivalent
+        engine.onChatMessage("[Bazaar] You have reached the daily Bazaar limit!")
+        assertTrue(engine.status().dailyLimitPaused)
+        engine.clearDailyLimitBlock()
+        assertFalse(engine.status().dailyLimitPaused)
+
+        // Sign screen K key: ONLY emergency-stops while automation is running; ignored when idle so typing 'k' works!
+        assertEquals(
+            BazaarClientController.ContainerKeyAction.NONE,
+            BazaarClientController.resolveSignKeyAction(matchesEmergencyStop = true, isAutomationRunning = false),
+        )
+        assertEquals(
+            BazaarClientController.ContainerKeyAction.EMERGENCY_STOP,
+            BazaarClientController.resolveSignKeyAction(matchesEmergencyStop = true, isAutomationRunning = true),
+        )
+    }
+
+    @Test
+    fun `high-margin scoring rejects tiny penny flips on big purse, boosts pinned Recombobulator, scales big purse qty, and escalates slow-item avoidance`() {
+        val recomb = BazaarQuote(
+            itemId = "RECOMBOBULATOR_3000",
+            displayName = "Recombobulator 3000",
+            buyOrderPrice = 10_006_299.0,
+            sellOfferPrice = 10_245_374.0,
+            buyVolumePerHour = 120.0,
+            sellVolumePerHour = 120.0,
+            buyOrderCount = 10,
+            sellOrderCount = 10,
+        )
+        val tinyUmber = BazaarQuote(
+            itemId = "ENCHANTED_UMBER",
+            displayName = "Enchanted Umber",
+            buyOrderPrice = 14_581.0,
+            sellOfferPrice = 16_323.0,
+            buyVolumePerHour = 15.0,
+            sellVolumePerHour = 15.0,
+            buyOrderCount = 10,
+            sellOrderCount = 10,
+        )
+        val snap = MarketSnapshot("test", 10_000L, mapOf(recomb.itemId to recomb, tinyUmber.itemId to tinyUmber))
+        val bigPurse = 200_000_000.0
+        val cfg = ModConfig(
+            bazaarFlipperUpgrade = BazaarTaxTier.TIER_2,
+            flipStyle = FlipStyle.ACTIVE,
+            minMarginCoins = 100.0,
+            minMarginPercent = 0.5,
+            minHourlyVolume = 10.0,
+            minEstimatedProfitPerHour = 10_000.0,
+            maxOrderBudgetCoins = 100_000_000.0,
+            budgetFractionOfPurse = 0.25,
+            maxSingleItemPursePercent = 35.0,
+        )
+
+        val analysis = FlipScorer.analyzeFlips(snap, cfg, livePurse = bigPurse)
+        val recombCand = analysis.passingCandidates.firstOrNull { it.itemId == "RECOMBOBULATOR_3000" }
+        assertNotNull(recombCand, "Recombobulator 3000 must pass")
+        assertTrue(recombCand!!.recommendedQuantity >= 3, "Big purse should size Recombobulator >= 3x, got ${recombCand.recommendedQuantity}")
+
+        // Tiny Enchanted Umber order rejected on 200M purse by auto min-profit-per-order!
+        val umberRej = analysis.rejectedQuotes.firstOrNull { it.quote.itemId == "ENCHANTED_UMBER" }
+        assertNotNull(umberRej, "Tiny Enchanted Umber order should be rejected on 200M purse")
+        assertTrue(FilterRejectionReason.BELOW_MIN_ESTIMATED_TOTAL_PROFIT in umberRej!!.allReasons)
+
+        // Pinning Recombobulator 3000 boosts its score by pinnedItemScoreBoost (1.5x) without favoritesOnly!
+        val pinnedAnalysis = FlipScorer.analyzeFlips(
+            snap,
+            cfg.copy(pinnedItems = setOf("RECOMBOBULATOR_3000"), pinnedItemScoreBoost = 1.5),
+            livePurse = bigPurse,
+        )
+        val boosted = pinnedAnalysis.passingCandidates.first { it.itemId == "RECOMBOBULATOR_3000" }
+        assertEquals(recombCand.score * 1.5, boosted.score, 1e-4)
+
+        // PurseOptimizer large purse tier allows low-volume high-margin items (minHourlyVolume <= 15)
+        val opt200m = PurseOptimizer.optimizeForPurse(cfg.copy(fuckItWeBallMode = true), 200_000_000.0)
+        assertTrue(opt200m.minHourlyVolume <= 15.0)
+        assertTrue(opt200m.maxOrderBudgetCoins >= 75_000_000.0)
+
+        // Stronger slow/outbid item avoidance: escalating cooldowns + steeper penalties + recovery on fill
+        var t = 1_000_000L
+        val tracker = BazaarOrderTracker(clockMs = { t })
+        tracker.recordCancelled("BUY", "Soulflow", cancelSuppressSec = 30L, nowMs = t, decision = CancelDecision.OUTBID)
+        assertEquals(0.75, tracker.sessionItemScoreMultipliers(t).getValue("SOULFLOW"), 1e-6)
+        assertFalse(tracker.isSuppressed("BUY", "Soulflow", t + 31_000L))
+
+        // 2nd outbid -> 120s cooldown & 0.40x score!
+        tracker.recordCancelled("BUY", "Soulflow", cancelSuppressSec = 30L, nowMs = t, decision = CancelDecision.OUTBID)
+        assertEquals(0.40, tracker.sessionItemScoreMultipliers(t).getValue("SOULFLOW"), 1e-6)
+        assertTrue(tracker.isSuppressed("BUY", "Soulflow", t + 115_000L))
+        assertFalse(tracker.isSuppressed("BUY", "Soulflow", t + 121_000L))
+
+        // 3rd outbid -> 300s cooldown & 0.20x score!
+        tracker.recordCancelled("BUY", "Soulflow", cancelSuppressSec = 30L, nowMs = t, decision = CancelDecision.OUTBID)
+        assertEquals(0.20, tracker.sessionItemScoreMultipliers(t).getValue("SOULFLOW"), 1e-6)
+        assertTrue(tracker.isSuppressed("BUY", "Soulflow", t + 295_000L))
+
+        // Stale cancel -> 300s cooldown, 2nd stale -> 900s cooldown & 0.10x score!
+        tracker.recordCancelled("BUY", "White Gift", cancelSuppressSec = 30L, nowMs = t, decision = CancelDecision.STALE)
+        assertTrue(tracker.isSuppressed("BUY", "White Gift", t + 295_000L))
+        tracker.recordCancelled("BUY", "White Gift", cancelSuppressSec = 30L, nowMs = t, decision = CancelDecision.STALE)
+        assertTrue(tracker.isSuppressed("BUY", "White Gift", t + 895_000L))
+        assertEquals(0.10, tracker.sessionItemScoreMultipliers(t).getValue("WHITE_GIFT"), 1e-6)
+
+        // Finding 3: expired stale penalty MUST NOT resurrect when a clean fill happens 26 minutes later!
+        val afterDecay = t + 26L * 60_000L
+        tracker.recordOrderPlaced("BUY", "White Gift", 3_000.0, 10, afterDecay)
+        tracker.recordOrderFilled("BUY", "White Gift", afterDecay + 10_000L)
+        assertEquals(1.35, tracker.sessionItemScoreMultipliers(afterDecay + 10_000L).getValue("WHITE_GIFT"), 1e-6)
+    }
+
+    @Test
+    fun `Claude review fixes - escalated outbid blocks relist, slow Go Back waits for new containerId, and idle backoff refreshes Manage Orders`() {
+        val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
+        val orderOptionsCancelOnly = loadClassified("session-20261225-055812/012-order-options.json").copy(
+            orderOptionCollectSlot = null,
+            orderOptionCancelSlot = 13,
+        )
+        val mainAdv = loadClassified("session-20261225-055615/001-bazaar-oddities.json")
+
+        // Finding 1: 2nd+ outbid cancel activates escalated cooldown and blocks immediate relist!
+        var t = 1_000L
+        val relistEngine = BazaarAutomationEngine(
+            clockMs = { t },
+            actionDelayMsProvider = { 50L },
+            livePurseProvider = { 50_000_000.0 },
+            outbidRelistCooldownSecProvider = { 20L },
+            marketTopPriceProvider = { side, _ -> if (side == "BUY") 1_210.0 else 1_400.0 },
+        )
+        relistEngine.orderTracker.recordCancelled("BUY", "Enchanted Nether Quartz", nowMs = t, decision = CancelDecision.OUTBID)
+        t += 35_000L
+        relistEngine.orderTracker.recordOrderPlaced("BUY", "Enchanted Nether Quartz", 1_200.0, 160, t)
+        t += 25_000L
+        val outbidOrder = ActiveOrderEntry(19, "BUY", "Enchanted Nether Quartz", 160, 0, 1_200.0, false, "BUY Enchanted Nether Quartz", emptyList())
+        relistEngine.startAutoFlipPortfolio { listOf(candidate("ENCHANTED_QUARTZ", "Enchanted Nether Quartz", 1_210.1, 1_400.0, 160)) }
+        relistEngine.tick(null, false)
+        t += 100L
+        assertEquals(19, (relistEngine.tick(ordersBase.copy(activeOrders = listOf(outbidOrder)), false) as AutomationAction.ClickSlot).slotIndex)
+        t += 100L
+        assertEquals(13, (relistEngine.tick(orderOptionsCancelOnly, false) as AutomationAction.ClickSlot).slotIndex)
+        relistEngine.onChatMessage("[Bazaar] Cancelled! Refunded 192,000 coins from cancelling Buy Order!")
+        assertTrue(relistEngine.orderTracker.isEntrySuppressed("BUY", "Enchanted Nether Quartz", t))
+        t += 1_200L
+        // Must NOT relist Enchanted Nether Quartz while escalated cooldown is active!
+        relistEngine.tick(ordersBase.copy(activeOrders = emptyList()), false)
+        assertFalse(relistEngine.lastMessage.contains("Relisting outbid BUY"), "Escalated cooldown must skip immediate relist: ${relistEngine.lastMessage}")
+
+        // Finding 2: slow server keeping same containerId after Go Back waits cleanly without clearing urgentFillPending!
+        var t2 = 1_000L
+        val staleRecomb = ActiveOrderEntry(23, "BUY", "Recombobulator 3000", 2, 0, 10_000_000.0, false, "BUY Recombobulator 3000", emptyList())
+        val slowEngine = BazaarAutomationEngine(
+            clockMs = { t2 },
+            actionDelayMsProvider = { 50L },
+            maxActiveOrdersProvider = { 1 },
+            thinkPauseEnabledProvider = { false },
+            cooldownBackoffMs = 3_000L,
+        )
+        slowEngine.startAutoFlipPortfolio { emptyList() }
+        slowEngine.tick(null, false)
+        t2 += 100L
+        slowEngine.tick(mainAdv, false)
+        t2 += 100L
+        assertEquals(AutomationAction.None, slowEngine.tick(ordersBase.copy(activeOrders = listOf(staleRecomb)), false))
+        slowEngine.onChatMessage("[Bazaar] Your Buy Order for 2x Recombobulator 3000 was filled!")
+        t2 += 3_100L
+        val goBack = slowEngine.tick(ordersBase.copy(activeOrders = listOf(staleRecomb)), false) as AutomationAction.ClickSlot
+        assertEquals(ordersBase.goBackSlot, goBack.slotIndex)
+        // 400ms later, SAME stale containerId still showing -> MUST wait (None) and keep urgentFillPending = true!
+        t2 += 400L
+        assertEquals(AutomationAction.None, slowEngine.tick(ordersBase.copy(activeOrders = listOf(staleRecomb)), false))
+        assertTrue(slowEngine.isUrgentFillPending(), "Stale containerId must NOT clear urgentFillPending prematurely")
+
+        // Finding 4: with thinkPauseEnabled=false, idle backoff expiry ALSO refreshes open Manage Orders!
+        t2 += 100L
+        assertEquals(50, (slowEngine.tick(mainAdv, false) as AutomationAction.ClickSlot).slotIndex)
+        t2 += 100L
+        assertEquals(AutomationAction.None, slowEngine.tick(ordersBase.copy(containerId = 99, activeOrders = listOf(staleRecomb)), false))
+        t2 += 3_200L // idle backoff expires
+        val idleRefresh = slowEngine.tick(ordersBase.copy(containerId = 99, activeOrders = listOf(staleRecomb)), false) as AutomationAction.ClickSlot
+        assertEquals(ordersBase.goBackSlot, idleRefresh.slotIndex)
+    }
+}

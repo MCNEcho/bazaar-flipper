@@ -95,9 +95,16 @@ class BazaarOrderTracker(
         val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
         if (slug.isEmpty()) return
         val stats = itemStats.getOrPut(slug) { SessionItemStats() }
+        resetExpiredStats(stats, nowMs)
         if (tracked != null) {
             stats.fillCount++
             stats.totalFillMs += (nowMs - tracked.placedAtEpochMs).coerceAtLeast(0L)
+            if (stats.outbidCancelCount > 0) {
+                stats.outbidCancelCount--
+            }
+            if (stats.staleCancelCount > 0) {
+                stats.staleCancelCount--
+            }
         }
         stats.lastOutcomeAtMs = nowMs
     }
@@ -112,15 +119,41 @@ class BazaarOrderTracker(
     ) {
         val key = keyFor(side, itemName)
         trackedOrders.remove(key)
-        suppressedUntilMs[key] = nowMs + cancelSuppressSec.coerceAtLeast(0L) * 1_000L
+        val baseSuppress = cancelSuppressSec.coerceAtLeast(0L)
+        suppressedUntilMs[key] = nowMs + baseSuppress * 1_000L
         val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
         if (slug.isNotEmpty() && decision != null) {
             val stats = itemStats.getOrPut(slug) { SessionItemStats() }
+            resetExpiredStats(stats, nowMs)
             when (decision) {
                 CancelDecision.OUTBID -> stats.outbidCancelCount++
                 CancelDecision.STALE -> stats.staleCancelCount++
             }
             stats.lastOutcomeAtMs = nowMs
+            // Escalate re-entry cooldown on items that keep getting outbid or going stale.
+            val escalatedEntrySec = when (decision) {
+                CancelDecision.STALE -> if (stats.staleCancelCount >= 2) maxOf(baseSuppress, 900L) else maxOf(baseSuppress, 300L)
+                CancelDecision.OUTBID -> when {
+                    stats.outbidCancelCount >= 3 -> maxOf(baseSuppress, 300L)
+                    stats.outbidCancelCount >= 2 -> maxOf(baseSuppress, 120L)
+                    else -> baseSuppress
+                }
+            }
+            if (escalatedEntrySec > baseSuppress) {
+                entrySuppressedUntilMs[key] = maxOf(
+                    entrySuppressedUntilMs[key] ?: 0L,
+                    nowMs + escalatedEntrySec * 1_000L,
+                )
+            }
+        }
+    }
+
+    private fun resetExpiredStats(stats: SessionItemStats, nowMs: Long) {
+        if (stats.lastOutcomeAtMs > 0L && nowMs - stats.lastOutcomeAtMs >= SESSION_FEEDBACK_DECAY_MS) {
+            stats.fillCount = 0
+            stats.totalFillMs = 0L
+            stats.outbidCancelCount = 0
+            stats.staleCancelCount = 0
         }
     }
 
@@ -137,13 +170,15 @@ class BazaarOrderTracker(
             if (ageMs >= SESSION_FEEDBACK_DECAY_MS) continue
             val decay = (1.0 - ageMs.toDouble() / SESSION_FEEDBACK_DECAY_MS.toDouble()).coerceIn(0.0, 1.0)
             val raw = when {
-                stats.staleCancelCount >= 2 || (stats.staleCancelCount >= 1 && stats.outbidCancelCount >= 2) -> 0.25
-                stats.staleCancelCount >= 1 || stats.outbidCancelCount >= 2 -> 0.50
+                stats.staleCancelCount >= 2 -> 0.10
+                stats.staleCancelCount >= 1 || stats.outbidCancelCount >= 3 -> 0.20
+                stats.outbidCancelCount >= 2 -> 0.40
+                stats.outbidCancelCount == 1 -> 0.75
                 stats.fillCount > 0 -> {
                     val avg = stats.averageFillMs ?: Double.MAX_VALUE
                     when {
-                        avg <= 60_000.0 -> 1.25
-                        avg <= 120_000.0 -> 1.15
+                        avg <= 60_000.0 -> 1.35
+                        avg <= 120_000.0 -> 1.20
                         avg <= 180_000.0 -> 1.10
                         else -> 1.0
                     }
@@ -191,8 +226,7 @@ class BazaarOrderTracker(
     }
 
     @Synchronized
-    fun isSuppressed(side: String, itemName: String, nowMs: Long = clockMs()): Boolean {
-        if (isCancelSuppressed(side, itemName, nowMs)) return true
+    fun isEntrySuppressed(side: String, itemName: String, nowMs: Long = clockMs()): Boolean {
         val key = keyFor(side, itemName)
         val until = entrySuppressedUntilMs[key] ?: return false
         if (nowMs >= until) {
@@ -200,6 +234,12 @@ class BazaarOrderTracker(
             return false
         }
         return true
+    }
+
+    @Synchronized
+    fun isSuppressed(side: String, itemName: String, nowMs: Long = clockMs()): Boolean {
+        if (isCancelSuppressed(side, itemName, nowMs)) return true
+        return isEntrySuppressed(side, itemName, nowMs)
     }
 
     @Synchronized

@@ -49,7 +49,13 @@ data class MigrationStepResult(
 )
 
 object LegacyConfigMigrator {
-    private val steps: List<MigrationStep> = listOf(V1ToV2MigrationStep, V2ToV3MigrationStep, V3ToV4MigrationStep, V4ToV5MigrationStep)
+    private val steps: List<MigrationStep> = listOf(
+        V1ToV2MigrationStep,
+        V2ToV3MigrationStep,
+        V3ToV4MigrationStep,
+        V4ToV5MigrationStep,
+        V5ToV6MigrationStep,
+    )
 
     fun detectVersion(root: JsonObject): Int {
         val raw = root["schemaVersion"] as? JsonPrimitive ?: return 1
@@ -71,7 +77,7 @@ object LegacyConfigMigrator {
         }
 
         var backupPath: Path? = null
-        if (sourcePath != null && rawFileContent != null && startVersion in 1..4) {
+        if (sourcePath != null && rawFileContent != null && startVersion in 1..5) {
             val suffix = ".v$startVersion.bak"
             val candidate = sourcePath.resolveSibling("${sourcePath.fileName}$suffix")
             if (!Files.exists(candidate)) {
@@ -381,6 +387,65 @@ object LegacyConfigMigrator {
                 json = JsonObject(merged),
                 migratedKeys = migratedKeys,
                 warnings = warnings,
+            )
+        }
+    }
+
+    private object V5ToV6MigrationStep : MigrationStep {
+        override val fromVersion: Int = 5
+        override val toVersion: Int = 6
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val changes = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(6)
+
+            val existingGeneral = root["general"] as? JsonObject
+            val general = LinkedHashMap<String, JsonElement>(existingGeneral ?: emptyMap())
+            val prevFiwb = runCatching { general["fuckItWeBallMode"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() }.getOrNull()
+            if (prevFiwb == true) {
+                general["fuckItWeBallMode"] = JsonPrimitive(false)
+                migratedKeys.add("general.fuckItWeBallMode")
+                changes.add("disabled legacy fuckItWeBallMode")
+            }
+            merged["general"] = JsonObject(general)
+
+            val existingDs = root["dataSource"] as? JsonObject
+            val ds = LinkedHashMap<String, JsonElement>(existingDs ?: emptyMap())
+            val prevAh = runCatching { ds["auctionApiEnabled"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() }.getOrNull()
+            if (prevAh == true) {
+                ds["auctionApiEnabled"] = JsonPrimitive(false)
+                migratedKeys.add("dataSource.auctionApiEnabled")
+                changes.add("disabled unused Auction House API polling")
+            }
+            merged["dataSource"] = JsonObject(ds)
+
+            val existingFilters = root["filters"] as? JsonObject
+            val filters = LinkedHashMap<String, JsonElement>(existingFilters ?: emptyMap())
+            if ("minEstimatedTotalProfitCoins" !in filters) {
+                filters["minEstimatedTotalProfitCoins"] = JsonPrimitive(0.0)
+                migratedKeys.add("filters.minEstimatedTotalProfitCoins")
+            }
+            if ("pinnedItemScoreBoost" !in filters) {
+                filters["pinnedItemScoreBoost"] = JsonPrimitive(1.5)
+                migratedKeys.add("filters.pinnedItemScoreBoost")
+            }
+            merged["filters"] = JsonObject(filters)
+
+            val existingOrders = root["orders"] as? JsonObject
+            val orders = LinkedHashMap<String, JsonElement>(existingOrders ?: emptyMap())
+            if ("backgroundRunAndUngrabMouse" !in orders) {
+                orders["backgroundRunAndUngrabMouse"] = JsonPrimitive(true)
+                migratedKeys.add("orders.backgroundRunAndUngrabMouse")
+            }
+            merged["orders"] = JsonObject(orders)
+
+            val detail = if (changes.isNotEmpty()) changes.joinToString("; ") else "added background mouse ungrab and high-margin scoring settings"
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                warnings = listOf("Migrated config schema v5->v6 ($detail)"),
             )
         }
     }

@@ -330,10 +330,12 @@ class SafetyAndAuditFixesTest {
         assertFalse(engine.status().dailyLimitPaused)
         assertNull(engine.startBuyOrder("Wheat", 10, 100.0))
 
-        // And stop() also clears any active daily-limit chat latch cleanly
+        // stop() MUST NOT clear daily-limit block; only UTC midnight, disconnect, or explicit clearDailyLimitBlock() does!
         engine.onChatMessage("[Bazaar] You reached your daily Bazaar limit!")
         assertTrue(engine.status().dailyLimitPaused)
         engine.stop("Manual restart")
+        assertTrue(engine.status().dailyLimitPaused, "stop() must NOT clear daily-limit block")
+        engine.clearDailyLimitBlock()
         assertFalse(engine.status().dailyLimitPaused)
     }
 

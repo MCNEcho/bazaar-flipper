@@ -105,7 +105,6 @@ class PartialFillAndSafeguardsTest {
 
         val store = ConfigStore(path)
         val loaded = store.load()
-        assertEquals(5, loaded.schemaVersion)
         assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, loaded.schemaVersion)
         assertEquals("TIER_2", loaded.general.bazaarFlipperUpgrade.name)
         assertEquals("HYBRID", loaded.dataSource.marketSourceMode.name)

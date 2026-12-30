@@ -98,8 +98,10 @@ data class FilterConfig(
     val preferKnownVolume: Boolean = true,
     val estimatedFillShare: Double = 0.15,
     val minEstimatedProfitPerHour: Double = 100_000.0,
+    val minEstimatedTotalProfitCoins: Double = 0.0,
     val maxOrderBudgetCoins: Double = 50_000_000.0,
     val budgetFractionOfPurse: Double = 0.20,
+    val pinnedItemScoreBoost: Double = 1.5,
     val maxSpreadRatio: Double = 10.0,
     val minOrderCount: Int = 1,
     val applyUndercut: Boolean = true,
@@ -136,6 +138,7 @@ data class OrdersAndAutomationConfig(
     val cancelSuppressSec: Long = 30L,
     val actionDelayMs: Long = 350L,
     val thinkPauseEnabled: Boolean = true,
+    val backgroundRunAndUngrabMouse: Boolean = true,
     val dailyBazaarLimitCoins: Double = 15_000_000_000.0,
     val maxRelistLossPercent: Double = 5.0,
     val maxActiveOrdersPerItem: Int = 1,
@@ -427,8 +430,10 @@ data class AppConfig(
             minHourlyVolume = clampDouble("filters.minHourlyVolume", filters.minHourlyVolume, 0.0, 100_000.0, defaults.filters.minHourlyVolume),
             estimatedFillShare = clampDouble("filters.estimatedFillShare", filters.estimatedFillShare, 0.001, 1.0, defaults.filters.estimatedFillShare),
             minEstimatedProfitPerHour = clampDouble("filters.minEstimatedProfitPerHour", filters.minEstimatedProfitPerHour, 0.0, 500_000_000.0, defaults.filters.minEstimatedProfitPerHour),
+            minEstimatedTotalProfitCoins = clampDouble("filters.minEstimatedTotalProfitCoins", filters.minEstimatedTotalProfitCoins, 0.0, 500_000_000.0, defaults.filters.minEstimatedTotalProfitCoins),
             maxOrderBudgetCoins = clampDouble("filters.maxOrderBudgetCoins", filters.maxOrderBudgetCoins, 1_000.0, 5_000_000_000.0, defaults.filters.maxOrderBudgetCoins),
             budgetFractionOfPurse = clampDouble("filters.budgetFractionOfPurse", filters.budgetFractionOfPurse, 0.01, 1.0, defaults.filters.budgetFractionOfPurse),
+            pinnedItemScoreBoost = clampDouble("filters.pinnedItemScoreBoost", filters.pinnedItemScoreBoost, 1.0, 3.0, defaults.filters.pinnedItemScoreBoost),
             maxSpreadRatio = clampDouble("filters.maxSpreadRatio", filters.maxSpreadRatio, 1.01, 100.0, defaults.filters.maxSpreadRatio),
             minOrderCount = clampInt("filters.minOrderCount", filters.minOrderCount, 0, 100_000),
             maxResults = clampInt("filters.maxResults", filters.maxResults, 1, 200),
@@ -549,8 +554,10 @@ data class AppConfig(
         preferKnownVolume = filters.preferKnownVolume,
         estimatedFillShare = filters.estimatedFillShare,
         minEstimatedProfitPerHour = filters.minEstimatedProfitPerHour,
+        minEstimatedTotalProfitCoins = filters.minEstimatedTotalProfitCoins,
         maxOrderBudgetCoins = filters.maxOrderBudgetCoins,
         budgetFractionOfPurse = filters.budgetFractionOfPurse,
+        pinnedItemScoreBoost = filters.pinnedItemScoreBoost,
         maxSpreadRatio = filters.maxSpreadRatio,
         minOrderCount = filters.minOrderCount,
         applyUndercut = filters.applyUndercut,
@@ -590,6 +597,7 @@ data class AppConfig(
         cancelSuppressSec = orders.cancelSuppressSec,
         actionDelayMs = orders.actionDelayMs,
         thinkPauseEnabled = orders.thinkPauseEnabled,
+        backgroundRunAndUngrabMouse = orders.backgroundRunAndUngrabMouse,
         dailyBazaarLimitCoins = orders.dailyBazaarLimitCoins,
         maxRelistLossPercent = orders.maxRelistLossPercent,
         maxActiveOrdersPerItem = orders.maxActiveOrdersPerItem,
@@ -601,7 +609,7 @@ data class AppConfig(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 5
+        const val CURRENT_SCHEMA_VERSION = 6
 
         fun fromLegacyModConfig(legacy: ModConfig, base: AppConfig = AppConfig()): AppConfig =
             base.copy(
@@ -620,8 +628,10 @@ data class AppConfig(
                     preferKnownVolume = legacy.preferKnownVolume,
                     estimatedFillShare = legacy.estimatedFillShare,
                     minEstimatedProfitPerHour = legacy.minEstimatedProfitPerHour,
+                    minEstimatedTotalProfitCoins = legacy.minEstimatedTotalProfitCoins,
                     maxOrderBudgetCoins = legacy.maxOrderBudgetCoins,
                     budgetFractionOfPurse = legacy.budgetFractionOfPurse,
+                    pinnedItemScoreBoost = legacy.pinnedItemScoreBoost,
                     maxSpreadRatio = legacy.maxSpreadRatio,
                     minOrderCount = legacy.minOrderCount,
                     applyUndercut = legacy.applyUndercut,
@@ -651,6 +661,7 @@ data class AppConfig(
                     cancelSuppressSec = legacy.cancelSuppressSec,
                     actionDelayMs = legacy.actionDelayMs,
                     thinkPauseEnabled = legacy.thinkPauseEnabled,
+                    backgroundRunAndUngrabMouse = legacy.backgroundRunAndUngrabMouse,
                     dailyBazaarLimitCoins = legacy.dailyBazaarLimitCoins,
                     maxRelistLossPercent = legacy.maxRelistLossPercent,
                     maxActiveOrdersPerItem = legacy.maxActiveOrdersPerItem,
