@@ -198,6 +198,14 @@ class ChurnDefenseAndLiveBugFixesTest {
         assertTrue(refreshAction is AutomationAction.ClickSlot, "Expected Go Back refresh click, got $refreshAction")
         assertEquals(ordersEmpty.goBackSlot, (refreshAction as AutomationAction.ClickSlot).slotIndex)
         assertEquals(1, excludedSnapshots.size, "Must NOT re-pick Booster Cookie before Manage Orders refreshes!")
+
+        // Finding 2: Even if that Go Back click is dropped and the same empty stale screen stays open > 3s,
+        // the engine MUST bounce Go Back again rather than scanning the stale empty screen and wiping activeOrderItemIds!
+        nowMs += 3_100L
+        val retryBounce = engine.tick(ordersEmpty, false)
+        assertTrue(retryBounce is AutomationAction.ClickSlot, "Expected retry Go Back bounce after 3s timeout, got $retryBounce")
+        assertEquals(ordersEmpty.goBackSlot, (retryBounce as AutomationAction.ClickSlot).slotIndex)
+        assertEquals(1, excludedSnapshots.size, "Must STILL not re-pick Booster Cookie while stale empty screen hasn't changed!")
     }
 
     @Test
@@ -306,6 +314,58 @@ class ChurnDefenseAndLiveBugFixesTest {
         assertTrue(nextAction is AutomationAction.SendCommand)
         // Must have sized Blaze Rod down to <= 4x (~4.22M) using reserved purse (20M - 15.6M = 4.4M), NOT 15x (15.8M)!
         assertTrue(engine.lastMessage.contains("4x Enchanted Blaze Rod"), "Expected <=4x Blaze Rod from reserved purse, got: ${engine.lastMessage}")
+
+        // Finding 3: Verify two back-to-back buys before scoreboard updates do NOT both release on a single drop!
+        var t2 = 1_000L
+        var purse2 = 100_000_000.0
+        val itemA = makeCandidate("ITEM_A", "Item A", 10_000_000.0, 11_000_000.0, 1) // 10M
+        val itemB = makeCandidate("ITEM_B", "Item B", 10_000_000.0, 11_000_000.0, 1) // 10M
+        val itemC = makeCandidate("ITEM_C", "Item C", 10_000_000.0, 11_000_000.0, 9) // wants 90M -> only 80M available!
+        val confirmA = BazaarScreenClassifier.classify(
+            ScreenCaptureDump(
+                capturedAtUtc = "2026-12-30T20:20:32Z",
+                label = "confirm-a",
+                title = "Confirm Buy Order",
+                screenClass = "ContainerScreen",
+                containerId = 71,
+                totalSlots = 63,
+                containerSlotCount = 27,
+                slots = listOf(CapturedSlot(13, 13, false, "minecraft:filled_map", 1, "Buy Order", listOf("Price per unit: 10,000,000.0 coins", "Order: 1x Item A"))),
+            ),
+        )
+        val confirmB = BazaarScreenClassifier.classify(
+            ScreenCaptureDump(
+                capturedAtUtc = "2026-12-30T20:20:33Z",
+                label = "confirm-b",
+                title = "Confirm Buy Order",
+                screenClass = "ContainerScreen",
+                containerId = 72,
+                totalSlots = 63,
+                containerSlotCount = 27,
+                slots = listOf(CapturedSlot(13, 13, false, "minecraft:filled_map", 1, "Buy Order", listOf("Price per unit: 10,000,000.0 coins", "Order: 1x Item B"))),
+            ),
+        )
+        val engine2 = BazaarAutomationEngine(
+            clockMs = { t2 },
+            actionDelayMsProvider = { 50L },
+            maxOrderBudgetProvider = { 100_000_000.0 },
+            livePurseProvider = { purse2 },
+            portfolioCapitalProvider = { 500_000_000.0 },
+            maxSingleItemPursePercentProvider = { 25.0 },
+        )
+        engine2.startAutoFlipPortfolio { excluded -> listOf(itemA, itemB, itemC).filter { it.itemId !in excluded } }
+        engine2.tick(null, false)
+        t2 += 100L; engine2.tick(ordersEmpty, false) // picks Item A (10M)
+        t2 += 100L; assertEquals(13, (engine2.tick(confirmA, false) as AutomationAction.ClickSlot).slotIndex)
+        t2 += 100L; engine2.onChatMessage("[Bazaar] Buy Order Setup! 1x Item A for 10,000,000 coins.")
+        engine2.tick(null, false) // picks Item B (10M) while scoreboard is still 100M
+        t2 += 100L; assertEquals(13, (engine2.tick(confirmB, false) as AutomationAction.ClickSlot).slotIndex)
+        // Now scoreboard drops by ONLY Item A's 10M (100M -> 90M); Item B's 10M MUST remain reserved (available = 80M)!
+        purse2 = 90_000_000.0
+        t2 += 100L; engine2.onChatMessage("[Bazaar] Buy Order Setup! 1x Item B for 10,000,000 coins.")
+        engine2.tick(null, false)
+        // With 80M available * 0.98 headroom = 78.4M -> 7x Item C (NOT 8x or 9x from 90M)!
+        assertTrue(engine2.lastMessage.contains("7x Item C"), "Expected 7x Item C (Item B still reserved), got: ${engine2.lastMessage}")
     }
 
     @Test
@@ -337,6 +397,23 @@ class ChurnDefenseAndLiveBugFixesTest {
             ),
         )
         assertTrue(buyPriceNoCoins.hasInsufficientCoins)
+        // Finding 5: Insufficient coins on sibling slot 14 ("5% of Spread") must NOT flag slot 12 ("Top Order +0.1")!
+        val buyPriceSiblingNoCoins = BazaarScreenClassifier.classify(
+            ScreenCaptureDump(
+                capturedAtUtc = "2026-12-30T20:20:36Z",
+                label = "price-sibling-no-coins",
+                title = "How much do you want to pay?",
+                screenClass = "ContainerScreen",
+                containerId = 61,
+                totalSlots = 63,
+                containerSlotCount = 27,
+                slots = listOf(
+                    CapturedSlot(12, 12, false, "minecraft:gold_nugget", 1, "Top Order +0.1", listOf("Unit price: 1,000.1 coins")),
+                    CapturedSlot(14, 14, false, "minecraft:gold_ingot", 1, "5% of Spread", listOf("You don't have enough coins!")),
+                ),
+            ),
+        )
+        assertFalse(buyPriceSiblingNoCoins.hasInsufficientCoins)
 
         var nowMs = 1_000L
         val blazeRod = makeCandidate("ENCHANTED_BLAZE_ROD", "Enchanted Blaze Rod", 1_055_000.0, 1_135_000.0, 15)
@@ -353,14 +430,15 @@ class ChurnDefenseAndLiveBugFixesTest {
         nowMs += 100L
         assertEquals(AutomationAction.CloseScreen, engine.tick(ordersEmpty, false))
 
-        // (a) Insufficient coins lore immediately skips without clicking slot 12 at all!
+        // (a) Insufficient coins lore on slot 12 immediately skips without clicking slot 12 at all!
         nowMs += 100L
         val skipAction = engine.tick(buyPriceNoCoins, false)
         assertEquals(AutomationAction.CloseScreen, skipAction)
         assertTrue(engine.isRunning(), "Auto mode must skip item and stay running")
         assertTrue(notifications.any { it.contains("Not enough coins", ignoreCase = true) })
 
-        // (b) Silent server refusal (no lore text) caps clicks on BUY_ORDER_PRICE at MAX_BUY_PRICE_CLICKS (3) and skips!
+        // (b) Finding 1: Silent server refusal spaces re-clicks by 1s and requires >= 3s before skipping
+        // so fast 110ms Blatant/50ms Dev ticks never prematurely skip on normal server lag!
         val engine2 = BazaarAutomationEngine(
             clockMs = { nowMs },
             actionDelayMsProvider = { 50L },
@@ -371,15 +449,21 @@ class ChurnDefenseAndLiveBugFixesTest {
         assertEquals(50, (engine2.tick(mainCat, false) as AutomationAction.ClickSlot).slotIndex)
         nowMs += 100L
         assertEquals(AutomationAction.CloseScreen, engine2.tick(ordersEmpty, false))
-        repeat(BazaarAutomationEngine.MAX_BUY_PRICE_CLICKS) {
-            nowMs += 100L
-            assertEquals(12, (engine2.tick(buyPriceNormal, false) as AutomationAction.ClickSlot).slotIndex)
-        }
         nowMs += 100L
+        assertEquals(12, (engine2.tick(buyPriceNormal, false) as AutomationAction.ClickSlot).slotIndex)
+        // 500ms later (< 1s re-click interval) -> waits cleanly instead of spamming clicks!
+        nowMs += 500L
+        assertEquals(AutomationAction.None, engine2.tick(buyPriceNormal, false))
+        // 2nd and 3rd clicks at +1.1s intervals, then skip once >= 3s elapsed!
+        nowMs += 600L
+        assertEquals(12, (engine2.tick(buyPriceNormal, false) as AutomationAction.ClickSlot).slotIndex)
+        nowMs += 1_100L
+        assertEquals(12, (engine2.tick(buyPriceNormal, false) as AutomationAction.ClickSlot).slotIndex)
+        nowMs += 1_100L // > 3.0s elapsed & 3 clicks reached -> skips cleanly!
         assertEquals(AutomationAction.CloseScreen, engine2.tick(buyPriceNormal, false))
         assertTrue(engine2.isRunning())
 
-        // (c) Silent server refusal on BUY_ORDER_QTY caps clicks at MAX_BUY_QTY_CLICKS (4) and skips!
+        // (c) Silent server refusal on BUY_ORDER_QTY also uses 1s re-click spacing + 3s timeout & 4 clicks!
         val engine3 = BazaarAutomationEngine(
             clockMs = { nowMs },
             actionDelayMsProvider = { 50L },
@@ -391,7 +475,7 @@ class ChurnDefenseAndLiveBugFixesTest {
         nowMs += 100L
         assertEquals(AutomationAction.CloseScreen, engine3.tick(ordersEmpty, false))
         repeat(BazaarAutomationEngine.MAX_BUY_QTY_CLICKS) {
-            nowMs += 100L
+            nowMs += 1_100L
             assertEquals(16, (engine3.tick(buyQty, false) as AutomationAction.ClickSlot).slotIndex)
         }
         nowMs += 100L
@@ -438,15 +522,25 @@ class ChurnDefenseAndLiveBugFixesTest {
         nowMs += 20_000L // past 10s grace
         engine.orderTracker.recordOrderPlaced("BUY", "Fuming Potato Book", 1_437_073.0, 10, nowMs) // fresh (0s old)
 
-        val emptyOrders = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json").copy(activeOrders = emptyList())
-        // First observation marks old missing order suspect; second observation >= 1s later confirms & prunes it!
+        val emptyOrders = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json").copy(containerId = 80, activeOrders = emptyList())
+        val emptyOrdersReopened = emptyOrders.copy(containerId = 81)
+        // First observation marks old missing order suspect; second observation on reopened containerId confirms & prunes it!
         engine.observeManageOrdersScreen(emptyOrders)
         assertNotNull(engine.orderTracker.tracked("BUY", "Griffin Feather"), "Single transient frame must not immediately prune")
-        nowMs += 1_500L
-        engine.observeManageOrdersScreen(emptyOrders)
+        nowMs += 500L
+        engine.observeManageOrdersScreen(emptyOrdersReopened)
 
-        assertNull(engine.orderTracker.tracked("BUY", "Griffin Feather"), "Old manually cancelled ghost order must be pruned")
+        assertNull(engine.orderTracker.tracked("BUY", "Griffin Feather"), "Old manually cancelled ghost order must be pruned on reopened screen")
         assertNotNull(engine.orderTracker.tracked("BUY", "Fuming Potato Book"), "Fresh order within grace window must be kept")
+
+        // Finding 6: Second concurrent SELL inherits older placedAtEpochMs for fill timing,
+        // but gets fresh 10s prune grace via lastPlacedAtEpochMs!
+        nowMs += 20_000L
+        engine.orderTracker.recordOrderPlaced("SELL", "Hydra Heart", 900_000.0, 2, nowMs - 20_000L)
+        engine.orderTracker.recordOrderPlaced("SELL", "Hydra Heart", 900_000.0, 2, nowMs) // fresh 2nd SELL
+        engine.observeManageOrdersScreen(emptyOrders)
+        engine.observeManageOrdersScreen(emptyOrdersReopened)
+        assertNotNull(engine.orderTracker.tracked("SELL", "Hydra Heart"), "Fresh 2nd SELL must keep full 10s grace")
     }
 
     @Test
@@ -510,6 +604,24 @@ class ChurnDefenseAndLiveBugFixesTest {
             CancelDecision.OUTBID,
             tracker.shouldCancel(hydraEntry, 925_974.9, nowMs, outbidRelistCooldownSec = 60L, outbidStatus = twoCompStatus, sideHourlyVolume = 90.0),
         )
+
+        // Finding 4: Configured baseCooldownSec > 600s (e.g. 1800s) must NEVER be shortened to 600s!
+        tracker.recordOrderPlaced("SELL", "Hydra Heart", 925_974.8, 5, nowMs)
+        nowMs += 700_000L // 700s > 600s, but < 1800s base!
+        assertNull(
+            tracker.shouldCancel(hydraEntry, 925_974.5, nowMs, outbidRelistCooldownSec = 1_800L, outbidStatus = twoCompStatus, sideHourlyVolume = 90.0),
+            "600s escalation cap must never shorten a larger user-configured base cooldown",
+        )
+
+        // Finding 8: 0.1c undercut on a 10c cheap item (= 1% move) must NOT bypass queue-depth checks!
+        val cheapEntry = ActiveOrderEntry(14, "SELL", "Cobblestone", 640, 0, 10.0, false, "SELL Cobblestone", emptyList())
+        tracker.recordOrderPlaced("SELL", "Cobblestone", 10.0, 640, nowMs)
+        nowMs += 65_000L
+        val cheapPennyOutbid = OutbidStatus("SELL", "Cobblestone", 640, 10.0, 9.9, 0.1, ordersAhead = 1, itemsAhead = 64L)
+        assertNull(
+            tracker.shouldCancel(cheapEntry, 9.9, nowMs, outbidRelistCooldownSec = 60L, outbidStatus = cheapPennyOutbid, sideHourlyVolume = 10_000.0),
+            "0.1c undercut on cheap item must not trigger cancel without meaningful queue ahead",
+        )
     }
 
     @Test
@@ -527,6 +639,13 @@ class ChurnDefenseAndLiveBugFixesTest {
         assertTrue(tracker.isEntrySuppressed("BUY", "Booster Cookie", nowMs + 20 * 60_000L))
         assertFalse(tracker.isEntrySuppressed("BUY", "Booster Cookie", nowMs + 26 * 60_000L))
         assertEquals(0.15, tracker.sessionItemScoreMultipliers(nowMs + 60_000L)["BOOSTER_COOKIE"]!!, 0.001)
+
+        // Finding 7: After quarantine expires, zero-fill counter resets so a single later outbid does NOT re-quarantine!
+        val afterQuarantine = nowMs + 26 * 60_000L
+        assertNull(
+            tracker.recordCancelled("BUY", "Booster Cookie", 30L, afterQuarantine, CancelDecision.OUTBID, filledQuantity = 0, orderedQuantity = 2),
+            "Expired quarantine must reset zero-fill counter instead of re-quarantining on 1st cancel",
+        )
 
         // (b) 3 SELL outbids with <25% filled -> quarantines Null Ovoid BUY re-entry for 25 minutes (SELL still allowed!)
         assertNull(tracker.recordCancelled("SELL", "Null Ovoid", 30L, nowMs, CancelDecision.OUTBID, filledQuantity = 1, orderedQuantity = 25))

@@ -18,6 +18,7 @@ data class TrackedOrder(
     val placedAtEpochMs: Long,
     val recordedVolumeCoins: Double = 0.0,
     val recordedVolumeUtcDate: String = "",
+    val lastPlacedAtEpochMs: Long = placedAtEpochMs,
 )
 
 data class SessionSummaryStats(
@@ -62,8 +63,13 @@ data class SessionItemStats(
 class BazaarOrderTracker(
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
+    private data class MissingObservation(
+        val firstMissingMs: Long,
+        val firstContainerId: Int,
+    )
+
     private val trackedOrders = LinkedHashMap<String, TrackedOrder>()
-    private val missingObservationMs = LinkedHashMap<String, Long>()
+    private val missingObservations = LinkedHashMap<String, MissingObservation>()
     private val suppressedUntilMs = LinkedHashMap<String, Long>()
     private val entrySuppressedUntilMs = LinkedHashMap<String, Long>()
     private val consecutiveOutbidRelists = LinkedHashMap<String, Pair<Int, Long>>()
@@ -81,6 +87,8 @@ class BazaarOrderTracker(
         const val SLOT_HOG_QUARANTINE_SEC = 25L * 60L
         const val MAX_ESCALATED_RELIST_COOLDOWN_SEC = 600L
         const val DEFAULT_GHOST_PRUNE_GRACE_MS = 10_000L
+        const val DEFAULT_GHOST_PRUNE_CONFIRM_MS = 2_500L
+        const val GHOST_PRUNE_STALE_MARKER_MS = 30_000L
 
         fun keyFor(side: String, itemName: String): String =
             "${side.trim().uppercase(Locale.ROOT)}:${GuiBazaarMarketSource.normalizeItemId(itemName)}"
@@ -179,7 +187,9 @@ class BazaarOrderTracker(
             placedAtEpochMs = effectivePlacedAt,
             recordedVolumeCoins = if (recordedVolumeCoins.isFinite() && recordedVolumeCoins > 0.0) recordedVolumeCoins else 0.0,
             recordedVolumeUtcDate = recordedVolumeUtcDate,
+            lastPlacedAtEpochMs = nowMs,
         )
+        missingObservations.remove(key)
     }
 
     @Synchronized
@@ -197,29 +207,35 @@ class BazaarOrderTracker(
         liveKeys: Set<String>,
         nowMs: Long = clockMs(),
         graceMs: Long = DEFAULT_GHOST_PRUNE_GRACE_MS,
-        confirmWindowMs: Long = 1_000L,
+        confirmWindowMs: Long = DEFAULT_GHOST_PRUNE_CONFIRM_MS,
+        containerId: Int = -1,
     ): Int {
         val safeGrace = graceMs.coerceAtLeast(0L)
         val safeConfirm = confirmWindowMs.coerceAtLeast(0L)
         for (liveKey in liveKeys) {
-            missingObservationMs.remove(liveKey)
+            missingObservations.remove(liveKey)
         }
         val iter = trackedOrders.entries.iterator()
         var removed = 0
         while (iter.hasNext()) {
             val (key, record) = iter.next()
-            if (key !in liveKeys && nowMs - record.placedAtEpochMs >= safeGrace) {
-                val firstMissing = missingObservationMs[key]
-                if (firstMissing == null) {
-                    missingObservationMs[key] = nowMs
-                } else if (nowMs - firstMissing >= safeConfirm) {
-                    iter.remove()
-                    missingObservationMs.remove(key)
-                    removed++
+            if (key !in liveKeys && nowMs - record.lastPlacedAtEpochMs >= safeGrace) {
+                val prev = missingObservations[key]
+                if (prev == null || nowMs - prev.firstMissingMs > GHOST_PRUNE_STALE_MARKER_MS) {
+                    missingObservations[key] = MissingObservation(nowMs, containerId)
+                } else {
+                    val reopenedDifferentContainer = containerId >= 0 &&
+                        prev.firstContainerId >= 0 &&
+                        containerId != prev.firstContainerId
+                    if (reopenedDifferentContainer || nowMs - prev.firstMissingMs >= safeConfirm) {
+                        iter.remove()
+                        missingObservations.remove(key)
+                        removed++
+                    }
                 }
             }
         }
-        missingObservationMs.keys.retainAll(trackedOrders.keys)
+        missingObservations.keys.retainAll(trackedOrders.keys)
         return removed
     }
 
@@ -372,6 +388,11 @@ class BazaarOrderTracker(
     }
 
     private fun resetExpiredStats(stats: SessionItemStats, nowMs: Long) {
+        if (stats.quarantinedUntilMs > 0L && nowMs >= stats.quarantinedUntilMs) {
+            stats.quarantinedUntilMs = 0L
+            stats.consecutiveZeroFillBuyOutbids = 0
+            stats.lowFillSellOutbids = 0
+        }
         if (stats.lastOutcomeAtMs > 0L && nowMs - stats.lastOutcomeAtMs >= SESSION_FEEDBACK_DECAY_MS) {
             stats.fillCount = 0
             stats.totalFillMs = 0L
@@ -572,7 +593,8 @@ class BazaarOrderTracker(
         val baseCooldownSec = outbidRelistCooldownSec.coerceAtLeast(0L)
         val escalatedCooldownSec = if (priorRelists > 0 && baseCooldownSec > 0L) {
             val factor = 1L shl priorRelists.coerceAtMost(3)
-            (baseCooldownSec * factor).coerceAtMost(MAX_ESCALATED_RELIST_COOLDOWN_SEC)
+            val capSec = maxOf(baseCooldownSec, MAX_ESCALATED_RELIST_COOLDOWN_SEC)
+            (baseCooldownSec * factor).coerceAtMost(capSec)
         } else {
             baseCooldownSec
         }
@@ -613,7 +635,7 @@ class BazaarOrderTracker(
 
                 if (!isThinSellBait && !isThinBuyBait) {
                     val materialOutbid = when {
-                        relMovePct >= 0.5 -> true
+                        relMovePct >= 0.5 && outbidStatus.outbidByCoins >= 0.25 -> true
                         queueWaitMinutes != null ->
                             (queueWaitMinutes >= 5.0 && outbidStatus.ordersAhead >= 2) || queueWaitMinutes >= 15.0
                         else -> outbidStatus.ordersAhead >= 2 && outbidStatus.itemsAhead >= 10L
