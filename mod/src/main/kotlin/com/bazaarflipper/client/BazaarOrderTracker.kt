@@ -20,6 +20,13 @@ data class TrackedOrder(
     val recordedVolumeUtcDate: String = "",
 )
 
+data class ObservedFillTiming(
+    val buyAvgMinutes: Double?,
+    val buySampleCount: Int,
+    val sellAvgMinutes: Double?,
+    val sellSampleCount: Int,
+)
+
 data class SessionItemStats(
     var fillCount: Int = 0,
     var totalFillMs: Long = 0L,
@@ -113,7 +120,7 @@ class BazaarOrderTracker(
             if (secondBuyPrice == null || !topBuyPrice.isFinite() || topBuyPrice <= 0.0 || !secondBuyPrice.isFinite() || secondBuyPrice <= 0.0) {
                 return false
             }
-            if (unitsAhead <= 0L || topBuyPrice <= secondBuyPrice * 1.08) {
+            if (unitsAhead <= 0L || topBuyPrice <= secondBuyPrice * 1.08 || (topBuyPrice - secondBuyPrice) < 2.0) {
                 return false
             }
             val vol = buyVolumePerHour?.takeIf { it.isFinite() && it > 0.0 } ?: return false
@@ -136,13 +143,21 @@ class BazaarOrderTracker(
         recordedVolumeUtcDate: String = "",
     ) {
         val key = keyFor(side, itemName)
+        val existing = trackedOrders[key]
+        // Preserve the older placedAtEpochMs when a second concurrent SELL is listed for the same item
+        // so claiming the older offer can never fabricate a fake instant-fill duration.
+        val effectivePlacedAt = if (existing != null && side.equals("SELL", ignoreCase = true)) {
+            minOf(existing.placedAtEpochMs, nowMs)
+        } else {
+            nowMs
+        }
         trackedOrders[key] = TrackedOrder(
             key = key,
             side = side.uppercase(Locale.ROOT),
             itemName = itemName.trim(),
             expectedPrice = expectedPrice,
             quantity = quantity,
-            placedAtEpochMs = nowMs,
+            placedAtEpochMs = effectivePlacedAt,
             recordedVolumeCoins = if (recordedVolumeCoins.isFinite() && recordedVolumeCoins > 0.0) recordedVolumeCoins else 0.0,
             recordedVolumeUtcDate = recordedVolumeUtcDate,
         )
@@ -268,17 +283,22 @@ class BazaarOrderTracker(
         itemStats[GuiBazaarMarketSource.normalizeItemId(itemName)]
 
     @Synchronized
-    fun observedFillMinutesByItem(nowMs: Long = clockMs()): Map<String, Pair<Double?, Double?>> {
+    fun observedFillMinutesByItem(nowMs: Long = clockMs()): Map<String, ObservedFillTiming> {
         if (itemStats.isEmpty()) return emptyMap()
-        val out = LinkedHashMap<String, Pair<Double?, Double?>>()
+        val out = LinkedHashMap<String, ObservedFillTiming>()
         for ((slug, stats) in itemStats) {
             if (stats.lastOutcomeAtMs <= 0L || nowMs - stats.lastOutcomeAtMs >= SESSION_FEEDBACK_DECAY_MS) continue
             val buyMin = stats.averageBuyFillMinutes
             val sellMin = stats.averageSellFillMinutes
             if (buyMin != null || sellMin != null) {
-                val pair = buyMin to sellMin
-                out[slug] = pair
-                out[slug.lowercase(Locale.ROOT)] = pair
+                val timing = ObservedFillTiming(
+                    buyAvgMinutes = buyMin,
+                    buySampleCount = stats.buyFillCount,
+                    sellAvgMinutes = sellMin,
+                    sellSampleCount = stats.sellFillCount,
+                )
+                out[slug] = timing
+                out[slug.lowercase(Locale.ROOT)] = timing
             }
         }
         return out

@@ -1,6 +1,7 @@
 package com.bazaarflipper.engine
 
 import com.bazaarflipper.client.BazaarOrderTracker
+import com.bazaarflipper.client.ObservedFillTiming
 import com.bazaarflipper.config.ModConfig
 import com.bazaarflipper.market.BazaarCatalogResolver
 import com.bazaarflipper.market.BazaarQuote
@@ -91,7 +92,7 @@ object FlipScorer {
         marketPulses: Map<String, MarketPulse> = emptyMap(),
         portfolioCapitalCoins: Double? = null,
         realizedProfitMultipliers: Map<String, Double> = emptyMap(),
-        observedFillMinutesByItem: Map<String, Pair<Double?, Double?>> = emptyMap(),
+        observedFillMinutesByItem: Map<String, ObservedFillTiming> = emptyMap(),
     ): List<FlipCandidate> =
         scoreSnapshot(
             snapshot,
@@ -114,7 +115,7 @@ object FlipScorer {
         marketPulses: Map<String, MarketPulse> = emptyMap(),
         portfolioCapitalCoins: Double? = null,
         realizedProfitMultipliers: Map<String, Double> = emptyMap(),
-        observedFillMinutesByItem: Map<String, Pair<Double?, Double?>> = emptyMap(),
+        observedFillMinutesByItem: Map<String, ObservedFillTiming> = emptyMap(),
     ): List<FlipCandidate> =
         scoreQuotes(
             snapshot.quotes.values,
@@ -137,7 +138,7 @@ object FlipScorer {
         marketPulses: Map<String, MarketPulse> = emptyMap(),
         portfolioCapitalCoins: Double? = null,
         realizedProfitMultipliers: Map<String, Double> = emptyMap(),
-        observedFillMinutesByItem: Map<String, Pair<Double?, Double?>> = emptyMap(),
+        observedFillMinutesByItem: Map<String, ObservedFillTiming> = emptyMap(),
     ): List<FlipCandidate> {
         if (config.maxResults <= 0) {
             return emptyList()
@@ -172,7 +173,7 @@ object FlipScorer {
         marketPulses: Map<String, MarketPulse> = emptyMap(),
         portfolioCapitalCoins: Double? = null,
         realizedProfitMultipliers: Map<String, Double> = emptyMap(),
-        observedFillMinutesByItem: Map<String, Pair<Double?, Double?>> = emptyMap(),
+        observedFillMinutesByItem: Map<String, ObservedFillTiming> = emptyMap(),
     ): FlipAnalysis {
         val quotes = snapshot.quotes.values
         val passing = ArrayList<FlipCandidate>()
@@ -268,7 +269,7 @@ object FlipScorer {
         marketPulses: Map<String, MarketPulse> = emptyMap(),
         portfolioCapitalCoins: Double? = null,
         realizedProfitMultipliers: Map<String, Double> = emptyMap(),
-        observedFillMinutesByItem: Map<String, Pair<Double?, Double?>> = emptyMap(),
+        observedFillMinutesByItem: Map<String, ObservedFillTiming> = emptyMap(),
     ): FlipCandidate? =
         when (
             val outcome = evaluateDetailed(
@@ -304,7 +305,7 @@ object FlipScorer {
         marketPulses: Map<String, MarketPulse>,
         portfolioCapitalCoins: Double?,
         realizedProfitMultipliers: Map<String, Double>,
-        observedFillMinutesByItem: Map<String, Pair<Double?, Double?>>,
+        observedFillMinutesByItem: Map<String, ObservedFillTiming>,
     ): EvaluationOutcome {
         val buyVolumePerHour = quote.buyVolumePerHour
         val sellVolumePerHour = quote.sellVolumePerHour
@@ -547,20 +548,38 @@ object FlipScorer {
             realisticSellRatePerHr != null -> Double.POSITIVE_INFINITY
             else -> null
         }
-        // Live fill-time calibration: blend observed session fill durations 50/50 with order-book model
-        // so Est./h and rankings adapt to peak vs. off-peak server activity.
-        val observedFillPair = observedFillMinutesByItem[quote.itemId]
+        // Live fill-time calibration: blend observed session fill durations (weighted by sample count,
+        // max 50%) for Est./h and ranking ONLY — keep raw order-book fill estimates for hard style filters
+        // so one slow claim/pause never hard-rejects a healthy flip.
+        val rawRoundTripMinutes: Double? = if (rawBuyFillMinutes != null && rawSellFillMinutes != null) {
+            rawBuyFillMinutes + rawSellFillMinutes
+        } else {
+            null
+        }
+        val observedTiming = observedFillMinutesByItem[quote.itemId]
             ?: observedFillMinutesByItem[normDisplay]
             ?: observedFillMinutesByItem[quote.displayName.lowercase(Locale.ROOT)]
         val estimatedBuyFillMinutes: Double? = if (rawBuyFillMinutes != null && rawBuyFillMinutes.isFinite()) {
-            val obs = observedFillPair?.first?.takeIf { it.isFinite() && it > 0.0 }
-            if (obs != null) max(0.75, (rawBuyFillMinutes + obs) * 0.5) else rawBuyFillMinutes
+            val obs = observedTiming?.buyAvgMinutes?.takeIf { it.isFinite() && it > 0.0 }
+            val n = observedTiming?.buySampleCount ?: 0
+            if (obs != null && n > 0) {
+                val weight = (n.toDouble() / (n.toDouble() + 2.0)).coerceAtMost(0.50)
+                max(0.75, rawBuyFillMinutes * (1.0 - weight) + obs * weight)
+            } else {
+                rawBuyFillMinutes
+            }
         } else {
             rawBuyFillMinutes
         }
         val estimatedSellFillMinutes: Double? = if (rawSellFillMinutes != null && rawSellFillMinutes.isFinite()) {
-            val obs = observedFillPair?.second?.takeIf { it.isFinite() && it > 0.0 }
-            if (obs != null) max(0.75, (rawSellFillMinutes + obs) * 0.5) else rawSellFillMinutes
+            val obs = observedTiming?.sellAvgMinutes?.takeIf { it.isFinite() && it > 0.0 }
+            val n = observedTiming?.sellSampleCount ?: 0
+            if (obs != null && n > 0) {
+                val weight = (n.toDouble() / (n.toDouble() + 2.0)).coerceAtMost(0.50)
+                max(0.75, rawSellFillMinutes * (1.0 - weight) + obs * weight)
+            } else {
+                rawSellFillMinutes
+            }
         } else {
             rawSellFillMinutes
         }
@@ -689,19 +708,34 @@ object FlipScorer {
         } else {
             null
         }
+        val extraFactors = buildString {
+            if (realizedMultiplier != 1.0) append(String.format(Locale.US, " × real=%.2f", realizedMultiplier))
+            if (buyBaitFactor != 1.0) append(String.format(Locale.US, " × bait=%.2f", buyBaitFactor))
+            if (purseTierFactor != 1.0) append(String.format(Locale.US, " × tier=%.2f", purseTierFactor))
+        }
         val scoreFormulaSummary = if (estimatedProfitPerHour != null) {
             String.format(
                 Locale.US,
-                "est=%.0f/h × ticket=%.2f × sess=%.2f × pulse=%.2f × pin=%.2f = %.0f",
+                "est=%.0f/h × ticket=%.2f × sess=%.2f × pulse=%.2f%s × pin=%.2f = %.0f",
                 estimatedProfitPerHour,
                 orderProfitFactor,
                 sessionMultiplier,
                 pulseFactor,
+                extraFactors,
                 pinnedBoost,
                 score,
             )
         } else {
-            String.format(Locale.US, "net=%.1f × sess=%.2f × pulse=%.2f × pin=%.2f = %.1f", netProfitPerUnit, sessionMultiplier, pulseFactor, pinnedBoost, score)
+            String.format(
+                Locale.US,
+                "net=%.1f × sess=%.2f × pulse=%.2f%s × pin=%.2f = %.1f",
+                netProfitPerUnit,
+                sessionMultiplier,
+                pulseFactor,
+                extraFactors,
+                pinnedBoost,
+                score,
+            )
         }
 
         val reasons = mutableListOf<FilterRejectionReason>()
@@ -747,10 +781,10 @@ object FlipScorer {
                 sellVolumePerHour != null &&
                 sellToBuyVolumeRatio < config.flipStyle.minSellToBuyRatio &&
                 (sellVolumePerHour < 100.0 || sellToBuyVolumeRatio < 0.08)
-            val slowSellTime = estimatedSellFillMinutes != null &&
-                (!estimatedSellFillMinutes.isFinite() || estimatedSellFillMinutes > config.flipStyle.maxSellFillMinutes)
-            val slowRoundTrip = roundTripMinutes != null &&
-                (!roundTripMinutes.isFinite() || roundTripMinutes > config.flipStyle.maxRoundTripMinutes)
+            val slowSellTime = rawSellFillMinutes != null &&
+                (!rawSellFillMinutes.isFinite() || rawSellFillMinutes > config.flipStyle.maxSellFillMinutes)
+            val slowRoundTrip = rawRoundTripMinutes != null &&
+                (!rawRoundTripMinutes.isFinite() || rawRoundTripMinutes > config.flipStyle.maxRoundTripMinutes)
             if (slowSellRatio || slowSellTime || slowRoundTrip) {
                 reasons.add(FilterRejectionReason.SLOW_SELL_LIQUIDITY)
             }
@@ -762,7 +796,7 @@ object FlipScorer {
             config.minEstimatedTotalProfitCoins.isFinite() && config.minEstimatedTotalProfitCoins > 0.0 ->
                 config.minEstimatedTotalProfitCoins
             sizingCapital != null && sizingCapital >= 5_000_000.0 ->
-                (sizingCapital * 0.0005).coerceAtMost(200_000.0)
+                (sizingCapital * 0.0005).coerceAtMost(100_000.0)
             else -> 0.0
         }
         if (effectiveMinOrderProfit > 0.0 && (!estimatedTotalProfit.isFinite() || estimatedTotalProfit < effectiveMinOrderProfit)) {

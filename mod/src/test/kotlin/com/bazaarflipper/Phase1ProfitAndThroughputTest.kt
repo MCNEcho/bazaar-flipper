@@ -8,6 +8,7 @@ import com.bazaarflipper.client.BazaarScreenClassifier
 import com.bazaarflipper.client.CancelDecision
 import com.bazaarflipper.client.CapturedSlot
 import com.bazaarflipper.client.ClassifiedBazaarScreen
+import com.bazaarflipper.client.ObservedFillTiming
 import com.bazaarflipper.client.OutbidStatus
 import com.bazaarflipper.client.ScreenCaptureCodec
 import com.bazaarflipper.config.ModConfig
@@ -131,14 +132,29 @@ class Phase1ProfitAndThroughputTest {
         tracker.recordOrderFilled("SELL", "Recombobulator 3000", nowMs)
 
         val obsFill = tracker.observedFillMinutesByItem(nowMs).getValue("RECOMBOBULATOR_3000")
-        assertEquals(0.75, obsFill.first!!, 1e-6)
-        assertEquals(1.0, obsFill.second!!, 1e-6)
+        assertEquals(0.75, obsFill.buyAvgMinutes!!, 1e-6)
+        assertEquals(1.0, obsFill.sellAvgMinutes!!, 1e-6)
+        assertEquals(1, obsFill.buySampleCount)
+        assertEquals(1, obsFill.sellSampleCount)
+
+        // Finding #6: placing a second concurrent SELL does not erase the older SELL's timestamp
+        tracker.recordOrderPlaced("SELL", "Booster Cookie", 13_000_000.0, 1, nowMs)
+        nowMs += 300_000L // 5 min later
+        tracker.recordOrderPlaced("SELL", "Booster Cookie", 13_000_000.0, 1, nowMs)
+        assertEquals(nowMs - 300_000L, tracker.tracked("SELL", "Booster Cookie")!!.placedAtEpochMs)
+
+        // Finding #4: tiny loss split across 2 partial claims does NOT trigger harsh 0.45x penalty
+        val partialLedger = RealizedProfitLedger(clockMs = { nowMs })
+        partialLedger.recordBuyFill("Wheat", 100, 100.0, nowMs)
+        partialLedger.recordSellFill("Wheat", 50, 99.5, 0.0, nowMs + 1_000L) // -25 coins (-0.5%)
+        partialLedger.recordSellFill("Wheat", 50, 99.5, 0.0, nowMs + 2_000L) // -25 coins (-0.5%)
+        assertEquals(0.70, partialLedger.itemProfitScoreMultipliers(nowMs + 2_000L).getValue("WHEAT"), 1e-3)
 
         val sessWithRebuy = tracker.sessionItemScoreMultipliers(nowMs).getValue("RECOMBOBULATOR_3000")
         val sessAfterRebuyWindow = tracker.sessionItemScoreMultipliers(nowMs + BazaarOrderTracker.FAST_SELL_REBUY_WINDOW_MS + 1_000L).getValue("RECOMBOBULATOR_3000")
         assertTrue(sessWithRebuy > sessAfterRebuyWindow, "Fast SELL fill should add temporary Quick-Rebuy boost ($sessWithRebuy vs $sessAfterRebuyWindow)")
 
-        // FlipScorer blends observed fill minutes 50/50 with theoretical order-book fill time
+        // FlipScorer blends observed fill minutes by sample weight for Est./h & score WITHOUT hard-rejecting on SLOW_SELL_LIQUIDITY!
         val quote = BazaarQuote(
             itemId = "RECOMBOBULATOR_3000",
             displayName = "Recombobulator 3000",
@@ -155,7 +171,7 @@ class Phase1ProfitAndThroughputTest {
             quote,
             cfg,
             livePurse = 100_000_000.0,
-            observedFillMinutesByItem = mapOf("RECOMBOBULATOR_3000" to (12.0 to 12.0)),
+            observedFillMinutesByItem = mapOf("RECOMBOBULATOR_3000" to ObservedFillTiming(40.0, 2, 40.0, 2)),
         )!!
         val winnerBoosted = FlipScorer.evaluateQuote(
             quote,
@@ -166,6 +182,7 @@ class Phase1ProfitAndThroughputTest {
         assertTrue(slowCalibrated.estimatedSellFillMinutes!! > base.estimatedSellFillMinutes!!)
         assertTrue(slowCalibrated.estimatedProfitPerHour!! < base.estimatedProfitPerHour!!)
         assertEquals(base.score * 1.30, winnerBoosted.score, 1e-3)
+        assertTrue(winnerBoosted.scoreFormulaSummary.contains("real=1.30"))
     }
 
     @Test
@@ -186,6 +203,15 @@ class Phase1ProfitAndThroughputTest {
                 secondBuyPrice = 1_000.0,
                 unitsAhead = 50L,
                 buyVolumePerHour = 200.0,
+            ),
+        )
+        // Cheap 1-coin item with normal +0.1 outbid (<2 coin gap) is NOT thin bait (Finding #8)
+        assertFalse(
+            BazaarOrderTracker.isThinBuyBait(
+                topBuyPrice = 1.1,
+                secondBuyPrice = 1.0,
+                unitsAhead = 1L,
+                buyVolumePerHour = 500.0,
             ),
         )
 
@@ -323,10 +349,47 @@ class Phase1ProfitAndThroughputTest {
         nowMs += 100L
         val tightAct = tightEngine.tick(ordersBase.copy(activeOrders = listOf(filledBuy2), playerInventorySlots = listOf(invWheatSlot)), false) as AutomationAction.ClickSlot
         assertEquals(60, tightAct.slotIndex, "Tight inventory (1 free slot) must sell held item instead of claiming another physical BUY")
+
+        // Finding #2: SELL_THEM_OFF with 0 free slots & nothing sellable must NOT finish as "Sell-off complete" while filled BUY remains!
+        val fullSellOff = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            livePurseProvider = { 50_000_000.0 },
+            freeInventorySlotsProvider = { 0 },
+            inventoryItemCountProvider = { 0 },
+        )
+        fullSellOff.startSellThemOff()
+        fullSellOff.tick(null, false)
+        nowMs += 100L
+        val fullAct = fullSellOff.tick(ordersBase.copy(activeOrders = listOf(filledBuy2)), false)
+        assertEquals(AutomationAction.None, fullAct, "Sell-off must back off with Inventory full warning, never complete with unclaimed filled BUY")
+        assertTrue(fullSellOff.lastMessage.contains("Inventory full", ignoreCase = true))
+
+        // Finding #5: stuck claim skips after 3 attempts and proceeds to sell queued items!
+        val stuckClaimEngine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            livePurseProvider = { 50_000_000.0 },
+            freeInventorySlotsProvider = { 10 },
+            heldSellItemProvider = { "Enchanted Wheat" },
+            inventoryItemCountProvider = { name -> if (name == "Enchanted Wheat") 10 else 0 },
+        )
+        stuckClaimEngine.startAutoFlipPortfolio { emptyList() }
+        stuckClaimEngine.tick(null, false)
+        repeat(BazaarAutomationEngine.MAX_CONSECUTIVE_CLAIM_ATTEMPTS) {
+            nowMs += 1_200L
+            assertEquals(
+                20,
+                (stuckClaimEngine.tick(ordersBase.copy(activeOrders = listOf(filledBuy2), playerInventorySlots = listOf(invWheatSlot)), false) as AutomationAction.ClickSlot).slotIndex,
+            )
+        }
+        nowMs += 1_200L
+        val movedToSell = stuckClaimEngine.tick(ordersBase.copy(activeOrders = listOf(filledBuy2), playerInventorySlots = listOf(invWheatSlot)), false) as AutomationAction.ClickSlot
+        assertEquals(60, movedToSell.slotIndex, "After 3 failed claim attempts, engine must skip stuck claim and sell held item")
     }
 
     @Test
-    fun `5 custom sell-price sign retry cap holds item safely if sign never opens instead of looping forever`() {
+    fun `5 custom sell-price sign retry cap paces re-clicks by 1s and holds safely after timeout instead of looping forever`() {
         val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
         val itemDetail = loadClassified("session-20261225-055812/031-wheat-seeds-enchanted-wheat.json")
         val sellPrice = loadClassified("session-20261225-055812/047-at-what-price-are-you-selling.json")
@@ -367,14 +430,20 @@ class Phase1ProfitAndThroughputTest {
         nowMs += 100L
         assertEquals(16, (engine.tick(itemDetail, false) as AutomationAction.ClickSlot).slotIndex)
 
-        // Clicks slot 16 up to MAX_CUSTOM_PRICE_CLICKS (never slot 12!)
-        repeat(BazaarAutomationEngine.MAX_CUSTOM_PRICE_CLICKS) {
-            nowMs += 100L
+        // First click on Custom Price (16)
+        nowMs += 100L
+        assertEquals(16, (engine.tick(sellPrice, false) as AutomationAction.ClickSlot).slotIndex)
+        // Finding #3: 150ms later (fast speed lag), must WAIT instead of burning clicks or falling through to slot 12!
+        nowMs += 150L
+        assertEquals(AutomationAction.None, engine.tick(sellPrice, false))
+
+        // After 1s+ intervals up to MAX_CUSTOM_PRICE_CLICKS & CUSTOM_PRICE_SIGN_TIMEOUT_MS, re-clicks slot 16 then holds safely!
+        repeat(BazaarAutomationEngine.MAX_CUSTOM_PRICE_CLICKS - 1) {
+            nowMs += BazaarAutomationEngine.CUSTOM_PRICE_RECLICK_INTERVAL_MS
             val click = engine.tick(sellPrice, false) as AutomationAction.ClickSlot
             assertEquals(16, click.slotIndex)
         }
-        // Next tick hits the retry cap and holds the item safely!
-        nowMs += 100L
+        nowMs += BazaarAutomationEngine.CUSTOM_PRICE_RECLICK_INTERVAL_MS
         val capped = engine.tick(sellPrice, false)
         assertFalse(capped is AutomationAction.ClickSlot && (capped.slotIndex == 12 || capped.slotIndex == 16))
         assertTrue(engine.lastMessage.contains("failed to open", ignoreCase = true))

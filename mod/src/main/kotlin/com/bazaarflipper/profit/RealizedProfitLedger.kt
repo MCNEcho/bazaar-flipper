@@ -53,6 +53,7 @@ data class ItemRealizedPerformance(
     val tradeCount: Int,
     val winCount: Int,
     val lossCount: Int,
+    val totalCostBasis: Double,
     val totalRealizedProfit: Double,
     val averageProfitPerTrade: Double,
     val lastTradeEpochMs: Long,
@@ -430,6 +431,7 @@ class RealizedProfitLedger(
             var tradeCount: Int = 0,
             var winCount: Int = 0,
             var lossCount: Int = 0,
+            var totalCostBasis: Double = 0.0,
             var totalProfit: Double = 0.0,
             var lastTs: Long = 0L,
         )
@@ -440,6 +442,7 @@ class RealizedProfitLedger(
             if (acc.displayName.isBlank() && t.displayName.isNotBlank()) acc.displayName = t.displayName
             acc.tradeCount++
             if (t.realizedProfit > 0.0) acc.winCount++ else if (t.realizedProfit < 0.0) acc.lossCount++
+            acc.totalCostBasis += max(0.0, t.costBasis)
             acc.totalProfit += t.realizedProfit
             if (t.timestampEpochMs > acc.lastTs) acc.lastTs = t.timestampEpochMs
         }
@@ -451,6 +454,7 @@ class RealizedProfitLedger(
                 tradeCount = acc.tradeCount,
                 winCount = acc.winCount,
                 lossCount = acc.lossCount,
+                totalCostBasis = acc.totalCostBasis,
                 totalRealizedProfit = acc.totalProfit,
                 averageProfitPerTrade = if (acc.tradeCount > 0) acc.totalProfit / acc.tradeCount.toDouble() else 0.0,
                 lastTradeEpochMs = acc.lastTs,
@@ -461,8 +465,8 @@ class RealizedProfitLedger(
 
     /**
      * Converts recent realized per-item profit/loss performance (last 6h, decayed smoothly toward 1.0)
-     * into bounded FlipScorer score multipliers (0.45..1.35) so proven earners rank higher and
-     * items realizing consistent losses cool down automatically.
+     * into bounded FlipScorer score multipliers (0.45..1.35) using aggregate cost/profit so splitting
+     * an order across partial claims never distorts the bonus or penalty.
      */
     @Synchronized
     fun itemProfitScoreMultipliers(nowMs: Long = clockMs()): Map<String, Double> {
@@ -475,14 +479,15 @@ class RealizedProfitLedger(
             val decay = (1.0 - ageMs.toDouble() / FEEDBACK_WINDOW_MS.toDouble()).coerceIn(0.0, 1.0)
             val raw = when {
                 p.totalRealizedProfit < 0.0 -> {
+                    val lossPct = if (p.totalCostBasis > 0.0) (-p.totalRealizedProfit / p.totalCostBasis) * 100.0 else 0.0
                     when {
-                        p.lossCount >= 2 || p.totalRealizedProfit <= -100_000.0 -> 0.45
-                        else -> 0.65
+                        lossPct >= 2.0 || p.totalRealizedProfit <= -100_000.0 -> 0.45
+                        else -> 0.70
                     }
                 }
                 p.totalRealizedProfit > 0.0 && p.winCount > 0 -> {
                     val winRate = p.winCount.toDouble() / p.tradeCount.toDouble()
-                    val magBonus = (kotlin.math.ln1p(p.averageProfitPerTrade / 50_000.0) * 0.14).coerceIn(0.04, 0.35)
+                    val magBonus = (kotlin.math.ln1p(p.totalRealizedProfit / 100_000.0) * 0.14).coerceIn(0.04, 0.35)
                     (1.0 + magBonus * winRate).coerceIn(1.0, 1.35)
                 }
                 else -> 1.0
