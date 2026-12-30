@@ -16,6 +16,8 @@ data class TrackedOrder(
     val expectedPrice: Double,
     val quantity: Int,
     val placedAtEpochMs: Long,
+    val recordedVolumeCoins: Double = 0.0,
+    val recordedVolumeUtcDate: String = "",
 )
 
 data class SessionItemStats(
@@ -62,6 +64,8 @@ class BazaarOrderTracker(
         expectedPrice: Double,
         quantity: Int,
         nowMs: Long = clockMs(),
+        recordedVolumeCoins: Double = 0.0,
+        recordedVolumeUtcDate: String = "",
     ) {
         val key = keyFor(side, itemName)
         trackedOrders[key] = TrackedOrder(
@@ -71,6 +75,8 @@ class BazaarOrderTracker(
             expectedPrice = expectedPrice,
             quantity = quantity,
             placedAtEpochMs = nowMs,
+            recordedVolumeCoins = if (recordedVolumeCoins.isFinite() && recordedVolumeCoins > 0.0) recordedVolumeCoins else 0.0,
+            recordedVolumeUtcDate = recordedVolumeUtcDate,
         )
     }
 
@@ -288,14 +294,20 @@ class BazaarOrderTracker(
                     ?.let { (outbidStatus.itemsAhead.toDouble() / it) * 60.0 }
 
                 // Thin level-1 sell bait guard: do not cancel a profitable Sell Offer over a tiny bait dump
-                // when level-2 is still at or above our sell price.
+                // when level-2 is still at or above our sell price and our price is within 1.45x of the top offer.
+                val thinBaitMaxUnits = when {
+                    sideHourlyVolume != null && sideHourlyVolume >= 30.0 -> maxOf(5L, (sideHourlyVolume * 0.03).toLong())
+                    sideHourlyVolume != null && sideHourlyVolume > 0.0 -> maxOf(1L, minOf(2L, (sideHourlyVolume * 0.05).toLong()))
+                    else -> 2L
+                }
                 val isThinSellBait = !isBuy &&
                     secondSellOfferPrice != null &&
                     secondSellOfferPrice.isFinite() &&
                     secondSellOfferPrice >= orderPrice - OUTBID_THRESHOLD &&
+                    orderPrice <= outbidStatus.bestCompetitorPrice * 1.45 &&
                     relMovePct >= 8.0 &&
-                    ((queueWaitMinutes != null && queueWaitMinutes < 2.0) ||
-                        (queueWaitMinutes == null && outbidStatus.itemsAhead <= 10L))
+                    outbidStatus.itemsAhead <= thinBaitMaxUnits &&
+                    (queueWaitMinutes == null || queueWaitMinutes < 2.0)
 
                 if (!isThinSellBait) {
                     val materialOutbid = when {

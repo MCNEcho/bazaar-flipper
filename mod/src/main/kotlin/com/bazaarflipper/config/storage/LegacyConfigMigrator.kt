@@ -55,6 +55,7 @@ object LegacyConfigMigrator {
         V3ToV4MigrationStep,
         V4ToV5MigrationStep,
         V5ToV6MigrationStep,
+        V6ToV7MigrationStep,
     )
 
     fun detectVersion(root: JsonObject): Int {
@@ -77,7 +78,7 @@ object LegacyConfigMigrator {
         }
 
         var backupPath: Path? = null
-        if (sourcePath != null && rawFileContent != null && startVersion in 1..5) {
+        if (sourcePath != null && rawFileContent != null && startVersion in 1 until AppConfig.CURRENT_SCHEMA_VERSION) {
             val suffix = ".v$startVersion.bak"
             val candidate = sourcePath.resolveSibling("${sourcePath.fileName}$suffix")
             if (!Files.exists(candidate)) {
@@ -446,6 +447,57 @@ object LegacyConfigMigrator {
                 json = JsonObject(merged),
                 migratedKeys = migratedKeys,
                 warnings = listOf("Migrated config schema v5->v6 ($detail)"),
+            )
+        }
+    }
+
+    private object V6ToV7MigrationStep : MigrationStep {
+        override val fromVersion: Int = 6
+        override val toVersion: Int = 7
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val changes = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(7)
+
+            val existingFilters = root["filters"] as? JsonObject
+            val filters = LinkedHashMap<String, JsonElement>(existingFilters ?: emptyMap())
+            val prevSpread = runCatching { filters["maxSpreadRatio"]?.jsonPrimitive?.content?.toDoubleOrNull() }.getOrNull()
+            if (prevSpread == null || kotlin.math.abs(prevSpread - 10.0) < 1e-9) {
+                filters["maxSpreadRatio"] = JsonPrimitive(1.35)
+                migratedKeys.add("filters.maxSpreadRatio")
+                changes.add("maxSpreadRatio 10.0->1.35")
+            }
+            val prevExcludeManip = runCatching { filters["excludeManipulatedFlips"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() }.getOrNull()
+            if (prevExcludeManip == null || prevExcludeManip == false) {
+                filters["excludeManipulatedFlips"] = JsonPrimitive(true)
+                migratedKeys.add("filters.excludeManipulatedFlips")
+                changes.add("enabled excludeManipulatedFlips")
+            }
+            merged["filters"] = JsonObject(filters)
+
+            val existingOrders = root["orders"] as? JsonObject
+            val orders = LinkedHashMap<String, JsonElement>(existingOrders ?: emptyMap())
+            val prevMaxOrders = runCatching { orders["maxActiveOrders"]?.jsonPrimitive?.content?.toIntOrNull() }.getOrNull()
+            if (prevMaxOrders == null || prevMaxOrders == 14) {
+                orders["maxActiveOrders"] = JsonPrimitive(8)
+                migratedKeys.add("orders.maxActiveOrders")
+                changes.add("maxActiveOrders 14->8")
+            }
+            val prevOutbidCooldown = runCatching { orders["outbidRelistCooldownSec"]?.jsonPrimitive?.content?.toLongOrNull() }.getOrNull()
+            if (prevOutbidCooldown == null || prevOutbidCooldown == 20L) {
+                orders["outbidRelistCooldownSec"] = JsonPrimitive(45L)
+                migratedKeys.add("orders.outbidRelistCooldownSec")
+                changes.add("outbidRelistCooldownSec 20s->45s")
+            }
+            merged["orders"] = JsonObject(orders)
+
+            val detail = if (changes.isNotEmpty()) changes.joinToString("; ") else "recalibrated engine defaults"
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                warnings = listOf("Migrated config schema v6->v7 ($detail)"),
             )
         }
     }

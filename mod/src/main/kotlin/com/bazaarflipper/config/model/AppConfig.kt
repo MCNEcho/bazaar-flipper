@@ -122,7 +122,7 @@ data class FilterConfig(
     val manipulationWarningEnabled: Boolean = true,
     val manipulationDeviationPercent: Double = 12.0,
     val manipulationMinVolume: Double = 25.0,
-    val excludeManipulatedFlips: Boolean = false,
+    val excludeManipulatedFlips: Boolean = true,
     val presets: Map<String, FilterPresetValues> = FlipPresets.DEFAULT_BUILT_IN_PRESETS,
 )
 
@@ -609,7 +609,7 @@ data class AppConfig(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 6
+        const val CURRENT_SCHEMA_VERSION = 7
 
         fun fromLegacyModConfig(legacy: ModConfig, base: AppConfig = AppConfig()): AppConfig =
             base.copy(

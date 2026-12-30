@@ -135,7 +135,7 @@ data class ModConfig(
     val manipulationWarningEnabled: Boolean = true,
     val manipulationDeviationPercent: Double = 12.0,
     val manipulationMinVolume: Double = 25.0,
-    val excludeManipulatedFlips: Boolean = false,
+    val excludeManipulatedFlips: Boolean = true,
     val sortBy: FlipSortBy = FlipSortBy.SCORE,
     val sortAscending: Boolean = false,
     val marketSourceMode: MarketSourceMode = MarketSourceMode.HYBRID,

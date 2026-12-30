@@ -576,7 +576,7 @@ object FlipScorer {
         }
 
         val reasons = mutableListOf<FilterRejectionReason>()
-        if (config.excludeManipulatedFlips && manipWarning != null) {
+        if (config.excludeManipulatedFlips && manipWarning != null && manipWarning.severity != ManipulationSeverity.LOW) {
             reasons.add(FilterRejectionReason.MANIPULATED_EXCLUDED)
         }
         // Sell offers are sorted ascending (sellOfferPrice <= secondSellOfferPrice);
