@@ -86,6 +86,9 @@ object BazaarClientController {
     @Volatile
     private var pendingPauseAlertSound: Boolean = false
 
+    @Volatile
+    private var pendingCoflnetOutbidWake: Boolean = false
+
     private lateinit var toggleHudKey: KeyMapping
     private lateinit var emergencyStopKey: KeyMapping
     private lateinit var openSettingsKey: KeyMapping
@@ -186,17 +189,19 @@ object BazaarClientController {
         isItemBlacklistedProvider = { name -> isItemBlacklisted(name) },
         inventoryItemCountProvider = { name -> countInventoryItems(Minecraft.getInstance(), name) },
         onNotification = { level, msg ->
-            if (level == "WARN" || level == "ERROR") {
-                ModTelemetry.warn("auto", msg)
-                if (BazaarFlipperClient.config.alertOnAutomationPause) {
-                    val nowMs = System.currentTimeMillis()
-                    if (nowMs - lastPauseAlertSoundAtMs >= PAUSE_ALERT_SOUND_COOLDOWN_MS) {
-                        lastPauseAlertSoundAtMs = nowMs
-                        pendingPauseAlertSound = true
+            when (level) {
+                "ALERT" -> {
+                    ModTelemetry.warn("auto", msg)
+                    if (BazaarFlipperClient.config.alertOnAutomationPause) {
+                        val nowMs = System.currentTimeMillis()
+                        if (nowMs - lastPauseAlertSoundAtMs >= PAUSE_ALERT_SOUND_COOLDOWN_MS) {
+                            lastPauseAlertSoundAtMs = nowMs
+                            pendingPauseAlertSound = true
+                        }
                     }
                 }
-            } else {
-                ModTelemetry.info("auto", msg)
+                "WARN", "ERROR" -> ModTelemetry.warn("auto", msg)
+                else -> ModTelemetry.info("auto", msg)
             }
             Minecraft.getInstance().player?.sendSystemMessage(Component.literal("[BazaarFlipper] $msg"))
         },
@@ -412,8 +417,10 @@ object BazaarClientController {
     }
 
     fun onCoflnetPlaceOrder(itemName: String, isBuyOrder: Boolean, nowMs: Long = System.currentTimeMillis()) {
-        val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
-        if (slug.isEmpty()) return
+        val trimmed = itemName.trim()
+        if (trimmed.isEmpty()) return
+        val slug = GuiBazaarMarketSource.normalizeItemId(trimmed)
+        if (slug.isEmpty() || slug == "UNKNOWN_ITEM") return
         if (isBuyOrder) {
             coflnetPriorityHints[slug] = nowMs + COFLNET_HINT_TTL_MS
             recomputeAnalysis()
@@ -421,15 +428,17 @@ object BazaarClientController {
     }
 
     fun onCoflnetCancelOrder(itemName: String) {
-        val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
-        if (slug.isEmpty()) return
+        val trimmed = itemName.trim()
+        if (trimmed.isEmpty()) return
+        val slug = GuiBazaarMarketSource.normalizeItemId(trimmed)
+        if (slug.isEmpty() || slug == "UNKNOWN_ITEM") return
         coflnetPriorityHints.remove(slug)
         val isTracked = automation.orderTracker.allTrackedOrders().any {
             GuiBazaarMarketSource.normalizeItemId(it.itemName) == slug
         }
-        if (isTracked && automation.isRunning()) {
-            automation.notifyBackgroundOutbid()
-            ModTelemetry.info("coflnet-ws", "Triggered Manage Orders outbid check from Coflnet cancel hint for $itemName")
+        if (isTracked) {
+            pendingCoflnetOutbidWake = true
+            ModTelemetry.info("coflnet-ws", "Queued Manage Orders outbid check from Coflnet cancel hint for $trimmed")
         }
     }
 
@@ -1061,6 +1070,7 @@ object BazaarClientController {
 
     private fun cmdProfitReset(source: FabricClientCommandSource): Int {
         profitLedger.startNewSession()
+        automation.orderTracker.resetSessionSummary()
         if (automation.mode == AutomationMode.AUTO_FLIP && !automation.isPaused()) {
             profitLedger.onAutoFlipStarted()
         }
@@ -1329,7 +1339,13 @@ object BazaarClientController {
 
         if (pendingPauseAlertSound) {
             pendingPauseAlertSound = false
-            com.bazaarflipper.ui.compat.McGuiCompat.playClickSound()
+            com.bazaarflipper.ui.compat.McGuiCompat.playAlertSound()
+        }
+        if (pendingCoflnetOutbidWake) {
+            pendingCoflnetOutbidWake = false
+            if (automation.isRunning()) {
+                automation.notifyBackgroundOutbid()
+            }
         }
 
         while (true) {

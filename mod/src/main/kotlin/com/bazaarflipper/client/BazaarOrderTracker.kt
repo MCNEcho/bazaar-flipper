@@ -63,6 +63,10 @@ class BazaarOrderTracker(
     private val suppressedUntilMs = LinkedHashMap<String, Long>()
     private val entrySuppressedUntilMs = LinkedHashMap<String, Long>()
     private val itemStats = LinkedHashMap<String, SessionItemStats>()
+    private var sessionTotalFills: Int = 0
+    private var sessionTotalFillMs: Long = 0L
+    private var sessionTotalOutbidCancels: Int = 0
+    private var sessionTotalStaleCancels: Int = 0
 
     companion object {
         private const val OUTBID_THRESHOLD = 0.095
@@ -213,6 +217,8 @@ class BazaarOrderTracker(
             val fillMs = (nowMs - tracked.placedAtEpochMs).coerceAtLeast(0L)
             stats.fillCount++
             stats.totalFillMs += fillMs
+            sessionTotalFills++
+            sessionTotalFillMs += fillMs
             if (side.equals("BUY", ignoreCase = true)) {
                 stats.buyFillCount++
                 stats.totalBuyFillMs += fillMs
@@ -250,8 +256,14 @@ class BazaarOrderTracker(
             val stats = itemStats.getOrPut(slug) { SessionItemStats() }
             resetExpiredStats(stats, nowMs)
             when (decision) {
-                CancelDecision.OUTBID -> stats.outbidCancelCount++
-                CancelDecision.STALE -> stats.staleCancelCount++
+                CancelDecision.OUTBID -> {
+                    stats.outbidCancelCount++
+                    sessionTotalOutbidCancels++
+                }
+                CancelDecision.STALE -> {
+                    stats.staleCancelCount++
+                    sessionTotalStaleCancels++
+                }
             }
             stats.lastOutcomeAtMs = nowMs
             // Escalate re-entry cooldown on items that keep getting outbid or going stale.
@@ -290,22 +302,20 @@ class BazaarOrderTracker(
         itemStats[GuiBazaarMarketSource.normalizeItemId(itemName)]
 
     @Synchronized
+    fun resetSessionSummary() {
+        sessionTotalFills = 0
+        sessionTotalFillMs = 0L
+        sessionTotalOutbidCancels = 0
+        sessionTotalStaleCancels = 0
+    }
+
+    @Synchronized
     fun sessionSummary(): SessionSummaryStats {
-        var fills = 0
-        var totalFillMs = 0L
-        var outbids = 0
-        var stales = 0
-        for (s in itemStats.values) {
-            fills += s.fillCount
-            totalFillMs += s.totalFillMs
-            outbids += s.outbidCancelCount
-            stales += s.staleCancelCount
-        }
-        val avgSec = if (fills > 0) (totalFillMs.toDouble() / fills.toDouble()) / 1_000.0 else null
+        val avgSec = if (sessionTotalFills > 0) (sessionTotalFillMs.toDouble() / sessionTotalFills.toDouble()) / 1_000.0 else null
         return SessionSummaryStats(
-            totalFills = fills,
-            totalOutbidCancels = outbids,
-            totalStaleCancels = stales,
+            totalFills = sessionTotalFills,
+            totalOutbidCancels = sessionTotalOutbidCancels,
+            totalStaleCancels = sessionTotalStaleCancels,
             avgFillSeconds = avgSec,
         )
     }

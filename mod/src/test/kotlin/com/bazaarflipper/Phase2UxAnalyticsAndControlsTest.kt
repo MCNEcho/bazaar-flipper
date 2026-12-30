@@ -177,10 +177,74 @@ class Phase2UxAnalyticsAndControlsTest {
         assertEquals(1, perf.winCount)
         assertTrue(perf.totalRealizedProfit > 300_000.0)
 
-        // Coflnet priority hints add & expire cleanly
+        // Coflnet priority hints add, ignore blank strings (never UNKNOWN_ITEM), and expire cleanly
+        BazaarClientController.onCoflnetPlaceOrder("   ", isBuyOrder = true, nowMs = nowMs)
+        assertFalse("UNKNOWN_ITEM" in BazaarClientController.activeCoflnetHintSlugs(nowMs + 1_000L))
         BazaarClientController.onCoflnetPlaceOrder("Recombobulator 3000", isBuyOrder = true, nowMs = nowMs)
         assertTrue("RECOMBOBULATOR_3000" in BazaarClientController.activeCoflnetHintSlugs(nowMs + 1_000L))
         assertFalse("RECOMBOBULATOR_3000" in BazaarClientController.activeCoflnetHintSlugs(nowMs + 180_000L))
+
+        // Claude PR #19 #3: monotonic sessionSummary keeps outbids even after SAME item fills & after 25m expiry!
+        tracker.recordOrderPlaced("BUY", "Soulflow", 500.0, 10, nowMs)
+        nowMs += 30_000L
+        tracker.recordOrderFilled("BUY", "Soulflow", nowMs) // decrements scoring counter, MUST NOT decrement session total!
+        nowMs += BazaarOrderTracker.SESSION_FEEDBACK_DECAY_MS + 60_000L
+        tracker.recordOrderPlaced("BUY", "Soulflow", 500.0, 10, nowMs)
+        nowMs += 10_000L
+        tracker.recordOrderFilled("BUY", "Soulflow", nowMs) // triggers resetExpiredStats on scoring bucket!
+        val monoSummary = tracker.sessionSummary()
+        assertEquals(3, monoSummary.totalFills)
+        assertEquals(1, monoSummary.totalOutbidCancels)
+
+        // Claude PR #19 #1: daily limit, full inventory, reboot pause, and stuck timeout emit ALERT notifications once!
+        val alerts = ArrayList<Pair<String, String>>()
+        val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
+        val filledBuy = ActiveOrderEntry(20, "BUY", "Griffin Feather", 5, 5, 120_000.0, true, "BUY Griffin Feather", listOf("Filled: 5/5 100%!"), hasClaimable = true)
+        var t = 1_000L
+        val alertEngine = BazaarAutomationEngine(
+            clockMs = { t },
+            actionDelayMsProvider = { 50L },
+            freeInventorySlotsProvider = { 0 },
+            inventoryItemCountProvider = { 0 },
+            onNotification = { lvl, msg -> alerts.add(lvl to msg) },
+        )
+        alertEngine.startAutoFlipPortfolio { emptyList() }
+        alertEngine.tick(null, false)
+        t += 100L
+        // Full inventory alert fires ONCE (not twice on repeat tick)
+        alertEngine.tick(ordersBase.copy(activeOrders = listOf(filledBuy)), false)
+        t += 5_000L
+        alertEngine.tick(ordersBase.copy(activeOrders = listOf(filledBuy)), false)
+        assertEquals(1, alerts.count { it.first == "ALERT" && it.second.contains("Inventory full") })
+        // Daily limit chat emits ALERT once
+        alertEngine.onChatMessage("[Bazaar] You have reached the daily Bazaar limit!")
+        alertEngine.onChatMessage("[Bazaar] You have reached the daily Bazaar limit!")
+        assertEquals(1, alerts.count { it.first == "ALERT" && it.second.contains("Daily Bazaar limit") })
+        // Server reboot emits ALERT
+        alertEngine.onChatMessage("[Important] This server will restart soon!")
+        assertEquals(1, alerts.count { it.first == "ALERT" && it.second.contains("restart", ignoreCase = true) })
+
+        // Claude PR #19 #4: blacklisted/excluded SELL offer (e.g. Exclude Essence) is NEVER cancelled on outbid/stale!
+        var tEss = 1_000L
+        val essenceSell = ActiveOrderEntry(21, "SELL", "Wither Essence", 100, 0, 2_000.0, false, "SELL Wither Essence", emptyList())
+        val essEngine = BazaarAutomationEngine(
+            clockMs = { tEss },
+            actionDelayMsProvider = { 50L },
+            isItemBlacklistedProvider = { name -> name.contains("Essence", ignoreCase = true) },
+            marketTopPriceProvider = { _, _ -> 1_500.0 }, // heavily outbid
+            minOrderAgeBeforeCancelSecProvider = { 10L },
+            outbidRelistCooldownSecProvider = { 10L },
+        )
+        essEngine.orderTracker.recordOrderPlaced("SELL", "Wither Essence", 2_000.0, 100, tEss)
+        tEss += 600_000L // both outbid AND stale!
+        essEngine.startAutoFlipPortfolio { emptyList() }
+        essEngine.tick(null, false)
+        tEss += 100L
+        val essAct = essEngine.tick(ordersBase.copy(activeOrders = listOf(essenceSell)), false)
+        assertFalse(
+            essAct is AutomationAction.ClickSlot && essAct.slotIndex == 21,
+            "Excluded/blacklisted SELL offer must NOT be cancelled and stranded unsold, got: $essAct",
+        )
 
         // v8 -> v9 config migration backfills exclusions + alertOnAutomationPause and backs up .v8.bak
         val path = ConfigStore.defaultPath(tempDir.resolve("v8"))

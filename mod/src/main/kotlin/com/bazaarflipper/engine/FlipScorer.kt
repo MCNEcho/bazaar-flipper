@@ -353,23 +353,7 @@ object FlipScorer {
 
         if (config.excludeGardenMutations && GardenMutations.isGardenMutation(quote.itemId, quote.displayName)) {
             val reasons = mutableListOf(FilterRejectionReason.EXCLUDED_GARDEN_MUTATION)
-            if (config.excludeEssence && EssenceItems.isEssenceItem(quote.displayName, quote.itemId)) {
-            return EvaluationOutcome.Rejected(
-                RejectedQuote(quote, FilterRejectionReason.EXCLUDED_ESSENCE, listOf(FilterRejectionReason.EXCLUDED_ESSENCE), null, null, null, null, null, effectiveHourlyVolume, volumeUnknown, null, null)
-            )
-        }
-        if (config.excludeEnchantedBooks && UnstackableItems.isEnchantedBook(quote.displayName, quote.itemId)) {
-            return EvaluationOutcome.Rejected(
-                RejectedQuote(quote, FilterRejectionReason.EXCLUDED_ENCHANTED_BOOK, listOf(FilterRejectionReason.EXCLUDED_ENCHANTED_BOOK), null, null, null, null, null, effectiveHourlyVolume, volumeUnknown, null, null)
-            )
-        }
-        if (config.excludeUnstackables && UnstackableItems.isUnstackableItem(quote.displayName, quote.itemId)) {
-            return EvaluationOutcome.Rejected(
-                RejectedQuote(quote, FilterRejectionReason.EXCLUDED_UNSTACKABLE, listOf(FilterRejectionReason.EXCLUDED_UNSTACKABLE), null, null, null, null, null, effectiveHourlyVolume, volumeUnknown, null, null)
-            )
-        }
-
-        if (config.requireVerifiedBazaarCatalog && !BazaarCatalogResolver.isVerifiedBazaarItem(quote.itemId, quote.displayName)) {
+            if (config.requireVerifiedBazaarCatalog && !BazaarCatalogResolver.isVerifiedBazaarItem(quote.itemId, quote.displayName)) {
                 reasons.add(FilterRejectionReason.NOT_IN_BAZAAR_CATALOG)
             }
             return EvaluationOutcome.Rejected(

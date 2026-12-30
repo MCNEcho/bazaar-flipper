@@ -307,6 +307,8 @@ class BazaarAutomationEngine(
     private val pendingSellItems = ArrayDeque<PendingSellItem>()
     private var activeSellPartialRightClick: Boolean = false
     private var sellOffIgnoreStopLoss: Boolean = false
+    private var dailyLimitAlertSentUtcDate: String? = null
+    private var inventoryFullAlertSent: Boolean = false
     private var consecutiveCooldownWarnings: Int = 0
     private var consecutiveConfirmSkips: Int = 0
     private var dailyLimitHitUtcDate: String? = null
@@ -724,6 +726,7 @@ class BazaarAutomationEngine(
         pendingSellItems.clear()
         activeSellPartialRightClick = false
         sellOffIgnoreStopLoss = false
+        inventoryFullAlertSent = false
         targetCustomPrice = null
         expectedReferencePrice = null
         expectedExitSellPrice = null
@@ -759,7 +762,7 @@ class BazaarAutomationEngine(
         ServerSafetyDetector.detectPauseReason(clean)?.let { reason ->
             if (isRunning()) {
                 pause(reason)
-                onNotification("WARN", reason)
+                onNotification("ALERT", reason)
             }
             return
         }
@@ -914,8 +917,13 @@ class BazaarAutomationEngine(
                 return
             }
             BazaarChatEvent.DailyLimitReached -> {
-                dailyLimitHitUtcDate = utcDateString(now)
+                val today = utcDateString(now)
+                dailyLimitHitUtcDate = today
                 lastMessage = "Paused: Daily Bazaar limit reached"
+                if (dailyLimitAlertSentUtcDate != today) {
+                    dailyLimitAlertSentUtcDate = today
+                    onNotification("ALERT", "Paused: Daily Bazaar limit reached")
+                }
                 return
             }
             is BazaarChatEvent.NotEnoughCoins -> {
@@ -996,7 +1004,9 @@ class BazaarAutomationEngine(
             return AutomationAction.None
         }
         if (now - lastProgressAtMs >= stuckTimeoutMs) {
-            return stop("Stuck timeout in $mode/$step")
+            val reason = "Stuck timeout in $mode/$step"
+            onNotification("ALERT", reason)
+            return stop(reason)
         }
 
         val chatSkipReason = pendingChatSkipReason
@@ -1092,6 +1102,7 @@ class BazaarAutomationEngine(
         confirmClicked = false
         activeSellPartialRightClick = false
         sellOffIgnoreStopLoss = false
+        inventoryFullAlertSent = false
         consecutiveCooldownWarnings = 0
         consecutiveConfirmSkips = 0
         switchedFromMainCategory = false
@@ -2402,11 +2413,19 @@ class BazaarAutomationEngine(
                 val blockedFilledBuy = screen.activeOrders.firstOrNull {
                     it.isFilled && it.side.equals("BUY", ignoreCase = true) && !EssenceItems.isEssenceItem(it.itemName)
                 }
+                if (freeSlotsNow > 0) {
+                    inventoryFullAlertSent = false
+                }
                 if (blockedFilledBuy != null && freeSlotsNow <= 0) {
                     urgentFillPending = true
                     backoffUntilMs = now + cooldownBackoffMs
                     lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
-                    lastMessage = "Inventory full: cannot claim filled BUY ${blockedFilledBuy.itemName}"
+                    val msg = "Inventory full: cannot claim filled BUY ${blockedFilledBuy.itemName}"
+                    lastMessage = msg
+                    if (!inventoryFullAlertSent) {
+                        inventoryFullAlertSent = true
+                        onNotification("ALERT", msg)
+                    }
                     return AutomationAction.None
                 }
 
@@ -2477,6 +2496,9 @@ class BazaarAutomationEngine(
                 // Check volume-aware outbid relist (default 45s) and stale orders (default >= 300s).
                 val staleData = marketDataStaleProvider()
                 for (entry in screen.activeOrders) {
+                    // Never cancel an active SELL offer for a blacklisted/excluded item (e.g. Exclude Essence),
+                    // since canSellItem would refuse to relist it and strand the items unsold.
+                    if (entry.side.equals("SELL", ignoreCase = true) && isItemBlacklistedProvider(entry.itemName)) continue
                     if (orderTracker.isCancelSuppressed(entry.side, entry.itemName, now)) continue
                     val topPrice = if (staleData) null else marketTopPriceProvider(entry.side, entry.itemName)
                     val freshQuote = if (staleData) null else marketQuoteProvider(entry.itemName)
@@ -3194,7 +3216,12 @@ class BazaarAutomationEngine(
                     return AutomationAction.None
                 }
                 if (isDailyLimitChatActive(now) || dailyLimitRemainingProvider() <= 0.0) {
+                    val today = utcDateString(now)
                     lastMessage = "Daily Bazaar limit reached"
+                    if (dailyLimitAlertSentUtcDate != today) {
+                        dailyLimitAlertSentUtcDate = today
+                        onNotification("ALERT", "Paused: Daily Bazaar limit reached")
+                    }
                     backoffUntilMs = now + cooldownBackoffMs
                     return AutomationAction.None
                 }
@@ -3265,6 +3292,7 @@ class BazaarAutomationEngine(
         confirmClicked = false
         activeSellPartialRightClick = false
         sellOffIgnoreStopLoss = false
+        inventoryFullAlertSent = false
         targetCustomPrice = null
         expectedReferencePrice = null
         expectedExitSellPrice = null
