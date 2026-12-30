@@ -19,6 +19,7 @@ data class DebugInfoInput(
     val passingFlipCount: Int,
     val hasCoflnetToken: Boolean,
     val hasApiKey: Boolean,
+    val hasDiscordWebhook: Boolean = false,
     val sensitiveValues: List<String> = emptyList(),
 )
 
@@ -27,6 +28,7 @@ object AboutDebugInfo {
     private val unixSensitivePathRegex = Regex("""/(?:Users|home|var|tmp|opt|etc|mnt|Volumes)/[^\s"'<>|]+""")
     private val ipv4Regex = Regex("""\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b""")
     private val hostPortRegex = Regex("""\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+:\d{2,5}\b""")
+    private val discordWebhookRegex = Regex("""https?://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/webhooks/[^\s"'<>|]+""", RegexOption.IGNORE_CASE)
     private val bearerRegex = Regex("""(?i)\b(?:bearer|token|api[_-]?key|secret)\s*[:=]\s*(?!(?:configured|none)(?:\s|$))\S+""")
 
     fun build(input: DebugInfoInput): String {
@@ -45,7 +47,8 @@ object AboutDebugInfo {
             appendLine("bazaar_quotes: ${input.bazaarQuoteCount}")
             appendLine("passing_flips: ${input.passingFlipCount}")
             appendLine("coflnet_token: ${if (input.hasCoflnetToken) "configured" else "none"}")
-            append("api_key: ${if (input.hasApiKey) "configured" else "none"}")
+            appendLine("api_key: ${if (input.hasApiKey) "configured" else "none"}")
+            append("discord_webhook: ${if (input.hasDiscordWebhook) "configured" else "none"}")
         }
         return sanitize(raw, input.sensitiveValues)
     }
@@ -59,6 +62,7 @@ object AboutDebugInfo {
         for (secret in orderedSecrets) {
             result = result.replace(secret, "[REDACTED]", ignoreCase = true)
         }
+        result = discordWebhookRegex.replace(result, "[REDACTED_WEBHOOK]")
         result = bearerRegex.replace(result, "[REDACTED_SECRET]")
         result = windowsPathRegex.replace(result, "[REDACTED_PATH]")
         result = unixSensitivePathRegex.replace(result, "[REDACTED_PATH]")

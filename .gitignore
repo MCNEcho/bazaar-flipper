@@ -26,3 +26,4 @@ Thumbs.db
 *.log.gz
 .env
 .env.*
+secrets.json

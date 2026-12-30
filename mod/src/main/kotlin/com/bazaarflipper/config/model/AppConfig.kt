@@ -47,6 +47,7 @@ data class GeneralConfig(
     val showItemIcons: Boolean = true,
     val developerMode: Boolean = false,
     val quickSetupShown: Boolean = false,
+    val updateCheckEnabled: Boolean = true,
     val flipStyle: FlipStyle = FlipStyle.ACTIVE,
     val flipSpeed: FlipSpeed = FlipSpeed.NORMAL,
 )
@@ -120,6 +121,14 @@ data class OrdersAndAutomationConfig(
     val partialHarvestMinCoins: Double = 2_000_000.0,
     val timedStopLossEscapeMinutes: Int = 0,
     val maxSessionStopLossCoins: Double = 5_000_000.0,
+    val sessionAutoUnwindMinutes: Int = 0,
+    val sessionProfitTargetCoins: Double = 0.0,
+    val sessionDailyLimitStopPercent: Double = 0.0,
+    val autoRecoveryEnabled: Boolean = false,
+    val autoRecoveryDelaySec: Int = 45,
+    val autoRecoveryMaxRetries: Int = 3,
+    val discordWebhookAlertsEnabled: Boolean = false,
+    val discordHourlySummaryEnabled: Boolean = false,
     val requireLivePurseForAutoBuy: Boolean = true,
     val confirmPriceTolerancePercent: Double = 10.0,
     val minOrderAgeBeforeCancelSec: Long = 300L,
@@ -353,6 +362,11 @@ data class AppConfig(
             partialHarvestMinCoins = clampDouble("orders.partialHarvestMinCoins", orders.partialHarvestMinCoins, 100_000.0, 5_000_000_000.0, defaults.orders.partialHarvestMinCoins),
             timedStopLossEscapeMinutes = clampInt("orders.timedStopLossEscapeMinutes", orders.timedStopLossEscapeMinutes, 0, 1_440),
             maxSessionStopLossCoins = clampDouble("orders.maxSessionStopLossCoins", orders.maxSessionStopLossCoins, 0.0, 5_000_000_000.0, defaults.orders.maxSessionStopLossCoins),
+            sessionAutoUnwindMinutes = clampInt("orders.sessionAutoUnwindMinutes", orders.sessionAutoUnwindMinutes, 0, 1_440),
+            sessionProfitTargetCoins = clampDouble("orders.sessionProfitTargetCoins", orders.sessionProfitTargetCoins, 0.0, 50_000_000_000.0, defaults.orders.sessionProfitTargetCoins),
+            sessionDailyLimitStopPercent = clampDouble("orders.sessionDailyLimitStopPercent", orders.sessionDailyLimitStopPercent, 0.0, 100.0, defaults.orders.sessionDailyLimitStopPercent),
+            autoRecoveryDelaySec = clampInt("orders.autoRecoveryDelaySec", orders.autoRecoveryDelaySec, 30, 120),
+            autoRecoveryMaxRetries = clampInt("orders.autoRecoveryMaxRetries", orders.autoRecoveryMaxRetries, 1, 10),
             confirmPriceTolerancePercent = clampDouble("orders.confirmPriceTolerancePercent", orders.confirmPriceTolerancePercent, 0.0, 100.0, defaults.orders.confirmPriceTolerancePercent),
             minOrderAgeBeforeCancelSec = clampLong("orders.minOrderAgeBeforeCancelSec", orders.minOrderAgeBeforeCancelSec, 0L, 86_400L),
             outbidRelistCooldownSec = clampLong("orders.outbidRelistCooldownSec", orders.outbidRelistCooldownSec, 5L, 3_600L),
@@ -437,6 +451,7 @@ data class AppConfig(
     fun toLegacyModConfig(): ModConfig = ModConfig(
         bazaarFlipperUpgrade = general.bazaarFlipperUpgrade,
         developerMode = general.developerMode,
+        updateCheckEnabled = general.updateCheckEnabled,
         flipStyle = general.flipStyle,
         flipSpeed = general.flipSpeed,
         minMarginCoins = filters.minMarginCoins,
@@ -487,6 +502,14 @@ data class AppConfig(
         partialHarvestMinCoins = orders.partialHarvestMinCoins,
         timedStopLossEscapeMinutes = orders.timedStopLossEscapeMinutes,
         maxSessionStopLossCoins = orders.maxSessionStopLossCoins,
+        sessionAutoUnwindMinutes = orders.sessionAutoUnwindMinutes,
+        sessionProfitTargetCoins = orders.sessionProfitTargetCoins,
+        sessionDailyLimitStopPercent = orders.sessionDailyLimitStopPercent,
+        autoRecoveryEnabled = orders.autoRecoveryEnabled,
+        autoRecoveryDelaySec = orders.autoRecoveryDelaySec,
+        autoRecoveryMaxRetries = orders.autoRecoveryMaxRetries,
+        discordWebhookAlertsEnabled = orders.discordWebhookAlertsEnabled,
+        discordHourlySummaryEnabled = orders.discordHourlySummaryEnabled,
         requireLivePurseForAutoBuy = orders.requireLivePurseForAutoBuy,
         confirmPriceTolerancePercent = orders.confirmPriceTolerancePercent,
         minOrderAgeBeforeCancelSec = orders.minOrderAgeBeforeCancelSec,
@@ -511,7 +534,7 @@ data class AppConfig(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 12
+        const val CURRENT_SCHEMA_VERSION = 13
 
         fun fromLegacyModConfig(legacy: ModConfig, base: AppConfig = AppConfig()): AppConfig =
             base.copy(
@@ -519,6 +542,7 @@ data class AppConfig(
                 general = base.general.copy(
                     bazaarFlipperUpgrade = legacy.bazaarFlipperUpgrade,
                     developerMode = legacy.developerMode,
+                    updateCheckEnabled = legacy.updateCheckEnabled,
                     flipStyle = legacy.flipStyle,
                     flipSpeed = legacy.flipSpeed,
                 ),
@@ -564,6 +588,14 @@ data class AppConfig(
                     partialHarvestMinCoins = legacy.partialHarvestMinCoins,
                     timedStopLossEscapeMinutes = legacy.timedStopLossEscapeMinutes,
                     maxSessionStopLossCoins = legacy.maxSessionStopLossCoins,
+                    sessionAutoUnwindMinutes = legacy.sessionAutoUnwindMinutes,
+                    sessionProfitTargetCoins = legacy.sessionProfitTargetCoins,
+                    sessionDailyLimitStopPercent = legacy.sessionDailyLimitStopPercent,
+                    autoRecoveryEnabled = legacy.autoRecoveryEnabled,
+                    autoRecoveryDelaySec = legacy.autoRecoveryDelaySec,
+                    autoRecoveryMaxRetries = legacy.autoRecoveryMaxRetries,
+                    discordWebhookAlertsEnabled = legacy.discordWebhookAlertsEnabled,
+                    discordHourlySummaryEnabled = legacy.discordHourlySummaryEnabled,
                     requireLivePurseForAutoBuy = legacy.requireLivePurseForAutoBuy,
                     confirmPriceTolerancePercent = legacy.confirmPriceTolerancePercent,
                     minOrderAgeBeforeCancelSec = legacy.minOrderAgeBeforeCancelSec,

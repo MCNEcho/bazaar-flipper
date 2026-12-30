@@ -228,12 +228,19 @@ object FlipHudOverlay {
                     "Orders: ${autoStatus.activeOrdersCount}/${cfg.effectiveMaxActiveOrders} (${cfg.flipSpeed})"
                 }
                 lines.add(ordersHeader to palette.accent)
+                val remUnwindMin = BazaarClientController.autoUnwindGuard.remainingMinutes(cfg.sessionAutoUnwindMinutes)
                 when {
+                    BazaarClientController.autoRecovery.isActive() -> {
+                        val recWait = BazaarClientController.autoRecovery.remainingWaitSeconds()
+                        val recText = if (recWait > 0) "Auto-recovery in ${recWait}s" else "Auto-recovering (${BazaarClientController.autoRecovery.state.name.lowercase()})"
+                        lines.add(recText to palette.info)
+                    }
                     autoStatus.dailyLimitPaused -> lines.add("Daily limit reached" to palette.warning)
                     autoStatus.marketDataStale -> lines.add("Market data stale (buys paused)" to palette.staleData)
                     autoStatus.paused -> lines.add("Paused — orders kept open" to palette.warning)
                     autoStatus.cooldownRemainingSec > 0 -> lines.add("Cooldown: ${autoStatus.cooldownRemainingSec}s" to palette.warning)
                     autoStatus.thinkRemainingSec > 0 -> lines.add("Thinking: ${autoStatus.thinkRemainingSec}s" to palette.info)
+                    remUnwindMin != null -> lines.add("Auto-unwind in ${remUnwindMin}m · ${autoStatus.step}" to palette.primaryText)
                     else -> lines.add("Step: ${autoStatus.step}" to palette.primaryText)
                 }
                 val slots = BazaarClientController.freeInventorySlots()

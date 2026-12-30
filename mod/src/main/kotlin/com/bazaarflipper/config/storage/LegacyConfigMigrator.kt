@@ -64,6 +64,7 @@ object LegacyConfigMigrator {
         V9ToV10MigrationStep,
         V10ToV11MigrationStep,
         V11ToV12MigrationStep,
+        V12ToV13MigrationStep,
     )
 
     fun detectVersion(root: JsonObject): Int {
@@ -987,6 +988,67 @@ object LegacyConfigMigrator {
                 json = JsonObject(merged),
                 migratedKeys = migratedKeys,
                 warnings = listOf("Migrated config schema v11->v12 (added Auto-Scale Order Slots, Partial BUY Harvesting, Timed Stop-Loss Escape, and 7d Spike Rejection)"),
+            )
+        }
+    }
+
+    private object V12ToV13MigrationStep : MigrationStep {
+        override val fromVersion: Int = 12
+        override val toVersion: Int = 13
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(13)
+
+            val existingGeneral = root["general"] as? JsonObject
+            val general = LinkedHashMap<String, JsonElement>(existingGeneral ?: emptyMap())
+            if ("updateCheckEnabled" !in general) {
+                general["updateCheckEnabled"] = JsonPrimitive(true)
+                migratedKeys.add("general.updateCheckEnabled")
+            }
+            merged["general"] = JsonObject(general)
+
+            val existingOrders = root["orders"] as? JsonObject
+            val orders = LinkedHashMap<String, JsonElement>(existingOrders ?: emptyMap())
+            if ("sessionAutoUnwindMinutes" !in orders) {
+                orders["sessionAutoUnwindMinutes"] = JsonPrimitive(0)
+                migratedKeys.add("orders.sessionAutoUnwindMinutes")
+            }
+            if ("sessionProfitTargetCoins" !in orders) {
+                orders["sessionProfitTargetCoins"] = JsonPrimitive(0.0)
+                migratedKeys.add("orders.sessionProfitTargetCoins")
+            }
+            if ("sessionDailyLimitStopPercent" !in orders) {
+                orders["sessionDailyLimitStopPercent"] = JsonPrimitive(0.0)
+                migratedKeys.add("orders.sessionDailyLimitStopPercent")
+            }
+            if ("autoRecoveryEnabled" !in orders) {
+                orders["autoRecoveryEnabled"] = JsonPrimitive(false)
+                migratedKeys.add("orders.autoRecoveryEnabled")
+            }
+            if ("autoRecoveryDelaySec" !in orders) {
+                orders["autoRecoveryDelaySec"] = JsonPrimitive(45)
+                migratedKeys.add("orders.autoRecoveryDelaySec")
+            }
+            if ("autoRecoveryMaxRetries" !in orders) {
+                orders["autoRecoveryMaxRetries"] = JsonPrimitive(3)
+                migratedKeys.add("orders.autoRecoveryMaxRetries")
+            }
+            if ("discordWebhookAlertsEnabled" !in orders) {
+                orders["discordWebhookAlertsEnabled"] = JsonPrimitive(false)
+                migratedKeys.add("orders.discordWebhookAlertsEnabled")
+            }
+            if ("discordHourlySummaryEnabled" !in orders) {
+                orders["discordHourlySummaryEnabled"] = JsonPrimitive(false)
+                migratedKeys.add("orders.discordHourlySummaryEnabled")
+            }
+            merged["orders"] = JsonObject(orders)
+
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                warnings = listOf("Migrated config schema v12->v13 (added Session Auto-Unwind, Hub-Kick Auto-Recovery, Discord Webhook toggles, and Startup Update Check)"),
             )
         }
     }
