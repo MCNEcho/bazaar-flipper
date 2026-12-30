@@ -47,6 +47,17 @@ data class PersistedProfitLedger(
     val dailyVolumeUsedCoins: Double = 0.0,
 )
 
+data class ItemRealizedPerformance(
+    val itemId: String,
+    val displayName: String,
+    val tradeCount: Int,
+    val winCount: Int,
+    val lossCount: Int,
+    val totalRealizedProfit: Double,
+    val averageProfitPerTrade: Double,
+    val lastTradeEpochMs: Long,
+)
+
 data class ProfitSnapshot(
     val sessionRealizedProfit: Double,
     val last24hRealizedProfit: Double,
@@ -408,6 +419,84 @@ class RealizedProfitLedger(
         positions.values.filter { it.quantity > 0L }.map { it.displayName }
 
     @Synchronized
+    fun itemPerformance(
+        nowMs: Long = clockMs(),
+        lookbackMs: Long = DAY_MS,
+    ): Map<String, ItemRealizedPerformance> {
+        if (trades.isEmpty()) return emptyMap()
+        val cutoff = nowMs - lookbackMs.coerceAtLeast(0L)
+        data class Acc(
+            var displayName: String,
+            var tradeCount: Int = 0,
+            var winCount: Int = 0,
+            var lossCount: Int = 0,
+            var totalProfit: Double = 0.0,
+            var lastTs: Long = 0L,
+        )
+        val byItem = LinkedHashMap<String, Acc>()
+        for (t in trades) {
+            if (t.timestampEpochMs < cutoff) continue
+            val acc = byItem.getOrPut(t.itemId) { Acc(t.displayName) }
+            if (acc.displayName.isBlank() && t.displayName.isNotBlank()) acc.displayName = t.displayName
+            acc.tradeCount++
+            if (t.realizedProfit > 0.0) acc.winCount++ else if (t.realizedProfit < 0.0) acc.lossCount++
+            acc.totalProfit += t.realizedProfit
+            if (t.timestampEpochMs > acc.lastTs) acc.lastTs = t.timestampEpochMs
+        }
+        val result = LinkedHashMap<String, ItemRealizedPerformance>(byItem.size)
+        for ((id, acc) in byItem) {
+            result[id] = ItemRealizedPerformance(
+                itemId = id,
+                displayName = acc.displayName,
+                tradeCount = acc.tradeCount,
+                winCount = acc.winCount,
+                lossCount = acc.lossCount,
+                totalRealizedProfit = acc.totalProfit,
+                averageProfitPerTrade = if (acc.tradeCount > 0) acc.totalProfit / acc.tradeCount.toDouble() else 0.0,
+                lastTradeEpochMs = acc.lastTs,
+            )
+        }
+        return result
+    }
+
+    /**
+     * Converts recent realized per-item profit/loss performance (last 6h, decayed smoothly toward 1.0)
+     * into bounded FlipScorer score multipliers (0.45..1.35) so proven earners rank higher and
+     * items realizing consistent losses cool down automatically.
+     */
+    @Synchronized
+    fun itemProfitScoreMultipliers(nowMs: Long = clockMs()): Map<String, Double> {
+        val perf = itemPerformance(nowMs = nowMs, lookbackMs = FEEDBACK_WINDOW_MS)
+        if (perf.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<String, Double>(perf.size * 2)
+        for ((id, p) in perf) {
+            val ageMs = (nowMs - p.lastTradeEpochMs).coerceAtLeast(0L)
+            if (ageMs >= FEEDBACK_WINDOW_MS) continue
+            val decay = (1.0 - ageMs.toDouble() / FEEDBACK_WINDOW_MS.toDouble()).coerceIn(0.0, 1.0)
+            val raw = when {
+                p.totalRealizedProfit < 0.0 -> {
+                    when {
+                        p.lossCount >= 2 || p.totalRealizedProfit <= -100_000.0 -> 0.45
+                        else -> 0.65
+                    }
+                }
+                p.totalRealizedProfit > 0.0 && p.winCount > 0 -> {
+                    val winRate = p.winCount.toDouble() / p.tradeCount.toDouble()
+                    val magBonus = (kotlin.math.ln1p(p.averageProfitPerTrade / 50_000.0) * 0.14).coerceIn(0.04, 0.35)
+                    (1.0 + magBonus * winRate).coerceIn(1.0, 1.35)
+                }
+                else -> 1.0
+            }
+            if (raw != 1.0) {
+                val multiplier = (1.0 + (raw - 1.0) * decay).coerceIn(0.45, 1.35)
+                out[id] = multiplier
+                out[id.lowercase(java.util.Locale.ROOT)] = multiplier
+            }
+        }
+        return out
+    }
+
+    @Synchronized
     fun snapshot(dailyLimitCoins: Double = DEFAULT_DAILY_LIMIT_COINS, nowMs: Long = clockMs()): ProfitSnapshot {
         rollDailyWindowIfNeeded(nowMs)
         return ProfitSnapshot(
@@ -478,6 +567,7 @@ class RealizedProfitLedger(
     companion object {
         const val DEFAULT_DAILY_LIMIT_COINS = 15_000_000_000.0
         private const val DAY_MS = 86_400_000L
+        const val FEEDBACK_WINDOW_MS = 6L * 3_600_000L
         private const val MAX_STORED_TRADES = 10_000
         private val JSON = Json {
             ignoreUnknownKeys = true

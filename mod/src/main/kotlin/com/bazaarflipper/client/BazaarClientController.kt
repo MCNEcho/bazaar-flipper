@@ -519,6 +519,8 @@ object BazaarClientController {
         }
         val effectiveCfg = BazaarFlipperClient.config
         val sessionMultipliers = automation.orderTracker.sessionItemScoreMultipliers()
+        val realizedMultipliers = profitLedger.itemProfitScoreMultipliers()
+        val observedFillMin = automation.orderTracker.observedFillMinutesByItem()
         val analysis = FlipScorer.analyzeFlips(
             snapshot,
             effectiveCfg,
@@ -527,6 +529,8 @@ object BazaarClientController {
             sessionSlowItemPenalties = sessionMultipliers,
             marketPulses = marketPulseTracker.allPulses(),
             portfolioCapitalCoins = totalPortfolioCapital(),
+            realizedProfitMultipliers = realizedMultipliers,
+            observedFillMinutesByItem = observedFillMin,
         )
         analysisRef.set(analysis)
     }
