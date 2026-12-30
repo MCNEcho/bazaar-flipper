@@ -838,6 +838,18 @@ object SettingRegistry {
             setter = { c, v -> c.copy(hud = c.hud.copy(sessionProfit = c.hud.sessionProfit.copy(visible = v))) },
         ),
         spec(
+            id = "hud.showProfitSparkline",
+            category = SettingCategory.HUD,
+            group = "elements",
+            type = SettingType.BoolType,
+            defaultValue = defaults.hud.showProfitSparkline,
+            disabledReasonKey = "bazaar_flipper.setting.reason.hud_disabled",
+            keywords = listOf("sparkline", "graph", "chart", "profit", "hud", "trend"),
+            enabledWhen = { it.hud.enabled && it.hud.sessionProfit.visible },
+            getter = { it.hud.showProfitSparkline },
+            setter = { c, v -> c.copy(hud = c.hud.copy(showProfitSparkline = v)) },
+        ),
+        spec(
             id = "hud.dataAge.visible",
             category = SettingCategory.HUD,
             group = "elements",

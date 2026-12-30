@@ -65,6 +65,7 @@ object LegacyConfigMigrator {
         V10ToV11MigrationStep,
         V11ToV12MigrationStep,
         V12ToV13MigrationStep,
+        V13ToV14MigrationStep,
     )
 
     fun detectVersion(root: JsonObject): Int {
@@ -1049,6 +1050,31 @@ object LegacyConfigMigrator {
                 json = JsonObject(merged),
                 migratedKeys = migratedKeys,
                 warnings = listOf("Migrated config schema v12->v13 (added Session Auto-Unwind, Hub-Kick Auto-Recovery, Discord Webhook toggles, and Startup Update Check)"),
+            )
+        }
+    }
+
+    private object V13ToV14MigrationStep : MigrationStep {
+        override val fromVersion: Int = 13
+        override val toVersion: Int = 14
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(14)
+
+            val existingHud = root["hud"] as? JsonObject
+            val hud = LinkedHashMap<String, JsonElement>(existingHud ?: emptyMap())
+            if ("showProfitSparkline" !in hud) {
+                hud["showProfitSparkline"] = JsonPrimitive(true)
+                migratedKeys.add("hud.showProfitSparkline")
+            }
+            merged["hud"] = JsonObject(hud)
+
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                warnings = listOf("Migrated config schema v13->v14 (added HUD Profit Sparkline toggle)"),
             )
         }
     }

@@ -216,6 +216,8 @@
   "bazaar_flipper.setting.hud.activeOrders.visible.desc": "Displays active order slots, cooldown timers, and thinking state in the HUD.",
   "bazaar_flipper.setting.hud.sessionProfit.visible.name": "Show Profit & Limit",
   "bazaar_flipper.setting.hud.sessionProfit.visible.desc": "Displays realized session profit, estimated coins/hr, and daily limit usage.",
+  "bazaar_flipper.setting.hud.showProfitSparkline.name": "Show Profit Sparkline",
+  "bazaar_flipper.setting.hud.showProfitSparkline.desc": "Draws a compact cumulative session profit sparkline inside the Profit & Limit HUD box.",
   "bazaar_flipper.setting.hud.dataAge.visible.name": "Show Data Age Widget",
   "bazaar_flipper.setting.hud.dataAge.visible.desc": "Displays snapshot age and stale status in the HUD.",
 
@@ -367,5 +369,11 @@
   "bazaar_flipper.disabled_flips.disable": "Disable",
   "bazaar_flipper.disabled_flips.enable": "Enable",
   "bazaar_flipper.disabled_flips.clear_all": "Clear All",
-  "bazaar_flipper.disabled_flips.empty": "No flips are currently disabled."
+  "bazaar_flipper.disabled_flips.empty": "No flips are currently disabled.",
+  "bazaar_flipper.quarantine.title": "Quarantined Items (Auto-Churn Protection)",
+  "bazaar_flipper.quarantine.unquarantine": "Release",
+  "bazaar_flipper.quarantine.blacklist": "Blacklist",
+  "bazaar_flipper.quarantine.empty": "No items are currently quarantined.",
+  "bazaar_flipper.analytics.title": "Multi-Day P&L & CSV Export",
+  "bazaar_flipper.analytics.export_csv": "Export CSV"
 }
