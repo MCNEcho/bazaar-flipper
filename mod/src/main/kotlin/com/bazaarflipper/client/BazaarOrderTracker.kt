@@ -97,10 +97,16 @@ class BazaarOrderTracker(
             totalOrderValueCoins: Double,
             minOrderAgeBeforeCancelSec: Long,
             orderCancelMinutesPerMillion: Double,
+            maxStaleMinutes: Double? = null,
         ): Long {
             val minMs = minOrderAgeBeforeCancelSec.coerceAtLeast(0L) * 1_000L
             val scaledMs = ((totalOrderValueCoins.coerceAtLeast(0.0) / 1_000_000.0) * orderCancelMinutesPerMillion.coerceAtLeast(0.0) * 60_000.0).toLong()
-            return max(minMs, scaledMs)
+            val boundedMs = if (maxStaleMinutes != null && maxStaleMinutes.isFinite() && maxStaleMinutes > 0.0) {
+                minOf(scaledMs, (maxStaleMinutes * 60_000.0).toLong())
+            } else {
+                scaledMs
+            }
+            return max(minMs, boundedMs)
         }
 
         /**
@@ -569,6 +575,7 @@ class BazaarOrderTracker(
         sideHourlyVolume: Double? = null,
         secondSellOfferPrice: Double? = null,
         secondBuyOrderPrice: Double? = null,
+        staleCancelMinutes: Double? = null,
     ): CancelDecision? {
         if (entry.isFilled) return null
         val key = keyFor(entry.side, entry.itemName)
@@ -655,7 +662,8 @@ class BazaarOrderTracker(
         }
 
         val totalVal = (orderPrice ?: 0.0) * (entry.orderAmount ?: record.quantity).coerceAtLeast(1)
-        val staleMs = staleTimeoutMs(totalVal, minOrderAgeBeforeCancelSec, orderCancelMinutesPerMillion)
+        val maxStaleMin = staleCancelMinutes?.takeIf { it.isFinite() && it > 0.0 }?.let { it * 4.0 }
+        val staleMs = staleTimeoutMs(totalVal, minOrderAgeBeforeCancelSec, orderCancelMinutesPerMillion, maxStaleMin)
         if (ageMs >= staleMs) {
             return CancelDecision.STALE
         }

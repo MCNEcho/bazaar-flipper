@@ -62,6 +62,7 @@ object LegacyConfigMigrator {
         V7ToV8MigrationStep,
         V8ToV9MigrationStep,
         V9ToV10MigrationStep,
+        V10ToV11MigrationStep,
     )
 
     fun detectVersion(root: JsonObject): Int {
@@ -907,6 +908,31 @@ object LegacyConfigMigrator {
                 json = JsonObject(merged),
                 migratedKeys = migratedKeys,
                 warnings = listOf("Migrated config schema v9->v10 (added humanized pacing & optional natural AFK breaks)"),
+            )
+        }
+    }
+
+    private object V10ToV11MigrationStep : MigrationStep {
+        override val fromVersion: Int = 10
+        override val toVersion: Int = 11
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(11)
+
+            val existingOrders = root["orders"] as? JsonObject
+            val orders = LinkedHashMap<String, JsonElement>(existingOrders ?: emptyMap())
+            if ("purseFloorReserveCoins" !in orders) {
+                orders["purseFloorReserveCoins"] = JsonPrimitive(0.0)
+                migratedKeys.add("orders.purseFloorReserveCoins")
+            }
+            merged["orders"] = JsonObject(orders)
+
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                warnings = listOf("Migrated config schema v10->v11 (added Purse Floor Reserve)"),
             )
         }
     }

@@ -166,6 +166,7 @@ data class ModConfig(
     val maxRelistLossPercent: Double = 5.0,
     val maxActiveOrdersPerItem: Int = 1,
     val maxSingleItemPursePercent: Double = 25.0,
+    val purseFloorReserveCoins: Double = 0.0,
     val hudEnabled: Boolean = true,
     val hudX: Int = 8,
     val hudY: Int = 8,
