@@ -55,6 +55,36 @@ class BazaarOrderTracker(
             val scaledMs = ((totalOrderValueCoins.coerceAtLeast(0.0) / 1_000_000.0) * orderCancelMinutesPerMillion.coerceAtLeast(0.0) * 60_000.0).toLong()
             return max(minMs, scaledMs)
         }
+
+        /**
+         * Single source of truth for thin level-1 sell bait detection shared by sell placement
+         * (`computeSafeSellCustomPrice`) and outbid cancellation (`shouldCancel`).
+         * Requires meaningful hourly flow (>= 30/h), queue wait < 2 min, thin level-1 size,
+         * and target price within Hypixel's 1.45x safe custom-price ceiling.
+         */
+        fun isThinSellBait(
+            topSellPrice: Double,
+            secondSellPrice: Double?,
+            unitsAhead: Long,
+            sellVolumePerHour: Double?,
+            referenceSellPrice: Double? = null,
+        ): Boolean {
+            if (secondSellPrice == null || !topSellPrice.isFinite() || topSellPrice <= 0.0 || !secondSellPrice.isFinite()) {
+                return false
+            }
+            if (unitsAhead <= 0L || topSellPrice >= secondSellPrice * 0.92) {
+                return false
+            }
+            val vol = sellVolumePerHour?.takeIf { it.isFinite() && it > 0.0 } ?: return false
+            if (vol < 30.0) return false
+            val queueWaitMin = (unitsAhead.toDouble() / vol) * 60.0
+            if (queueWaitMin >= 2.0) return false
+            val thinThreshold = maxOf(5L, (vol * 0.03).toLong())
+            if (unitsAhead > thinThreshold) return false
+            val ref = referenceSellPrice ?: (secondSellPrice - 0.1)
+            if (!ref.isFinite() || ref > topSellPrice * 1.45) return false
+            return true
+        }
     }
 
     @Synchronized
@@ -87,6 +117,23 @@ class BazaarOrderTracker(
             trackedOrders[key] = previous
         } else {
             trackedOrders.remove(key)
+        }
+    }
+
+    @Synchronized
+    fun recordOrderClaimed(
+        side: String,
+        itemName: String,
+        claimedQuantity: Int,
+        nowMs: Long = clockMs(),
+    ) {
+        if (claimedQuantity <= 0) return
+        val key = keyFor(side, itemName)
+        val tracked = trackedOrders[key] ?: return
+        if (claimedQuantity >= tracked.quantity) {
+            recordOrderFilled(side, itemName, nowMs)
+        } else {
+            trackedOrders[key] = tracked.copy(quantity = (tracked.quantity - claimedQuantity).coerceAtLeast(1))
         }
     }
 
@@ -293,21 +340,19 @@ class BazaarOrderTracker(
                     ?.takeIf { it.isFinite() && it > 0.0 }
                     ?.let { (outbidStatus.itemsAhead.toDouble() / it) * 60.0 }
 
-                // Thin level-1 sell bait guard: do not cancel a profitable Sell Offer over a tiny bait dump
-                // when level-2 is still at or above our sell price and our price is within 1.45x of the top offer.
-                val thinBaitMaxUnits = when {
-                    sideHourlyVolume != null && sideHourlyVolume >= 30.0 -> maxOf(5L, (sideHourlyVolume * 0.03).toLong())
-                    sideHourlyVolume != null && sideHourlyVolume > 0.0 -> maxOf(1L, minOf(2L, (sideHourlyVolume * 0.05).toLong()))
-                    else -> 2L
-                }
+                // Shared thin level-1 sell bait guard: matches sell placement rules identically so
+                // offers are never listed above bait and then immediately cancelled (or vice versa).
                 val isThinSellBait = !isBuy &&
                     secondSellOfferPrice != null &&
                     secondSellOfferPrice.isFinite() &&
                     secondSellOfferPrice >= orderPrice - OUTBID_THRESHOLD &&
-                    orderPrice <= outbidStatus.bestCompetitorPrice * 1.45 &&
-                    relMovePct >= 8.0 &&
-                    outbidStatus.itemsAhead <= thinBaitMaxUnits &&
-                    (queueWaitMinutes == null || queueWaitMinutes < 2.0)
+                    isThinSellBait(
+                        topSellPrice = outbidStatus.bestCompetitorPrice,
+                        secondSellPrice = secondSellOfferPrice,
+                        unitsAhead = outbidStatus.itemsAhead,
+                        sellVolumePerHour = sideHourlyVolume,
+                        referenceSellPrice = orderPrice,
+                    )
 
                 if (!isThinSellBait) {
                     val materialOutbid = when {

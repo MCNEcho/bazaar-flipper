@@ -959,10 +959,28 @@ class LiveFixesAndScoringTest {
         // Finding #1: Capped at topSell * 1.45 = 28,370.7 (NOT 99,999.9!)
         val signCustom = baitStopLossEngine.tick(null, true) as AutomationAction.TypeSignAndSubmit
         assertEquals("28370.7", signCustom.text)
-        // Finding #1: If server rejects custom price and reopens SELL_OFFER_PRICE, falls back to Best Offer -0.1 (slot 12), no loop!
+        // Finding A: If Confirm screen lags (screen == null between sign and Confirm), MUST wait cleanly (NOT send /bz)!
+        t += 400L
+        assertEquals(AutomationAction.None, baitStopLossEngine.tick(null, false), "Slow server after custom price sign must wait, not send /bz")
+        // Finding #1 / A: If server genuinely rejects custom price and reopens SELL_OFFER_PRICE, holds & suppresses instead of dumping into bait!
         t += 100L
-        val fallbackBtn = baitStopLossEngine.tick(sellPrice, false) as AutomationAction.ClickSlot
-        assertEquals(12, fallbackBtn.slotIndex)
+        val heldAfterReject = baitStopLossEngine.tick(sellPrice, false)
+        assertFalse(heldAfterReject is AutomationAction.ClickSlot && heldAfterReject.slotIndex == 12, "Rejected custom price must NOT sell into bait via slot 12")
+        assertTrue(baitStopLossEngine.isSellTemporarilyBlocked("Enchanted Sponge"))
+
+        // Finding B: Shared bait check disagrees NEVER — low-volume (20/h) x1 and 120/h x5 (2.5m wait) are NOT bait in either placement or tracker!
+        assertFalse(
+            BazaarOrderTracker.isThinSellBait(10_900_000.0, 15_000_000.0, 1L, 20.0, 14_999_999.9),
+            "20/h slow item with 1 unit at top must NOT be treated as bait",
+        )
+        assertFalse(
+            BazaarOrderTracker.isThinSellBait(19_566.0, 27_600.0, 5L, 120.0, 27_599.9),
+            "120/h item with 5 units (2.5 min queue wait) must NOT be treated as bait",
+        )
+        assertTrue(
+            BazaarOrderTracker.isThinSellBait(19_566.0, 27_600.0, 2L, 120.0, 27_599.9),
+            "120/h item with 2 units (1.0 min wait) and >=8% gap IS thin bait",
+        )
 
         // Finding #3 (owner-approved full-pouch Essence sell): selling more Essence than tracked position never corrupts ledger!
         val essenceLedger = RealizedProfitLedger(clockMs = { t })
@@ -1013,14 +1031,43 @@ class LiveFixesAndScoringTest {
         assertEquals(60L, migratedCustom.orders.outbidRelistCooldownSec)
         storeCustom.close()
 
-        // Finding #8: "None in inventory!" MUST NOT clear Essence position while a Sell Offer is open!
+        // Finding E: v6 -> v7 migrates non-Balanced active preset (SAFE 4.0 -> 1.25) AND untouched saved presets map!
+        val v6PresetsPath = tempDir.resolve("v6_presets.json")
+        Files.writeString(
+            v6PresetsPath,
+            """
+            {
+              "schemaVersion": 6,
+              "filters": {
+                "activePreset": "SAFE",
+                "maxSpreadRatio": 4.0,
+                "excludeManipulatedFlips": true,
+                "presets": {
+                  "SAFE": { "minMarginCoins": 250.0, "minMarginPercent": 2.0, "minHourlyVolume": 100.0, "minEstimatedProfitPerHour": 250000.0, "estimatedFillShare": 0.12, "maxSpreadRatio": 4.0, "excludeManipulatedFlips": true },
+                  "BALANCED": { "minMarginCoins": 100.0, "minMarginPercent": 0.6, "minHourlyVolume": 40.0, "minEstimatedProfitPerHour": 150000.0, "estimatedFillShare": 0.15, "maxSpreadRatio": 10.0, "excludeManipulatedFlips": false }
+                }
+              }
+            }
+            """.trimIndent(),
+            StandardCharsets.UTF_8,
+        )
+        val storePresets = ConfigStore(v6PresetsPath)
+        val migratedPresets = storePresets.load()
+        assertEquals(1.25, migratedPresets.filters.maxSpreadRatio, 1e-9, "SAFE active preset maxSpreadRatio must migrate 4.0 -> 1.25")
+        assertEquals(1.35, migratedPresets.filters.presets.getValue("BALANCED").maxSpreadRatio, 1e-9)
+        assertTrue(migratedPresets.filters.presets.getValue("BALANCED").excludeManipulatedFlips)
+        storePresets.close()
+
+        // Finding #8 & C: "None in inventory!" MUST NOT clear Essence position while a LIVE Manage Orders Sell Offer is open,
+        // AND MUST suppress in AUTO_FLIP so leftover Essence never enters an endless reopen loop!
         val cleared = mutableListOf<String>()
         val essenceGuardEngine = BazaarAutomationEngine(
             clockMs = { t },
             actionDelayMsProvider = { 50L },
+            livePurseProvider = { 50_000_000.0 },
             onPositionCleared = { cleared.add(it) },
         )
-        essenceGuardEngine.orderTracker.recordOrderPlaced("SELL", "Wither Essence", 1_800.0, 2_000, t)
+        val liveEssenceSell = ActiveOrderEntry(10, "SELL", "Wither Essence", 2_000, 0, 1_800.0, false, "SELL Wither Essence", emptyList())
         val unavailableDetail = BazaarScreenClassifier.classify(
             ScreenCaptureDump(
                 capturedAtUtc = "2026-12-30T05:33:05Z",
@@ -1038,9 +1085,53 @@ class LiveFixesAndScoringTest {
                 ),
             ),
         )
+        essenceGuardEngine.startAutoFlipPortfolio { emptyList() }
+        essenceGuardEngine.tick(null, false)
+        // Live Manage Orders shows active Sell Offer for Wither Essence; a stray SellCancelled/Claimed tries to open it
+        essenceGuardEngine.onChatMessage("[Bazaar] Claimed 100x Wither Essence worth 160,000 coins bought for 1,600 each!")
+        t += 100L
+        val backFromOrders = essenceGuardEngine.tick(ordersBase.copy(activeOrders = listOf(liveEssenceSell)), false) as AutomationAction.ClickSlot
+        assertEquals(ordersBase.goBackSlot, backFromOrders.slotIndex)
+        t += 100L
+        essenceGuardEngine.tick(unavailableDetail, false)
+        assertTrue(cleared.isEmpty(), "Live active Sell Offer in Manage Orders must prevent clearing Essence position: $cleared")
+        assertTrue(essenceGuardEngine.isSellTemporarilyBlocked("Wither Essence"), "AUTO_FLIP must suppress briefly after None in inventory")
+
+        // Finding C: Two partial claims (500 + 400 on 900) remove tracker record, and empty Manage Orders lets None-in-inventory clear stale leftover!
+        essenceGuardEngine.orderTracker.recordOrderPlaced("SELL", "Wither Essence", 1_800.0, 900, t)
+        essenceGuardEngine.onChatMessage("[Bazaar] Claimed 900,000 coins from selling 500x Wither Essence at 1,818.2 each!")
+        assertNotNull(essenceGuardEngine.orderTracker.tracked("SELL", "Wither Essence"))
+        essenceGuardEngine.onChatMessage("[Bazaar] Claimed 720,000 coins from selling 400x Wither Essence at 1,818.2 each!")
+        assertNull(essenceGuardEngine.orderTracker.tracked("SELL", "Wither Essence"), "Cumulative partial claims must clear tracked sell")
+        essenceGuardEngine.startManageOrders()
+        essenceGuardEngine.tick(ordersBase.copy(activeOrders = emptyList()), false)
         assertNull(essenceGuardEngine.startSellOffer("Wither Essence"))
         assertTrue(essenceGuardEngine.tick(unavailableDetail, false) is AutomationAction.Completed)
-        assertTrue(cleared.isEmpty(), "Active Sell Offer must prevent clearing Essence position: $cleared")
+        assertEquals(listOf("Wither Essence"), cleared)
+
+        // Finding D: Blacklisted Essence is NEVER auto-sold even when claimed!
+        val blEngine = BazaarAutomationEngine(
+            clockMs = { t },
+            actionDelayMsProvider = { 50L },
+            isItemBlacklistedProvider = { name -> name.equals("Wither Essence", ignoreCase = true) },
+        )
+        blEngine.startAutoFlipPortfolio { emptyList() }
+        blEngine.tick(null, false)
+        blEngine.onChatMessage("[Bazaar] Claimed 1,000x Wither Essence worth 1,600,000 coins bought for 1,600 each!")
+        t += 100L
+        // Must NOT pivot to selling blacklisted Wither Essence!
+        blEngine.tick(ordersBase.copy(activeOrders = emptyList()), false)
+        assertFalse(blEngine.lastMessage.contains("Auto-flip sell: Wither Essence"), "Blacklisted Essence must never be queued for auto-sell")
+
+        // Finding F: Failed SELL rollback removes its coins from activeOpenOrderCoins!
+        val confirmSellFail = loadClassified("session-20261225-055812/048-confirm-sell-offer.json")
+            .copy(hasCooldownWarning = false, confirmUnitPrice = 1_000.0, confirmQuantity = 100)
+        val sellRbEngine = BazaarAutomationEngine(clockMs = { t }, actionDelayMsProvider = { 50L })
+        assertNull(sellRbEngine.startSellOffer("Enchanted Wheat"))
+        assertEquals(13, (sellRbEngine.tick(confirmSellFail, false) as AutomationAction.ClickSlot).slotIndex)
+        assertEquals(100_000.0, sellRbEngine.activeOpenOrderCoins(), 1e-2)
+        sellRbEngine.onChatMessage("[Bazaar] Placing orders is on cooldown for up to 1 minute!")
+        assertEquals(0.0, sellRbEngine.activeOpenOrderCoins(), 1e-2, "Rolled-back SELL must clear activeSellCoinsByItem")
 
         // Finding #9 & #12: BUY and SELL order coins are tracked separately and published via @Volatile!
         val coinsEngine = BazaarAutomationEngine(clockMs = { t }, actionDelayMsProvider = { 50L })

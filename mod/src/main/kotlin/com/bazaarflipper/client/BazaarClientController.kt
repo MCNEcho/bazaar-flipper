@@ -180,6 +180,7 @@ object BazaarClientController {
             }
         },
         itemCostBasisProvider = { name -> profitLedger.positionFor(name)?.averageUnitCost },
+        isItemBlacklistedProvider = { name -> isItemBlacklisted(name) },
         inventoryItemCountProvider = { name -> countInventoryItems(Minecraft.getInstance(), name) },
         onNotification = { level, msg ->
             if (level == "WARN" || level == "ERROR") ModTelemetry.warn("auto", msg) else ModTelemetry.info("auto", msg)
@@ -1374,11 +1375,22 @@ object BazaarClientController {
         }
     }
 
+    private fun isItemBlacklisted(itemName: String): Boolean {
+        val bl = BazaarFlipperClient.config.blacklistedItems
+        if (bl.isEmpty()) return false
+        val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
+        return bl.any { GuiBazaarMarketSource.normalizeItemId(it) == slug || it.equals(itemName, ignoreCase = true) }
+    }
+
     private fun findHeldFlipItemName(inv: Inventory): String? {
         val activeSells = automation.activeSellItemIds()
         val heldIds = profitLedger.heldItemNames()
             .map { GuiBazaarMarketSource.normalizeItemId(it) to it }
-            .filter { (slug, name) -> slug !in activeSells && !automation.isSellTemporarilyBlocked(name) }
+            .filter { (slug, name) ->
+                slug !in activeSells &&
+                    !automation.isSellTemporarilyBlocked(name) &&
+                    !isItemBlacklisted(name)
+            }
             .toMap()
         if (heldIds.isEmpty()) return null
         for (i in 0 until Inventory.INVENTORY_SIZE) {
