@@ -1063,12 +1063,14 @@ class BazaarAutomationEngine(
             bzRetryCount = 0
             if (screen.kind != BazaarScreenKind.MANAGE_ORDERS) {
                 needsManageOrdersReopen = false
+                forceManageOrdersRefresh = false
                 staleManageOrdersContainerId = null
                 staleManageOrdersRefreshAtMs = 0L
             }
         } else {
             lastObservedScreen = null
             needsManageOrdersReopen = false
+            forceManageOrdersRefresh = false
             staleManageOrdersContainerId = null
             staleManageOrdersRefreshAtMs = 0L
         }

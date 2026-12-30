@@ -206,6 +206,18 @@ class ChurnDefenseAndLiveBugFixesTest {
         assertTrue(retryBounce is AutomationAction.ClickSlot, "Expected retry Go Back bounce after 3s timeout, got $retryBounce")
         assertEquals(ordersEmpty.goBackSlot, (retryBounce as AutomationAction.ClickSlot).slotIndex)
         assertEquals(1, excludedSnapshots.size, "Must STILL not re-pick Booster Cookie while stale empty screen hasn't changed!")
+
+        // Once Go Back succeeds (main menu -> fresh Manage Orders), forceManageOrdersRefresh clears cleanly
+        // so a later wake-up with a filled order claims immediately instead of bouncing unnecessarily!
+        nowMs += 100L
+        assertEquals(50, (engine.tick(mainCat, false) as AutomationAction.ClickSlot).slotIndex)
+        val filledCookie = ActiveOrderEntry(19, "BUY", "Booster Cookie", 2, 2, 13_405_114.5, true, "BUY Booster Cookie", listOf("Filled: 2/2 (100%!)"), hasClaimable = true)
+        val freshOrdersWithFill = ordersEmpty.copy(containerId = 49, activeOrders = listOf(filledCookie))
+        nowMs += 100L
+        engine.onChatMessage("[Bazaar] Your Buy Order for 2x Booster Cookie was filled!")
+        val claimAction = engine.tick(freshOrdersWithFill, false)
+        assertTrue(claimAction is AutomationAction.ClickSlot, "Expected immediate claim click, got $claimAction")
+        assertEquals(19, (claimAction as AutomationAction.ClickSlot).slotIndex)
     }
 
     @Test
