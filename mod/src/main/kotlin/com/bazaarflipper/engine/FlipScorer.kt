@@ -374,7 +374,9 @@ object FlipScorer {
         // NOT dead whole-book resting orders/walls sitting far behind our +0.1 / -0.1 undercut.
         val effectiveNearTopBuyOrders = (quote.nearTopBuyOrders ?: quote.topBuyLevelOrders ?: min(quote.buyOrderCount.coerceAtLeast(1), 6)).coerceAtLeast(1)
         val effectiveNearTopSellOrders = (quote.nearTopSellOrders ?: quote.topSellLevelOrders ?: min(quote.sellOrderCount.coerceAtLeast(1), 6)).coerceAtLeast(1)
-        val safeFillShare = config.estimatedFillShare.coerceAtLeast(0.0)
+        // High-ticket items (>= 500k/u, e.g. Recombobulator 3000) scale up cleanly with larger purses across both volumeCap & styleTimeCap.
+        val baseShare = config.estimatedFillShare.coerceAtLeast(0.0)
+        val safeFillShare = if (entryBuyPrice >= 500_000.0) max(baseShare, 0.25) else baseShare
         val minCompShare = min(0.06, safeFillShare)
         val buyCompShare = (safeFillShare / (1.0 + (effectiveNearTopBuyOrders - 1).coerceAtLeast(0) * 0.08)).coerceIn(minCompShare, safeFillShare)
         val sellCompShare = (safeFillShare / (1.0 + (effectiveNearTopSellOrders - 1).coerceAtLeast(0) * 0.08)).coerceIn(minCompShare, safeFillShare)
@@ -398,9 +400,7 @@ object FlipScorer {
         val maxOrderQtyLimit = config.orderSizeLimit.coerceIn(1, MAX_ORDER_QUANTITY).toDouble()
         val budgetCap = if (entryBuyPrice > 0.0) floor(effectiveOrderBudget / entryBuyPrice) else 0.0
         val baseRecommendedQuantity = if (effectiveHourlyVolume != null && realisticBuyRatePerHr != null && realisticSellRatePerHr != null) {
-            // High-ticket items (>= 500k/u, e.g. Recombobulator 3000) scale up cleanly with larger purses.
-            val effectiveShareForQty = if (entryBuyPrice >= 500_000.0) max(config.estimatedFillShare, 0.25) else config.estimatedFillShare
-            val volumeCap = max(1.0, floor(effectiveHourlyVolume * effectiveShareForQty))
+            val volumeCap = max(1.0, floor(effectiveHourlyVolume * safeFillShare))
             val sideSellTimeCap = if (realisticSellRatePerHr > 0.0 && config.flipStyle.maxSellFillMinutes > 0.75) {
                 floor(realisticSellRatePerHr * ((config.flipStyle.maxSellFillMinutes - 0.75) / 60.0))
             } else {

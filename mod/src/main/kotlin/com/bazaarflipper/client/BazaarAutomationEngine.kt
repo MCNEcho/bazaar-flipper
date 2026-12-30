@@ -291,6 +291,8 @@ class BazaarAutomationEngine(
     private var lastManageOrdersSweepMs: Long = 0L
     private var needsManageOrdersSweep: Boolean = false
     private var needsManageOrdersReopen: Boolean = false
+    private var staleManageOrdersContainerId: Int? = null
+    private var staleManageOrdersRefreshAtMs: Long = 0L
     private var urgentFillPending: Boolean = false
     private var orderTxnWaitUntilMs: Long = 0L
 
@@ -591,6 +593,8 @@ class BazaarAutomationEngine(
         lastManageOrdersSweepMs = 0L
         needsManageOrdersSweep = false
         needsManageOrdersReopen = false
+        staleManageOrdersContainerId = null
+        staleManageOrdersRefreshAtMs = 0L
         urgentFillPending = false
         orderTxnWaitUntilMs = 0L
         backoffUntilMs = 0L
@@ -761,10 +765,14 @@ class BazaarAutomationEngine(
             bzRetryCount = 0
             if (screen.kind != BazaarScreenKind.MANAGE_ORDERS) {
                 needsManageOrdersReopen = false
+                staleManageOrdersContainerId = null
+                staleManageOrdersRefreshAtMs = 0L
             }
         } else {
             lastObservedScreen = null
             needsManageOrdersReopen = false
+            staleManageOrdersContainerId = null
+            staleManageOrdersRefreshAtMs = 0L
         }
 
         val now = clockMs()
@@ -792,6 +800,9 @@ class BazaarAutomationEngine(
             // Cooldown expired (even if clock jumped straight past it): reset stuck timer cleanly.
             lastProgressAtMs = now
             backoffUntilMs = 0L
+            if (screen?.kind == BazaarScreenKind.MANAGE_ORDERS) {
+                needsManageOrdersReopen = true
+            }
         }
         if (orderTxnWaitUntilMs > 0L) {
             if (now < orderTxnWaitUntilMs) {
@@ -900,6 +911,8 @@ class BazaarAutomationEngine(
         lastManageOrdersSweepMs = 0L
         needsManageOrdersSweep = false
         needsManageOrdersReopen = false
+        staleManageOrdersContainerId = null
+        staleManageOrdersRefreshAtMs = 0L
         urgentFillPending = false
         orderTxnWaitUntilMs = 0L
         lastProgressAtMs = now
@@ -1857,13 +1870,30 @@ class BazaarAutomationEngine(
                 if (!screen.isManageOrdersLoaded) {
                     return AutomationAction.None
                 }
-                // Stale open Manage Orders screen does not live-update when an order fills or after Thinking:
+                // Wait for the server to close/replace the stale containerId after clicking Go Back to refresh.
+                if (staleManageOrdersContainerId != null) {
+                    if (screen.containerId == staleManageOrdersContainerId) {
+                        if (now - staleManageOrdersRefreshAtMs < CONFIRM_WAIT_TIMEOUT_MS) {
+                            lastProgressAtMs = now
+                            return AutomationAction.None
+                        }
+                        staleManageOrdersContainerId = null
+                        staleManageOrdersRefreshAtMs = 0L
+                        needsManageOrdersReopen = true
+                    } else {
+                        staleManageOrdersContainerId = null
+                        staleManageOrdersRefreshAtMs = 0L
+                    }
+                }
+                // Stale open Manage Orders screen does not live-update when an order fills or after idle waits:
                 // if no filled order is visible yet, bounce Go Back -> Manage Orders (or reopen) for a fresh snapshot.
                 if (needsManageOrdersReopen) {
                     needsManageOrdersReopen = false
-                    if (screen.activeOrders.none { it.isFilled }) {
+                    if (screen.activeOrders.none { it.isFilled } && (screen.activeOrders.isNotEmpty() || urgentFillPending)) {
                         val back = screen.goBackSlot
                         step = Step.OPEN_MANAGE
+                        staleManageOrdersContainerId = screen.containerId
+                        staleManageOrdersRefreshAtMs = now
                         return if (back != null) {
                             recordAction(now, AutomationAction.ClickSlot(screen.containerId, back, reason = "Refresh Manage Orders (Go Back)"))
                         } else {
@@ -2579,6 +2609,7 @@ class BazaarAutomationEngine(
                     val staleData = marketDataStaleProvider()
                     val canRelist = !staleData &&
                         itemQuoteFreshProvider(req.itemName) &&
+                        !orderTracker.isEntrySuppressed("BUY", req.itemName, now) &&
                         !isDailyLimitChatActive(now) &&
                         remainingDaily > 0.0 &&
                         (!requireLivePurseProvider() || livePurse != null)
@@ -2740,6 +2771,8 @@ class BazaarAutomationEngine(
         lastManageOrdersSweepMs = 0L
         needsManageOrdersSweep = false
         needsManageOrdersReopen = false
+        staleManageOrdersContainerId = null
+        staleManageOrdersRefreshAtMs = 0L
         urgentFillPending = false
         orderTxnWaitUntilMs = 0L
         lastMessage = summary

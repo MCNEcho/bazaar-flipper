@@ -308,7 +308,7 @@ object BazaarClientController {
         return when (
             resolveSignKeyAction(
                 matchesEmergencyStop = emergencyStopKey.matches(event),
-                isAutomationRunning = automation.isRunning(),
+                isAutomationRunning = automation.isRunning() && !automation.isPaused(),
             )
         ) {
             ContainerKeyAction.EMERGENCY_STOP -> {

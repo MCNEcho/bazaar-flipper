@@ -387,5 +387,82 @@ class LiveFixesAndScoringTest {
         tracker.recordCancelled("BUY", "White Gift", cancelSuppressSec = 30L, nowMs = t, decision = CancelDecision.STALE)
         assertTrue(tracker.isSuppressed("BUY", "White Gift", t + 895_000L))
         assertEquals(0.10, tracker.sessionItemScoreMultipliers(t).getValue("WHITE_GIFT"), 1e-6)
+
+        // Finding 3: expired stale penalty MUST NOT resurrect when a clean fill happens 26 minutes later!
+        val afterDecay = t + 26L * 60_000L
+        tracker.recordOrderPlaced("BUY", "White Gift", 3_000.0, 10, afterDecay)
+        tracker.recordOrderFilled("BUY", "White Gift", afterDecay + 10_000L)
+        assertEquals(1.35, tracker.sessionItemScoreMultipliers(afterDecay + 10_000L).getValue("WHITE_GIFT"), 1e-6)
+    }
+
+    @Test
+    fun `Claude review fixes - escalated outbid blocks relist, slow Go Back waits for new containerId, and idle backoff refreshes Manage Orders`() {
+        val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
+        val orderOptionsCancelOnly = loadClassified("session-20261225-055812/012-order-options.json").copy(
+            orderOptionCollectSlot = null,
+            orderOptionCancelSlot = 13,
+        )
+        val mainAdv = loadClassified("session-20261225-055615/001-bazaar-oddities.json")
+
+        // Finding 1: 2nd+ outbid cancel activates escalated cooldown and blocks immediate relist!
+        var t = 1_000L
+        val relistEngine = BazaarAutomationEngine(
+            clockMs = { t },
+            actionDelayMsProvider = { 50L },
+            livePurseProvider = { 50_000_000.0 },
+            outbidRelistCooldownSecProvider = { 20L },
+            marketTopPriceProvider = { side, _ -> if (side == "BUY") 1_210.0 else 1_400.0 },
+        )
+        relistEngine.orderTracker.recordCancelled("BUY", "Enchanted Nether Quartz", nowMs = t, decision = CancelDecision.OUTBID)
+        t += 35_000L
+        relistEngine.orderTracker.recordOrderPlaced("BUY", "Enchanted Nether Quartz", 1_200.0, 160, t)
+        t += 25_000L
+        val outbidOrder = ActiveOrderEntry(19, "BUY", "Enchanted Nether Quartz", 160, 0, 1_200.0, false, "BUY Enchanted Nether Quartz", emptyList())
+        relistEngine.startAutoFlipPortfolio { listOf(candidate("ENCHANTED_QUARTZ", "Enchanted Nether Quartz", 1_210.1, 1_400.0, 160)) }
+        relistEngine.tick(null, false)
+        t += 100L
+        assertEquals(19, (relistEngine.tick(ordersBase.copy(activeOrders = listOf(outbidOrder)), false) as AutomationAction.ClickSlot).slotIndex)
+        t += 100L
+        assertEquals(13, (relistEngine.tick(orderOptionsCancelOnly, false) as AutomationAction.ClickSlot).slotIndex)
+        relistEngine.onChatMessage("[Bazaar] Cancelled! Refunded 192,000 coins from cancelling Buy Order!")
+        assertTrue(relistEngine.orderTracker.isEntrySuppressed("BUY", "Enchanted Nether Quartz", t))
+        t += 1_200L
+        // Must NOT relist Enchanted Nether Quartz while escalated cooldown is active!
+        relistEngine.tick(ordersBase.copy(activeOrders = emptyList()), false)
+        assertFalse(relistEngine.lastMessage.contains("Relisting outbid BUY"), "Escalated cooldown must skip immediate relist: ${relistEngine.lastMessage}")
+
+        // Finding 2: slow server keeping same containerId after Go Back waits cleanly without clearing urgentFillPending!
+        var t2 = 1_000L
+        val staleRecomb = ActiveOrderEntry(23, "BUY", "Recombobulator 3000", 2, 0, 10_000_000.0, false, "BUY Recombobulator 3000", emptyList())
+        val slowEngine = BazaarAutomationEngine(
+            clockMs = { t2 },
+            actionDelayMsProvider = { 50L },
+            maxActiveOrdersProvider = { 1 },
+            thinkPauseEnabledProvider = { false },
+            cooldownBackoffMs = 3_000L,
+        )
+        slowEngine.startAutoFlipPortfolio { emptyList() }
+        slowEngine.tick(null, false)
+        t2 += 100L
+        slowEngine.tick(mainAdv, false)
+        t2 += 100L
+        assertEquals(AutomationAction.None, slowEngine.tick(ordersBase.copy(activeOrders = listOf(staleRecomb)), false))
+        slowEngine.onChatMessage("[Bazaar] Your Buy Order for 2x Recombobulator 3000 was filled!")
+        t2 += 3_100L
+        val goBack = slowEngine.tick(ordersBase.copy(activeOrders = listOf(staleRecomb)), false) as AutomationAction.ClickSlot
+        assertEquals(ordersBase.goBackSlot, goBack.slotIndex)
+        // 400ms later, SAME stale containerId still showing -> MUST wait (None) and keep urgentFillPending = true!
+        t2 += 400L
+        assertEquals(AutomationAction.None, slowEngine.tick(ordersBase.copy(activeOrders = listOf(staleRecomb)), false))
+        assertTrue(slowEngine.isUrgentFillPending(), "Stale containerId must NOT clear urgentFillPending prematurely")
+
+        // Finding 4: with thinkPauseEnabled=false, idle backoff expiry ALSO refreshes open Manage Orders!
+        t2 += 100L
+        assertEquals(50, (slowEngine.tick(mainAdv, false) as AutomationAction.ClickSlot).slotIndex)
+        t2 += 100L
+        assertEquals(AutomationAction.None, slowEngine.tick(ordersBase.copy(containerId = 99, activeOrders = listOf(staleRecomb)), false))
+        t2 += 3_200L // idle backoff expires
+        val idleRefresh = slowEngine.tick(ordersBase.copy(containerId = 99, activeOrders = listOf(staleRecomb)), false) as AutomationAction.ClickSlot
+        assertEquals(ordersBase.goBackSlot, idleRefresh.slotIndex)
     }
 }
