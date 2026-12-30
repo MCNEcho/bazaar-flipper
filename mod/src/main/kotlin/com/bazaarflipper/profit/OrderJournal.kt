@@ -62,9 +62,15 @@ class OrderJournal(
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES,
 ) {
+    private data class MissingObservation(
+        val firstMissingMs: Long,
+        val firstContainerId: Int,
+    )
+
     private val nextOrderId = AtomicLong(1L)
     private val activeByKey = LinkedHashMap<String, ActiveOrderProgress>()
     private val previousActiveByKey = LinkedHashMap<String, ActiveOrderProgress>()
+    private val missingObservations = LinkedHashMap<String, MissingObservation>()
     private val underwaterSinceByItem = LinkedHashMap<String, Long>()
     private val lastStopLossLoggedAtMsByItem = LinkedHashMap<String, Long>()
     private val recentEvents = ArrayDeque<OrderJournalEvent>()
@@ -80,6 +86,9 @@ class OrderJournal(
         const val DEFAULT_MAX_FILE_BYTES = 2L * 1024L * 1024L
         const val MAX_RECENT_EVENTS = 500
         const val STOP_LOSS_LOG_DEDUP_MS = 120_000L
+        const val DEFAULT_PRUNE_GRACE_MS = 10_000L
+        const val DEFAULT_PRUNE_CONFIRM_MS = 8_000L
+        const val PRUNE_STALE_MARKER_MS = 120_000L
         private val JSON = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
@@ -249,20 +258,51 @@ class OrderJournal(
 
     /**
      * Prunes active journal orders that disappeared from Manage Orders (e.g. manual cancels)
-     * past the placement grace window so stale BUYs never linger forever in the journal.
+     * past the placement grace window AND after a second confirming observation (either a
+     * reopened Manage Orders container or [confirmWindowMs] elapsed), matching BazaarOrderTracker
+     * so transient screen-before-chat frames never prematurely drop active orders or claimed state.
      */
     @Synchronized
     fun pruneMissingOrders(
         liveKeys: Set<String>,
         nowMs: Long = clockMs(),
-        graceMs: Long = 10_000L,
+        graceMs: Long = DEFAULT_PRUNE_GRACE_MS,
+        confirmWindowMs: Long = DEFAULT_PRUNE_CONFIRM_MS,
+        containerId: Int = -1,
+        skipKeys: Set<String> = emptySet(),
     ): Int {
         val safeGrace = graceMs.coerceAtLeast(0L)
-        val missing = activeByKey.entries.filter { (key, prog) ->
-            key !in liveKeys && nowMs - prog.placedAtMs >= safeGrace
-        }.map { it.value }
-        for (prog in missing) {
-            previousActiveByKey.remove(keyFor(prog.side, prog.itemId))
+        val safeConfirm = confirmWindowMs.coerceAtLeast(0L)
+        for (liveKey in liveKeys) {
+            missingObservations.remove(liveKey)
+        }
+        for (skipKey in skipKeys) {
+            missingObservations.remove(skipKey)
+        }
+        val toPrune = ArrayList<ActiveOrderProgress>()
+        for ((key, prog) in activeByKey) {
+            if (key in liveKeys || key in skipKeys) continue
+            if (nowMs - prog.placedAtMs < safeGrace) continue
+            if (safeConfirm == 0L) {
+                toPrune.add(prog)
+                continue
+            }
+            val prev = missingObservations[key]
+            if (prev == null || nowMs - prev.firstMissingMs > PRUNE_STALE_MARKER_MS) {
+                missingObservations[key] = MissingObservation(nowMs, containerId)
+            } else {
+                val reopenedDifferentContainer = containerId >= 0 &&
+                    prev.firstContainerId >= 0 &&
+                    containerId != prev.firstContainerId
+                if (reopenedDifferentContainer || nowMs - prev.firstMissingMs >= safeConfirm) {
+                    toPrune.add(prog)
+                }
+            }
+        }
+        for (prog in toPrune) {
+            val key = keyFor(prog.side, prog.itemId)
+            missingObservations.remove(key)
+            previousActiveByKey.remove(key)
             recordCancelled(
                 side = prog.side,
                 itemName = prog.itemName,
@@ -273,7 +313,7 @@ class OrderJournal(
                 nowMs = nowMs,
             )
         }
-        return missing.size
+        return toPrune.size
     }
 
     @Synchronized

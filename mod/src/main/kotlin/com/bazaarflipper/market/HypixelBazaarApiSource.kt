@@ -149,6 +149,7 @@ class HypixelBazaarApiSource(
                     sellOfferLevels = sellOfferLevels,
                     buyMovingWeek = buyMovingWeek,
                     sellMovingWeek = sellMovingWeek,
+                    rawProductId = productId,
                 )
             }
 

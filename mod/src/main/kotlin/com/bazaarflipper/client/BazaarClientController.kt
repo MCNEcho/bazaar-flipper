@@ -4,11 +4,13 @@ import com.bazaarflipper.BazaarFlipperClient
 import com.bazaarflipper.config.BazaarNavigationMode
 import com.bazaarflipper.config.MarketSourceMode
 import com.bazaarflipper.engine.EssenceItems
+import com.bazaarflipper.engine.FilterRejectionReason
 import com.bazaarflipper.engine.FlipAnalysis
 import com.bazaarflipper.engine.FlipScorer
 import com.bazaarflipper.engine.HourlyProfitPrediction
 import com.bazaarflipper.engine.ProfitEstimator
 import com.bazaarflipper.engine.UnstackableItems
+import com.bazaarflipper.market.BaselineFetchTarget
 import com.bazaarflipper.market.CoflnetBazaarSource
 import com.bazaarflipper.market.GuiBazaarMarketSource
 import com.bazaarflipper.market.HistoricalPriceBaselineCache
@@ -178,11 +180,32 @@ object BazaarClientController {
         },
         taxRateProvider = { BazaarFlipperClient.config.effectiveTaxRate },
         taxTierProvider = { BazaarFlipperClient.config.bazaarFlipperUpgrade },
+        budgetFractionOfPurseProvider = { BazaarFlipperClient.config.budgetFractionOfPurse },
         dynamicSlotScalingEnabledProvider = { BazaarFlipperClient.config.dynamicSlotScalingEnabled },
         earlyPartialBuyHarvestEnabledProvider = { BazaarFlipperClient.config.earlyPartialBuyHarvestEnabled },
         partialHarvestMinCoinsProvider = { BazaarFlipperClient.config.partialHarvestMinCoins },
         timedStopLossEscapeMinutesProvider = { BazaarFlipperClient.config.timedStopLossEscapeMinutes },
         maxSessionStopLossCoinsProvider = { BazaarFlipperClient.config.maxSessionStopLossCoins },
+        baselineReadyProvider = { candidate ->
+            val cfg = BazaarFlipperClient.config
+            if (!cfg.spikeRejectionEnabled) {
+                true
+            } else if (historicalBaselines.hasBaselineOrExhausted(candidate.itemId)) {
+                true
+            } else {
+                historicalBaselines.requestRefreshTargets(
+                    targets = listOf(
+                        BaselineFetchTarget(
+                            canonicalId = candidate.itemId,
+                            coflnetTag = candidate.rawProductId ?: candidate.itemId,
+                        ),
+                    ),
+                    coflnetBaseUrl = cfg.coflnetApiBaseUrl,
+                    onUpdated = { recomputeAnalysis() },
+                )
+                false
+            }
+        },
         maxRelistLossPercentProvider = { BazaarFlipperClient.config.maxRelistLossPercent },
         maxActiveOrdersPerItemProvider = { BazaarFlipperClient.config.maxActiveOrdersPerItem },
         maxSingleItemPursePercentProvider = { BazaarFlipperClient.config.maxSingleItemPursePercent },
@@ -650,8 +673,8 @@ object BazaarClientController {
         }
         val realizedMultipliers = profitLedger.itemProfitScoreMultipliers()
         val observedFillMin = automation.orderTracker.observedFillMinutesByItem()
-        val freshBaselines = if (effectiveCfg.spikeRejectionEnabled) {
-            historicalBaselines.snapshotFreshBaselines()
+        val activeBaselines = if (effectiveCfg.spikeRejectionEnabled) {
+            historicalBaselines.snapshotActiveBaselines()
         } else {
             emptyMap()
         }
@@ -665,16 +688,34 @@ object BazaarClientController {
             portfolioCapitalCoins = totalPortfolioCapital(),
             realizedProfitMultipliers = realizedMultipliers,
             observedFillMinutesByItem = observedFillMin,
-            historicalBaselines = freshBaselines,
+            historicalBaselines = activeBaselines,
         )
         analysisRef.set(analysis)
-        if (effectiveCfg.spikeRejectionEnabled && analysis.passingCandidates.isNotEmpty()) {
-            val topIds = analysis.passingCandidates.take(15).map { it.itemId }
-            historicalBaselines.requestRefreshForTopItems(
-                itemIds = topIds,
-                coflnetBaseUrl = effectiveCfg.coflnetApiBaseUrl,
-                onUpdated = { recomputeAnalysis() },
-            )
+        if (effectiveCfg.spikeRejectionEnabled) {
+            val activeIds = automation.activeOrderItemIdsSnapshot()
+            val targets = ArrayList<BaselineFetchTarget>()
+            val seen = HashSet<String>()
+            // 1. Prioritize actionable passing candidates (skipping items already in open orders so
+            //    17-24 open slots never crowd out lower-ranked buy candidates).
+            for (cand in analysis.passingCandidates) {
+                if (cand.itemId in activeIds || !seen.add(cand.itemId)) continue
+                targets.add(BaselineFetchTarget(cand.itemId, cand.rawProductId ?: cand.itemId))
+                if (targets.size >= 30) break
+            }
+            // 2. Also refresh any previously rejected OVERHEATED_SPIKE items whose 4h baseline went stale.
+            for (rej in analysis.rejectedQuotes) {
+                if (FilterRejectionReason.OVERHEATED_SPIKE !in rej.allReasons) continue
+                val id = rej.quote.itemId
+                if (!seen.add(id)) continue
+                targets.add(BaselineFetchTarget(id, rej.quote.rawProductId ?: id))
+            }
+            if (targets.isNotEmpty()) {
+                historicalBaselines.requestRefreshTargets(
+                    targets = targets,
+                    coflnetBaseUrl = effectiveCfg.coflnetApiBaseUrl,
+                    onUpdated = { recomputeAnalysis() },
+                )
+            }
         }
     }
 

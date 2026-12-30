@@ -222,7 +222,12 @@ object FlipHudOverlay {
             }
             HudBoxId.ACTIVE_ORDERS -> {
                 val lines = ArrayList<Pair<String, Int>>(4)
-                lines.add("Orders: ${autoStatus.activeOrdersCount}/${cfg.maxActiveOrders} (${cfg.flipSpeed})" to palette.accent)
+                val ordersHeader = if (cfg.dynamicSlotScalingEnabled) {
+                    "Orders: ${autoStatus.activeOrdersCount}/${cfg.bazaarFlipperUpgrade.maxBazaarOrderSlots} (auto · ${cfg.flipSpeed})"
+                } else {
+                    "Orders: ${autoStatus.activeOrdersCount}/${cfg.effectiveMaxActiveOrders} (${cfg.flipSpeed})"
+                }
+                lines.add(ordersHeader to palette.accent)
                 when {
                     autoStatus.dailyLimitPaused -> lines.add("Daily limit reached" to palette.warning)
                     autoStatus.marketDataStale -> lines.add("Market data stale (buys paused)" to palette.staleData)

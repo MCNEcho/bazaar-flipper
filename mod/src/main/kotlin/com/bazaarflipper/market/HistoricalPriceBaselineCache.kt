@@ -32,6 +32,11 @@ data class HistoricalPriceBaseline(
     val fetchedAtEpochMs: Long,
 )
 
+data class BaselineFetchTarget(
+    val canonicalId: String,
+    val coflnetTag: String = canonicalId,
+)
+
 @Serializable
 private data class PersistedBaselineCache(
     val baselines: Map<String, HistoricalPriceBaseline> = emptyMap(),
@@ -50,6 +55,7 @@ private data class PersistedBaselineCache(
 class HistoricalPriceBaselineCache(
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val cacheTtlMs: Long = DEFAULT_CACHE_TTL_MS,
+    private val maxStaleAgeMs: Long = DEFAULT_MAX_STALE_AGE_MS,
     private val maxFetchesPerMinute: Int = DEFAULT_MAX_FETCHES_PER_MINUTE,
     private val fetcher: ((baseUrl: String, itemId: String) -> String?)? = null,
     private val onLog: (level: String, message: String) -> Unit = { _, _ -> },
@@ -74,6 +80,7 @@ class HistoricalPriceBaselineCache(
 
     companion object {
         const val DEFAULT_CACHE_TTL_MS = 4L * 3_600_000L
+        const val DEFAULT_MAX_STALE_AGE_MS = 24L * 3_600_000L
         const val DEFAULT_FAILURE_BACKOFF_MS = 30L * 60_000L
         const val DEFAULT_MAX_FETCHES_PER_MINUTE = 8
         const val MIN_VALID_SAMPLES = 4
@@ -157,9 +164,10 @@ class HistoricalPriceBaselineCache(
         val raw = runCatching { Files.readString(path, StandardCharsets.UTF_8) }.getOrNull() ?: return
         val parsed = runCatching { JSON.decodeFromString<PersistedBaselineCache>(raw) }.getOrNull() ?: return
         val now = clockMs()
+        val effectiveMaxAge = maxOf(cacheTtlMs, maxStaleAgeMs)
         synchronized(lock) {
             for ((k, v) in parsed.baselines) {
-                if (now - v.fetchedAtEpochMs < cacheTtlMs && v.medianBuy7d.isFinite() && v.medianBuy7d > 0.0) {
+                if (now - v.fetchedAtEpochMs < effectiveMaxAge && v.medianBuy7d.isFinite() && v.medianBuy7d > 0.0) {
                     baselines[k.uppercase(Locale.ROOT)] = v
                 }
             }
@@ -169,6 +177,7 @@ class HistoricalPriceBaselineCache(
     fun putBaseline(baseline: HistoricalPriceBaseline) {
         synchronized(lock) {
             baselines[baseline.itemId.uppercase(Locale.ROOT)] = baseline
+            failedRetryAfterMs.remove(baseline.itemId.uppercase(Locale.ROOT))
         }
     }
 
@@ -183,31 +192,77 @@ class HistoricalPriceBaselineCache(
         out
     }
 
+    /**
+     * Returns all usable baselines (including >4h stale ones up to [maxStaleAgeMs]) so expired
+     * spike protections stay active while a background refetch runs or if Coflnet is temporarily down.
+     */
+    fun snapshotActiveBaselines(nowMs: Long = clockMs()): Map<String, HistoricalPriceBaseline> = synchronized(lock) {
+        if (baselines.isEmpty()) return emptyMap()
+        val effectiveMaxAge = maxOf(cacheTtlMs, maxStaleAgeMs)
+        val out = LinkedHashMap<String, HistoricalPriceBaseline>()
+        for ((k, v) in baselines) {
+            if (nowMs - v.fetchedAtEpochMs < effectiveMaxAge) {
+                out[k] = v
+            }
+        }
+        out
+    }
+
+    /**
+     * Returns true if [canonicalId] either has an active baseline OR has already been queried
+     * recently (and returned no usable history / failed), so cold-start buys wait for the initial
+     * fetch instead of buying unchecked while still failing open if Coflnet is down or lacks data.
+     */
+    fun hasBaselineOrExhausted(canonicalId: String, nowMs: Long = clockMs()): Boolean {
+        val id = canonicalId.trim().uppercase(Locale.ROOT)
+        if (id.isEmpty()) return true
+        val effectiveMaxAge = maxOf(cacheTtlMs, maxStaleAgeMs)
+        synchronized(lock) {
+            val existing = baselines[id]
+            if (existing != null && nowMs - existing.fetchedAtEpochMs < effectiveMaxAge) return true
+            val retryAfter = failedRetryAfterMs[id]
+            return retryAfter != null && nowMs < retryAfter
+        }
+    }
+
     fun requestRefreshForTopItems(
         itemIds: List<String>,
         coflnetBaseUrl: String = "https://sky.coflnet.com",
         onUpdated: () -> Unit = {},
     ) {
-        if (itemIds.isEmpty() || fetchExecutor.isShutdown) return
+        requestRefreshTargets(
+            targets = itemIds.map { BaselineFetchTarget(canonicalId = it, coflnetTag = it) },
+            coflnetBaseUrl = coflnetBaseUrl,
+            onUpdated = onUpdated,
+        )
+    }
+
+    fun requestRefreshTargets(
+        targets: List<BaselineFetchTarget>,
+        coflnetBaseUrl: String = "https://sky.coflnet.com",
+        onUpdated: () -> Unit = {},
+    ) {
+        if (targets.isEmpty() || fetchExecutor.isShutdown) return
         val now = clockMs()
-        val toFetch = ArrayList<String>()
+        val toFetch = ArrayList<BaselineFetchTarget>()
         synchronized(lock) {
             while (recentFetchTimestampsMs.isNotEmpty() && now - recentFetchTimestampsMs.first() >= 60_000L) {
                 recentFetchTimestampsMs.removeFirst()
             }
             val budget = (maxFetchesPerMinute - recentFetchTimestampsMs.size).coerceAtLeast(0)
             if (budget <= 0) return
-            for (rawId in itemIds) {
+            for (rawTarget in targets) {
                 if (toFetch.size >= budget) break
-                val id = rawId.trim().uppercase(Locale.ROOT)
-                if (id.isEmpty() || id in inFlight) continue
-                val existing = baselines[id]
+                val canonicalId = rawTarget.canonicalId.trim().uppercase(Locale.ROOT)
+                val tag = rawTarget.coflnetTag.trim().uppercase(Locale.ROOT).ifEmpty { canonicalId }
+                if (canonicalId.isEmpty() || canonicalId in inFlight) continue
+                val existing = baselines[canonicalId]
                 if (existing != null && now - existing.fetchedAtEpochMs < cacheTtlMs) continue
-                val retryAfter = failedRetryAfterMs[id]
+                val retryAfter = failedRetryAfterMs[canonicalId]
                 if (retryAfter != null && now < retryAfter) continue
-                inFlight.add(id)
+                inFlight.add(canonicalId)
                 recentFetchTimestampsMs.addLast(now)
-                toFetch.add(id)
+                toFetch.add(BaselineFetchTarget(canonicalId = canonicalId, coflnetTag = tag))
             }
         }
         if (toFetch.isEmpty()) return
@@ -215,9 +270,11 @@ class HistoricalPriceBaselineCache(
         val base = coflnetBaseUrl.trim().trimEnd('/')
         fetchExecutor.execute {
             var anyUpdated = false
-            for (id in toFetch) {
+            for (target in toFetch) {
+                val id = target.canonicalId
+                var updatedThisItem = false
                 try {
-                    val body = fetcher?.invoke(base, id) ?: fetchWeekHistoryHttp(base, id)
+                    val body = fetcher?.invoke(base, target.coflnetTag) ?: fetchWeekHistoryHttp(base, target.coflnetTag)
                     if (body != null) {
                         val parsed = parseHistoryResponse(id, body, clockMs())
                         if (parsed != null) {
@@ -226,6 +283,7 @@ class HistoricalPriceBaselineCache(
                                 failedRetryAfterMs.remove(id)
                             }
                             anyUpdated = true
+                            updatedThisItem = true
                         } else {
                             synchronized(lock) {
                                 failedRetryAfterMs[id] = clockMs() + DEFAULT_FAILURE_BACKOFF_MS
@@ -240,16 +298,19 @@ class HistoricalPriceBaselineCache(
                     synchronized(lock) {
                         failedRetryAfterMs[id] = clockMs() + DEFAULT_FAILURE_BACKOFF_MS
                     }
-                    onLog("DEBUG", "7d history fetch failed for $id: ${ex.message}")
+                    onLog("DEBUG", "7d history fetch failed for $id (tag=${target.coflnetTag}): ${ex.message}")
                 } finally {
                     synchronized(lock) {
                         inFlight.remove(id)
                     }
                 }
+                // Notify incrementally per item so cold-start items don't wait behind 8×10s timeouts.
+                if (updatedThisItem) {
+                    onUpdated()
+                }
             }
             if (anyUpdated) {
                 persistQuietly()
-                onUpdated()
             }
         }
     }

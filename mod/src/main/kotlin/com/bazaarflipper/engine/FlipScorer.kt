@@ -964,6 +964,7 @@ object FlipScorer {
                 buyOrderLevels = quote.buyOrderLevels.take(5),
                 sellOfferLevels = quote.sellOfferLevels.take(5),
                 rootCategory = rootCat,
+                rawProductId = quote.rawProductId,
             )
         } else {
             null

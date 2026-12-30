@@ -1,7 +1,7 @@
 package com.bazaarflipper.client
 
 import com.bazaarflipper.config.BazaarTaxTier
-import kotlin.math.ceil
+import kotlin.math.floor
 
 /**
  * Computes effective Bazaar order slot limits for placing new BUY orders while preserving
@@ -21,7 +21,8 @@ object DynamicSlotScaler {
      *   (bounded by the Bazaar Tax Tier total slot limit).
      * - When `dynamicEnabled == true`: scales up to `tierMax - reservedSellHeadroom` (11 / 17 / 24)
      *   so Tier I / Tier II players automatically utilize their extra slots while keeping 3–4 slots
-     *   strictly free for SELL offers and claims.
+     *   strictly free for SELL offers and claims. Scaling past `configuredMaxOrders` requires enough
+     *   spendable purse for at least one full target-sized order (`floor(spendablePurse / targetOrderBudgetCoins)`).
      */
     fun effectiveMaxTotalOrdersForNewBuy(
         taxTier: BazaarTaxTier,
@@ -38,16 +39,16 @@ object DynamicSlotScaler {
 
         val safeCeiling = (tierMax - reservedSellHeadroom(taxTier)).coerceAtLeast(1)
         val activeTotal = (activeBuyCount + activeSellCount).coerceAtLeast(0)
-        // If we know spendable purse & per-order budget, allow as many additional BUYs as cash can fund,
-        // never exceeding safeCeiling and never dipping below manualCap when cash allows.
+        // Only scale past manualCap when spendable purse can fund full target-sized orders;
+        // prevents tiny leftover cash (e.g. 1M on a 50M budget) from filling slots with dust orders.
         val purseDrivenCap = if (
             spendablePurse != null &&
             spendablePurse.isFinite() &&
-            spendablePurse > 0.0 &&
+            spendablePurse >= 0.0 &&
             targetOrderBudgetCoins.isFinite() &&
             targetOrderBudgetCoins > 0.0
         ) {
-            val additionalFundable = ceil(spendablePurse / targetOrderBudgetCoins).toInt().coerceAtLeast(1)
+            val additionalFundable = floor(spendablePurse / targetOrderBudgetCoins).toInt().coerceAtLeast(0)
             (activeTotal + additionalFundable).coerceIn(minOf(manualCap, safeCeiling), safeCeiling)
         } else {
             safeCeiling

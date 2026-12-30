@@ -1207,7 +1207,7 @@ class ModernSettingsScreen(
         val obsFill = BazaarClientController.automation.orderTracker.observedFillMinutesByItem()
         val pulses = BazaarClientController.marketPulseTracker.allPulses()
         val portfolio = BazaarClientController.totalPortfolioCapital()
-        val baselines = BazaarClientController.historicalBaselines.snapshotFreshBaselines()
+        val baselines = BazaarClientController.historicalBaselines.snapshotActiveBaselines()
         previewAnalysis = if (snap != null) {
             val effectiveCfg = session.currentConfig.toLegacyModConfig()
             FlipScorer.analyzeFlips(

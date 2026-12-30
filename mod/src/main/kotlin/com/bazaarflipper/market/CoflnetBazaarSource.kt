@@ -108,6 +108,9 @@ class CoflnetBazaarSource(
                 nearTopSellOrders = nearTopSellOrders,
                 nearTopBuyUnits = nearTopBuyUnits,
                 nearTopSellUnits = nearTopSellUnits,
+                buyMovingWeek = buyMovingWeek,
+                sellMovingWeek = sellMovingWeek,
+                rawProductId = productId,
             )
             return quote to tsEpochMs
         }

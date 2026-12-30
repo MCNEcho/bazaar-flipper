@@ -14,12 +14,18 @@ import com.bazaarflipper.config.storage.ConfigStore
 import com.bazaarflipper.engine.FilterRejectionReason
 import com.bazaarflipper.engine.FlipCandidate
 import com.bazaarflipper.engine.FlipScorer
+import com.bazaarflipper.market.BaselineFetchTarget
 import com.bazaarflipper.market.BazaarQuote
+import com.bazaarflipper.market.CoflnetBazaarSource
 import com.bazaarflipper.market.HistoricalPriceBaseline
 import com.bazaarflipper.market.HistoricalPriceBaselineCache
+import com.bazaarflipper.market.HybridMarketSource
+import com.bazaarflipper.market.HypixelBazaarApiSource
 import com.bazaarflipper.market.MarketPulseTracker
 import com.bazaarflipper.market.MarketSnapshot
+import com.bazaarflipper.market.MarketSource
 import com.bazaarflipper.market.OrderBookLevel
+import com.bazaarflipper.config.MarketSourceMode
 import com.bazaarflipper.profit.OrderJournal
 import com.bazaarflipper.profit.OrderJournalEventType
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -100,17 +106,28 @@ class V030Phase2ThroughputExitsAndSpikeDefenseTest {
         journal.recordRollback("SELL", "Recombobulator 3000", 1, 9_999_999.0, nowMs)
         assertEquals(firstSell.orderId, journal.activeOrderProgress("SELL", "Recombobulator 3000")?.orderId)
 
-        // (b) Missing manually cancelled BUY is pruned past grace window, while fresh BUY stays intact.
+        // (b) Missing manually cancelled BUY requires 2-scan confirmation (never drops on 1st screen-before-chat frame!),
+        // then prunes past grace window while fresh BUY stays intact.
         nowMs = 20_000L
         journal.recordPlaced("BUY", "Fuming Potato Book", 5, 1_400_000.0, nowMs)
         nowMs = 35_000L
         journal.recordPlaced("BUY", "Hydra Heart", 3, 900_000.0, nowMs)
-        val pruned = journal.pruneMissingOrders(
+        val firstScanPruned = journal.pruneMissingOrders(
             liveKeys = setOf("SELL:RECOMBOBULATOR_3000"),
             nowMs = 36_000L,
             graceMs = 10_000L,
+            containerId = 10,
         )
-        assertEquals(1, pruned, "Only old missing BUY should be pruned; fresh BUY inside 10s grace stays")
+        assertEquals(0, firstScanPruned, "First missing scan must NOT prune prematurely (screen-before-chat safety)")
+        assertNotNull(journal.activeOrderProgress("BUY", "Fuming Potato Book"))
+
+        val secondScanPruned = journal.pruneMissingOrders(
+            liveKeys = setOf("SELL:RECOMBOBULATOR_3000"),
+            nowMs = 37_000L,
+            graceMs = 10_000L,
+            containerId = 11,
+        )
+        assertEquals(1, secondScanPruned, "Second confirming scan (reopened container) prunes old missing BUY; fresh BUY stays")
         assertNull(journal.activeOrderProgress("BUY", "Fuming Potato Book"))
         assertNotNull(journal.activeOrderProgress("BUY", "Hydra Heart"))
         assertTrue(journal.recentEventsSnapshot().any { it.type == OrderJournalEventType.CANCELLED && it.reason == "PRUNED_MISSING" })
@@ -213,9 +230,9 @@ class V030Phase2ThroughputExitsAndSpikeDefenseTest {
         assertEquals(17, DynamicSlotScaler.effectiveMaxTotalOrdersForNewBuy(BazaarTaxTier.TIER_1, 8, dynamicEnabled = true))
         assertEquals(24, DynamicSlotScaler.effectiveMaxTotalOrdersForNewBuy(BazaarTaxTier.TIER_2, 8, dynamicEnabled = true))
 
-        // Purse-gated scaling: with 25M spendable purse, 10M target order budget, and 8 active orders on TIER_2 -> allows up to 11
+        // Purse-gated scaling: with 25M spendable purse, 10M target order budget, and 8 active orders on TIER_2 -> floor(25/10)=2 -> 10
         assertEquals(
-            11,
+            10,
             DynamicSlotScaler.effectiveMaxTotalOrdersForNewBuy(
                 taxTier = BazaarTaxTier.TIER_2,
                 configuredMaxOrders = 8,
@@ -224,6 +241,19 @@ class V030Phase2ThroughputExitsAndSpikeDefenseTest {
                 activeSellCount = 3,
                 spendablePurse = 25_000_000.0,
                 targetOrderBudgetCoins = 10_000_000.0,
+            ),
+        )
+        // Finding #5: leftover 1M cash on a 50M budget with 20 active orders must NOT allow order #21!
+        assertEquals(
+            20,
+            DynamicSlotScaler.effectiveMaxTotalOrdersForNewBuy(
+                taxTier = BazaarTaxTier.TIER_2,
+                configuredMaxOrders = 8,
+                dynamicEnabled = true,
+                activeBuyCount = 12,
+                activeSellCount = 8,
+                spendablePurse = 1_000_000.0,
+                targetOrderBudgetCoins = 50_000_000.0,
             ),
         )
 
@@ -324,10 +354,31 @@ class V030Phase2ThroughputExitsAndSpikeDefenseTest {
         val harvestAction = engine.tick(ordersBase.copy(containerId = 42, activeOrders = listOf(partialBuy)), false)
         assertTrue(harvestAction is AutomationAction.ClickSlot && harvestAction.slotIndex == 19, "Expected early harvest click, got $harvestAction")
 
-        // (d) Second scan on same orderId (even if still partially claimable) -> NEVER harvests twice!
+        // (d) Finding #8: if the click failed (no BuyClaimed chat), we do NOT spam immediately (60s backoff),
+        //     but after 65s the order is STILL eligible to retry!
         nowMs += 2_000L
-        val secondAction = engine.tick(ordersBase.copy(containerId = 43, activeOrders = listOf(partialBuy)), false)
-        assertEquals(AutomationAction.None, secondAction, "Order must be harvested at most once per orderId")
+        assertEquals(AutomationAction.None, engine.tick(ordersBase.copy(containerId = 43, activeOrders = listOf(partialBuy)), false))
+        nowMs += 65_000L
+        engine.startAutoFlipPortfolio { emptyList() }
+        engine.tick(null, false)
+        nowMs += 100L
+        val retryHarvest = engine.tick(ordersBase.copy(containerId = 44, activeOrders = listOf(partialBuy)), false)
+        assertTrue(retryHarvest is AutomationAction.ClickSlot && retryHarvest.slotIndex == 19, "Failed click must remain retryable after cooldown")
+
+        // (e) Real BuyClaimed chat arrives -> records claimedQuantity=2 in OrderJournal & queues immediate SELL!
+        engine.onChatMessage("[Bazaar] Claimed 2x Fuming Potato Book worth 2,800,000 coins bought for 1,400,000 each!")
+        assertEquals(2, engine.orderJournal.activeOrderProgress("BUY", "Fuming Potato Book")?.claimedQuantity)
+
+        // (f) Even after stop() + startAutoFlipPortfolio() and 4m more idle with more fills (4/10),
+        //     OrderJournal.claimedQuantity > 0 permanently blocks a 2nd early harvest on this order!
+        engine.stop("restart test")
+        nowMs += 240_000L
+        val moreFilledPartial = partialBuy.copy(filledAmount = 4)
+        engine.startAutoFlipPortfolio { emptyList() }
+        engine.tick(null, false)
+        nowMs += 100L
+        val afterRestartAction = engine.tick(ordersBase.copy(containerId = 45, activeOrders = listOf(moreFilledPartial)), false)
+        assertEquals(AutomationAction.None, afterRestartAction, "Per-order harvest cap must survive stop/restart once claimed")
     }
 
     @Test
@@ -415,9 +466,81 @@ class V030Phase2ThroughputExitsAndSpikeDefenseTest {
         val expectedLoss = (1_000_000.0 - 900_000.0 * 0.99) * 10.0
         assertEquals(expectedLoss, engine.sessionStopLossEscapeSpent(), 1.0)
 
-        // Cooldown rejection rolls back -> sessionStopLossEscapeSpent must refund back to 0.0!
+        // Cooldown rejection rolls back (definitive rejection) -> sessionStopLossEscapeSpent must refund back to 0.0!
         engine.onChatMessage("[Bazaar] Placing orders is on cooldown for up to 1 minute!")
         assertEquals(0.0, engine.sessionStopLossEscapeSpent(), 1e-6)
+
+        // (f) Finding #3 & late-restore: missing-on-Manage-Orders rollback saves for late restore;
+        //     late Sell Offer Setup! recharges escape reservation; cancelling unsold SELL refunds it;
+        //     relisting under 5M cap works without double-charging; SellClaimed locks in realized loss!
+        engine.stop("reset2")
+        engine.orderJournal.recordStopLossHeld("Null Ovoid", 900_000.0, "Underwater", nowMs - 65L * 60_000L)
+        engine.startSellOffer("Null Ovoid", customUnitPrice = 900_000.0)
+        nowMs += 100L
+        assertTrue(engine.tick(confirmScreen, false) is AutomationAction.ClickSlot)
+        assertEquals(expectedLoss, engine.sessionStopLossEscapeSpent(), 1.0)
+        // Confirm times out (>3s) -> closes screen -> checks Manage Orders where order is missing for >3s -> rollback(saveForLateRestore=true)!
+        nowMs += 3_500L
+        assertEquals(AutomationAction.CloseScreen, engine.tick(confirmScreen, false))
+        nowMs += 100L
+        engine.tick(ordersBase.copy(containerId = 58, activeOrders = emptyList()), false)
+        nowMs += 3_500L
+        engine.tick(ordersBase.copy(containerId = 59, activeOrders = emptyList()), false)
+        assertEquals(0.0, engine.sessionStopLossEscapeSpent(), 1e-6, "Missing-order rollback must release escape reservation")
+
+        // Late Sell Offer Setup! arrives -> restores order AND recharges escape reservation!
+        engine.onChatMessage("[Bazaar] Sell Offer Setup! 10x Null Ovoid for 9,000,000 coins")
+        assertEquals(expectedLoss, engine.sessionStopLossEscapeSpent(), 1.0, "Late setup restore must recharge escape reservation")
+
+        // Manual/auto cancel of that unsold escaped SELL releases its reservation so relist doesn't double-charge!
+        engine.onChatMessage("[Bazaar] Cancelled! Refunded 10x Null Ovoid from cancelling Sell Offer!")
+        assertEquals(0.0, engine.sessionStopLossEscapeSpent(), 1e-6, "Cancelling unsold escaped SELL must release its reservation")
+
+        // Relist and fill -> SellClaimed converts reservation into realized escape loss!
+        engine.startSellOffer("Null Ovoid", customUnitPrice = 900_000.0)
+        nowMs += 100L
+        assertTrue(engine.tick(confirmScreen, false) is AutomationAction.ClickSlot)
+        engine.onChatMessage("[Bazaar] Sell Offer Setup! 10x Null Ovoid for 9,000,000 coins")
+        engine.onChatMessage("[Bazaar] Claimed 8,910,000 coins from selling 10x Null Ovoid at 900,000 each!")
+        assertEquals(expectedLoss, engine.sessionStopLossEscapeSpent(), 1.0, "Realized escape loss stays accounted after SellClaimed")
+
+        // (g) Finding #4: extra inventory qty or 1% price buffer exceeding -15% floor blocks escape cancel so items aren't stranded!
+        var extraInv = 20
+        val strandGuardEngine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            outbidRelistCooldownSecProvider = { 45L },
+            maxRelistLossPercentProvider = { 5.0 },
+            timedStopLossEscapeMinutesProvider = { 60 },
+            maxSessionStopLossCoinsProvider = { 2_000_000.0 }, // 10 units = 1.09M (fits), but 10+20=30 units = 3.27M (> 2M cap!)
+            taxRateProvider = { 0.01 },
+            itemCostBasisProvider = { 1_000_000.0 },
+            inventoryItemCountProvider = { extraInv },
+            marketTopPriceProvider = { side, _ -> if (side == "SELL") 900_000.0 else 850_000.0 },
+            marketQuoteProvider = {
+                BazaarQuote(
+                    itemId = "NULL_OVOID",
+                    displayName = "Null Ovoid",
+                    buyOrderPrice = 850_000.0,
+                    sellOfferPrice = 900_000.0,
+                    buyVolumePerHour = 100.0,
+                    sellVolumePerHour = 100.0,
+                    buyOrderCount = 10,
+                    sellOrderCount = 10,
+                    sellOfferLevels = listOf(OrderBookLevel(900_000.0, 50L, 4), OrderBookLevel(1_050_000.0, 20L, 2)),
+                )
+            },
+        )
+        strandGuardEngine.orderTracker.recordOrderPlaced("SELL", "Null Ovoid", 1_050_000.0, 10, nowMs - 65L * 60_000L)
+        strandGuardEngine.orderJournal.recordStopLossHeld("Null Ovoid", 900_000.0, "Underwater", nowMs - 65L * 60_000L)
+        strandGuardEngine.startAutoFlipPortfolio { emptyList() }
+        strandGuardEngine.tick(null, false)
+        nowMs += 100L
+        assertEquals(
+            AutomationAction.None,
+            strandGuardEngine.tick(ordersBase.copy(containerId = 60, activeOrders = listOf(restingSell)), false),
+            "Must NOT cancel escape SELL when order + extra inventory exceeds session cap",
+        )
     }
 
     @Test
@@ -579,5 +702,115 @@ class V030Phase2ThroughputExitsAndSpikeDefenseTest {
         assertTrue(loaded.filters.spikeRejectionEnabled)
         assertEquals(20.0, loaded.filters.maxSpikeAbove7dMedianPercent, 1e-6)
         store.close()
+    }
+
+    @Test
+    fun `7 Review regressions raw Coflnet tags, stale-while-revalidate baselines, cold-start hold, and hybrid movingWeek merge`() {
+        var nowMs = 1_767_000_000_000L
+
+        // (a) Finding #1: Hypixel API preserves raw productId (`ESSENCE_WITHER`, `MELON_BLOCK`) on canonical quotes
+        val hypixelJson = """
+            {
+              "success": true,
+              "lastUpdated": $nowMs,
+              "products": {
+                "ESSENCE_WITHER": {
+                  "quick_status": { "buyPrice": 3200.0, "sellPrice": 3000.0, "buyMovingWeek": 168000.0, "sellMovingWeek": 168000.0, "buyOrders": 20, "sellOrders": 20 },
+                  "buy_summary": [{"amount": 100, "pricePerUnit": 3200.0, "orders": 2}],
+                  "sell_summary": [{"amount": 100, "pricePerUnit": 3000.0, "orders": 2}]
+                },
+                "MELON_BLOCK": {
+                  "quick_status": { "buyPrice": 60.0, "sellPrice": 50.0, "buyMovingWeek": 168000.0, "sellMovingWeek": 168000.0, "buyOrders": 20, "sellOrders": 20 },
+                  "buy_summary": [{"amount": 100, "pricePerUnit": 60.0, "orders": 2}],
+                  "sell_summary": [{"amount": 100, "pricePerUnit": 50.0, "orders": 2}]
+                }
+              }
+            }
+        """.trimIndent()
+        val parsedSnap = HypixelBazaarApiSource.parseBazaarResponse(hypixelJson, nowMs)
+        val essenceQuote = parsedSnap.quotes.values.first { it.rawProductId == "ESSENCE_WITHER" }
+        val melonQuote = parsedSnap.quotes.values.first { it.rawProductId == "MELON_BLOCK" }
+        assertEquals("ESSENCE_WITHER", essenceQuote.rawProductId)
+        assertEquals("MELON_BLOCK", melonQuote.rawProductId)
+
+        // Baseline cache fetches using raw Coflnet tag (`MELON_BLOCK`) and stores under canonical ID!
+        val requestedTags = ArrayList<String>()
+        val sampleMelonHistory = """
+            [
+              {"buy": 52.0, "sell": 46.0, "timestamp": "2026-12-26T10:00:00"},
+              {"buy": 53.0, "sell": 46.2, "timestamp": "2026-12-27T10:00:00"},
+              {"buy": 51.0, "sell": 45.8, "timestamp": "2026-12-28T10:00:00"},
+              {"buy": 52.5, "sell": 46.5, "timestamp": "2026-12-29T10:00:00"}
+            ]
+        """.trimIndent()
+        val fetchLatch = CountDownLatch(1)
+        val cache = HistoricalPriceBaselineCache(
+            clockMs = { nowMs },
+            cacheTtlMs = 4L * 3_600_000L,
+            maxStaleAgeMs = 24L * 3_600_000L,
+            fetcher = { _, tag ->
+                requestedTags.add(tag)
+                if (tag == "MELON_BLOCK") sampleMelonHistory else null
+            },
+        )
+        assertFalse(cache.hasBaselineOrExhausted(melonQuote.itemId), "Cold start must hold before baseline fetch completes")
+        cache.requestRefreshTargets(
+            listOf(BaselineFetchTarget(canonicalId = melonQuote.itemId, coflnetTag = melonQuote.rawProductId!!)),
+        ) {
+            fetchLatch.countDown()
+        }
+        assertTrue(fetchLatch.await(3, TimeUnit.SECONDS))
+        assertEquals(listOf("MELON_BLOCK"), requestedTags, "Must query Coflnet with raw tag MELON_BLOCK, not renamed canonical ID")
+        assertTrue(cache.hasBaselineOrExhausted(melonQuote.itemId))
+        assertEquals(46.1, cache.snapshotActiveBaselines()[melonQuote.itemId]!!.medianBuy7d, 0.2)
+
+        // (b) Finding #2: After 5h (>4h TTL), snapshotActiveBaselines STILL keeps stale baseline active even if refetch fails!
+        nowMs += 5L * 3_600_000L
+        assertTrue(cache.snapshotFreshBaselines(nowMs).isEmpty(), "4h fresh view should be expired")
+        assertEquals(46.1, cache.snapshotActiveBaselines(nowMs)[melonQuote.itemId]!!.medianBuy7d, 0.2, "Active view must retain stale baseline while refreshing")
+        cache.shutdown()
+
+        // (c) Finding #7: HybridMarketSource merge preserves buyMovingWeek/sellMovingWeek & rawProductId when GUI quote wins,
+        //     and CoflnetBazaarSource populates movingWeek + rawProductId!
+        val freshApiEssence = essenceQuote.copy(capturedAtEpochMs = nowMs)
+        val guiOverlayQuote = freshApiEssence.copy(
+            buyOrderPrice = 3_010.0,
+            capturedAtEpochMs = nowMs + 1_000L,
+            buyMovingWeek = null,
+            sellMovingWeek = null,
+            rawProductId = null,
+        )
+        val apiSource = object : MarketSource {
+            override val sourceId = "api"
+            override fun latestSnapshot() = MarketSnapshot("api", nowMs, mapOf(freshApiEssence.itemId to freshApiEssence), nowMs)
+            override fun requestRefresh() {}
+        }
+        val guiSource = object : MarketSource {
+            override val sourceId = "gui"
+            override fun latestSnapshot() = MarketSnapshot("gui", nowMs + 1_000L, mapOf(freshApiEssence.itemId to guiOverlayQuote))
+            override fun requestRefresh() {}
+        }
+        val merged = HybridMarketSource(apiSource, guiSource, { MarketSourceMode.HYBRID }).latestSnapshot()!!
+        val mergedQuote = merged.quotes[essenceQuote.itemId]!!
+        assertEquals(3_010.0, mergedQuote.buyOrderPrice, 0.01)
+        assertEquals(168_000.0, mergedQuote.buyMovingWeek)
+        assertEquals(168_000.0, mergedQuote.sellMovingWeek)
+        assertEquals("ESSENCE_WITHER", mergedQuote.rawProductId)
+
+        val coflSnapJson = """
+            {
+              "productId": "ESSENCE_WITHER",
+              "buyPrice": 3000.0,
+              "sellPrice": 3200.0,
+              "buyMovingWeek": 168000.0,
+              "sellMovingWeek": 168000.0,
+              "buyOrdersCount": 20,
+              "sellOrdersCount": 20
+            }
+        """.trimIndent()
+        val (coflQuote, _) = CoflnetBazaarSource.parseSnapshot(coflSnapJson, nowMs)
+        assertEquals(168_000.0, coflQuote.buyMovingWeek)
+        assertEquals(168_000.0, coflQuote.sellMovingWeek)
+        assertEquals("ESSENCE_WITHER", coflQuote.rawProductId)
     }
 }
