@@ -127,6 +127,11 @@ class PrAFindingsRegressionTest {
             BazaarChatParser.parse("[Bazaar] Placing orders is on cooldown for up to 1 minute!"),
         )
 
+        assertEquals(
+            BazaarChatEvent.InstantSold(64, "Cobblestone", 12.8),
+            BazaarChatParser.parse("[Bazaar] Sold 64x Cobblestone for 12.8 coins!"),
+        )
+
         val ignoredLines = listOf(
             "[Bazaar] Claiming order...",
             "[Bazaar] Cancelling order...",
@@ -136,7 +141,6 @@ class PrAFindingsRegressionTest {
             "[Bazaar] Executing instant buy...",
             "[Bazaar] Bought 64x Cobblestone for 140.8 coins!",
             "[Bazaar] Executing instant sell...",
-            "[Bazaar] Sold 64x Cobblestone for 12.8 coins!",
         )
         for (line in ignoredLines) {
             assertEquals(BazaarChatEvent.Ignored, BazaarChatParser.parse(line), "Expected Ignored for: $line")

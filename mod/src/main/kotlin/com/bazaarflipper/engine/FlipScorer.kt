@@ -397,7 +397,12 @@ object FlipScorer {
         val realisticBuyRatePerHr: Double? = buyVolumePerHour?.let { if (it > 0.0) (it * buyCompShare) / buyWallFactor else 0.0 }
         val realisticSellRatePerHr: Double? = sellVolumePerHour?.let { if (it > 0.0) (it * sellCompShare) / sellWallFactor else 0.0 }
 
-        val maxOrderQtyLimit = config.orderSizeLimit.coerceIn(1, MAX_ORDER_QUANTITY).toDouble()
+        val itemMaxOrderQty = if (EssenceItems.isEssenceItem(quote.displayName, quote.itemId)) {
+            min(config.orderSizeLimit, EssenceItems.MAX_ORDER_QTY)
+        } else {
+            config.orderSizeLimit
+        }
+        val maxOrderQtyLimit = itemMaxOrderQty.coerceIn(1, MAX_ORDER_QUANTITY).toDouble()
         val budgetCap = if (entryBuyPrice > 0.0) floor(effectiveOrderBudget / entryBuyPrice) else 0.0
         val baseRecommendedQuantity = if (effectiveHourlyVolume != null && realisticBuyRatePerHr != null && realisticSellRatePerHr != null) {
             val volumeCap = max(1.0, floor(effectiveHourlyVolume * safeFillShare))

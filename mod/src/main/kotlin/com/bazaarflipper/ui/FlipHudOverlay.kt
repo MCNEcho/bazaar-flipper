@@ -245,7 +245,17 @@ object FlipHudOverlay {
             }
             HudBoxId.SESSION_PROFIT -> {
                 val lines = ArrayList<Pair<String, Int>>(4)
-                lines.add("Profit: ${BazaarClientController.formatCompact(profit.sessionRealizedProfit)} (${BazaarClientController.formatCompact(profit.realizedProfitPerHour)}/h)" to palette.bazaarProfit)
+                val profitCol = when {
+                    profit.sessionRealizedProfit < 0.0 -> palette.error
+                    profit.sessionRealizedProfit > 0.0 -> palette.bazaarProfit
+                    else -> palette.mutedText
+                }
+                val rateLabel = if (profit.activeRunSeconds >= 10.0) {
+                    "${BazaarClientController.formatSignedCompact(profit.realizedProfitPerHour)}/h"
+                } else {
+                    "0/h"
+                }
+                lines.add("Profit: ${BazaarClientController.formatSignedCompact(profit.sessionRealizedProfit)} ($rateLabel)" to profitCol)
                 lines.add("Est: ${BazaarClientController.formatCompact(pred.conservativeCoinsPerHour)}-${BazaarClientController.formatCompact(pred.optimisticCoinsPerHour)}/h" to palette.info)
                 val hrsLeft = profit.estimatedHoursToDailyLimit?.let { String.format(Locale.US, " ~%.1fh", it) } ?: ""
                 lines.add("Limit: ${BazaarClientController.formatCompact(profit.dailyLimitRemainingCoins)}$hrsLeft" to palette.mutedText)
