@@ -1102,6 +1102,9 @@ class ModernSettingsScreen(
                 freeInventorySlots = BazaarClientController.freeInventorySlots().takeIf { it >= 0 },
                 sessionSlowItemPenalties = BazaarClientController.automation.orderTracker.sessionItemScoreMultipliers(),
                 marketPulses = BazaarClientController.marketPulseTracker.allPulses(),
+                portfolioCapitalCoins = BazaarClientController.totalPortfolioCapital(),
+                realizedProfitMultipliers = BazaarClientController.profitLedger.itemProfitScoreMultipliers(),
+                observedFillMinutesByItem = BazaarClientController.automation.orderTracker.observedFillMinutesByItem(),
             )
         } else {
             BazaarClientController.latestAnalysis()

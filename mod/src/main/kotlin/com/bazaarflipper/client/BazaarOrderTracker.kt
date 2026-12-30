@@ -20,15 +20,33 @@ data class TrackedOrder(
     val recordedVolumeUtcDate: String = "",
 )
 
+data class ObservedFillTiming(
+    val buyAvgMinutes: Double?,
+    val buySampleCount: Int,
+    val sellAvgMinutes: Double?,
+    val sellSampleCount: Int,
+)
+
 data class SessionItemStats(
     var fillCount: Int = 0,
     var totalFillMs: Long = 0L,
+    var buyFillCount: Int = 0,
+    var totalBuyFillMs: Long = 0L,
+    var sellFillCount: Int = 0,
+    var totalSellFillMs: Long = 0L,
+    var lastFastSellFillAtMs: Long = 0L,
     var outbidCancelCount: Int = 0,
     var staleCancelCount: Int = 0,
     var lastOutcomeAtMs: Long = 0L,
 ) {
     val averageFillMs: Double?
         get() = if (fillCount > 0) totalFillMs.toDouble() / fillCount.toDouble() else null
+
+    val averageBuyFillMinutes: Double?
+        get() = if (buyFillCount > 0) (totalBuyFillMs.toDouble() / buyFillCount.toDouble()) / 60_000.0 else null
+
+    val averageSellFillMinutes: Double?
+        get() = if (sellFillCount > 0) (totalSellFillMs.toDouble() / sellFillCount.toDouble()) / 60_000.0 else null
 }
 
 class BazaarOrderTracker(
@@ -42,6 +60,8 @@ class BazaarOrderTracker(
     companion object {
         private const val OUTBID_THRESHOLD = 0.095
         const val SESSION_FEEDBACK_DECAY_MS = 25L * 60_000L
+        const val FAST_SELL_REBUY_WINDOW_MS = 5L * 60_000L
+        const val FAST_SELL_THRESHOLD_MS = 180_000L
 
         fun keyFor(side: String, itemName: String): String =
             "${side.trim().uppercase(Locale.ROOT)}:${GuiBazaarMarketSource.normalizeItemId(itemName)}"
@@ -85,6 +105,31 @@ class BazaarOrderTracker(
             if (!ref.isFinite() || ref > topSellPrice * 1.45) return false
             return true
         }
+
+        /**
+         * Symmetric thin level-1 BUY bait guard: detects a tiny fake high buy order placed >= 8%
+         * above level 2 on a liquid item so active BUY orders aren't needlessly cancelled & chased
+         * into bait and FlipScorer can penalize baited books.
+         */
+        fun isThinBuyBait(
+            topBuyPrice: Double,
+            secondBuyPrice: Double?,
+            unitsAhead: Long,
+            buyVolumePerHour: Double?,
+        ): Boolean {
+            if (secondBuyPrice == null || !topBuyPrice.isFinite() || topBuyPrice <= 0.0 || !secondBuyPrice.isFinite() || secondBuyPrice <= 0.0) {
+                return false
+            }
+            if (unitsAhead <= 0L || topBuyPrice <= secondBuyPrice * 1.08 || (topBuyPrice - secondBuyPrice) < 2.0) {
+                return false
+            }
+            val vol = buyVolumePerHour?.takeIf { it.isFinite() && it > 0.0 } ?: return false
+            if (vol < 30.0) return false
+            val queueWaitMin = (unitsAhead.toDouble() / vol) * 60.0
+            if (queueWaitMin >= 2.0) return false
+            val thinThreshold = maxOf(5L, (vol * 0.03).toLong())
+            return unitsAhead <= thinThreshold
+        }
     }
 
     @Synchronized
@@ -98,13 +143,21 @@ class BazaarOrderTracker(
         recordedVolumeUtcDate: String = "",
     ) {
         val key = keyFor(side, itemName)
+        val existing = trackedOrders[key]
+        // Preserve the older placedAtEpochMs when a second concurrent SELL is listed for the same item
+        // so claiming the older offer can never fabricate a fake instant-fill duration.
+        val effectivePlacedAt = if (existing != null && side.equals("SELL", ignoreCase = true)) {
+            minOf(existing.placedAtEpochMs, nowMs)
+        } else {
+            nowMs
+        }
         trackedOrders[key] = TrackedOrder(
             key = key,
             side = side.uppercase(Locale.ROOT),
             itemName = itemName.trim(),
             expectedPrice = expectedPrice,
             quantity = quantity,
-            placedAtEpochMs = nowMs,
+            placedAtEpochMs = effectivePlacedAt,
             recordedVolumeCoins = if (recordedVolumeCoins.isFinite() && recordedVolumeCoins > 0.0) recordedVolumeCoins else 0.0,
             recordedVolumeUtcDate = recordedVolumeUtcDate,
         )
@@ -150,8 +203,19 @@ class BazaarOrderTracker(
         val stats = itemStats.getOrPut(slug) { SessionItemStats() }
         resetExpiredStats(stats, nowMs)
         if (tracked != null) {
+            val fillMs = (nowMs - tracked.placedAtEpochMs).coerceAtLeast(0L)
             stats.fillCount++
-            stats.totalFillMs += (nowMs - tracked.placedAtEpochMs).coerceAtLeast(0L)
+            stats.totalFillMs += fillMs
+            if (side.equals("BUY", ignoreCase = true)) {
+                stats.buyFillCount++
+                stats.totalBuyFillMs += fillMs
+            } else if (side.equals("SELL", ignoreCase = true)) {
+                stats.sellFillCount++
+                stats.totalSellFillMs += fillMs
+                if (fillMs <= FAST_SELL_THRESHOLD_MS) {
+                    stats.lastFastSellFillAtMs = nowMs
+                }
+            }
             if (stats.outbidCancelCount > 0) {
                 stats.outbidCancelCount--
             }
@@ -205,6 +269,11 @@ class BazaarOrderTracker(
         if (stats.lastOutcomeAtMs > 0L && nowMs - stats.lastOutcomeAtMs >= SESSION_FEEDBACK_DECAY_MS) {
             stats.fillCount = 0
             stats.totalFillMs = 0L
+            stats.buyFillCount = 0
+            stats.totalBuyFillMs = 0L
+            stats.sellFillCount = 0
+            stats.totalSellFillMs = 0L
+            stats.lastFastSellFillAtMs = 0L
             stats.outbidCancelCount = 0
             stats.staleCancelCount = 0
         }
@@ -212,6 +281,28 @@ class BazaarOrderTracker(
 
     fun sessionItemStats(itemName: String): SessionItemStats? =
         itemStats[GuiBazaarMarketSource.normalizeItemId(itemName)]
+
+    @Synchronized
+    fun observedFillMinutesByItem(nowMs: Long = clockMs()): Map<String, ObservedFillTiming> {
+        if (itemStats.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<String, ObservedFillTiming>()
+        for ((slug, stats) in itemStats) {
+            if (stats.lastOutcomeAtMs <= 0L || nowMs - stats.lastOutcomeAtMs >= SESSION_FEEDBACK_DECAY_MS) continue
+            val buyMin = stats.averageBuyFillMinutes
+            val sellMin = stats.averageSellFillMinutes
+            if (buyMin != null || sellMin != null) {
+                val timing = ObservedFillTiming(
+                    buyAvgMinutes = buyMin,
+                    buySampleCount = stats.buyFillCount,
+                    sellAvgMinutes = sellMin,
+                    sellSampleCount = stats.sellFillCount,
+                )
+                out[slug] = timing
+                out[slug.lowercase(Locale.ROOT)] = timing
+            }
+        }
+        return out
+    }
 
     @Synchronized
     fun sessionItemScoreMultipliers(nowMs: Long = clockMs()): Map<String, Double> {
@@ -238,8 +329,17 @@ class BazaarOrderTracker(
                 }
                 else -> 1.0
             }
-            if (raw != 1.0) {
-                val multiplier = 1.0 + (raw - 1.0) * decay
+            var multiplier = 1.0 + (raw - 1.0) * decay
+            // Quick-Rebuy momentum boost: when a SELL filled quickly with zero recent cancels,
+            // temporarily boost re-entry priority over the next 5 minutes.
+            if (stats.outbidCancelCount == 0 && stats.staleCancelCount == 0 && stats.lastFastSellFillAtMs > 0L) {
+                val rebuyAgeMs = (nowMs - stats.lastFastSellFillAtMs).coerceAtLeast(0L)
+                if (rebuyAgeMs < FAST_SELL_REBUY_WINDOW_MS) {
+                    val rebuyDecay = 1.0 - (rebuyAgeMs.toDouble() / FAST_SELL_REBUY_WINDOW_MS.toDouble())
+                    multiplier = (multiplier * (1.0 + 0.20 * rebuyDecay)).coerceAtMost(1.50)
+                }
+            }
+            if (multiplier != 1.0) {
                 out[slug] = multiplier
                 out[slug.lowercase(Locale.ROOT)] = multiplier
             }
@@ -314,6 +414,7 @@ class BazaarOrderTracker(
         outbidStatus: OutbidStatus? = null,
         sideHourlyVolume: Double? = null,
         secondSellOfferPrice: Double? = null,
+        secondBuyOrderPrice: Double? = null,
     ): CancelDecision? {
         if (entry.isFilled) return null
         val key = keyFor(entry.side, entry.itemName)
@@ -340,8 +441,8 @@ class BazaarOrderTracker(
                     ?.takeIf { it.isFinite() && it > 0.0 }
                     ?.let { (outbidStatus.itemsAhead.toDouble() / it) * 60.0 }
 
-                // Shared thin level-1 sell bait guard: matches sell placement rules identically so
-                // offers are never listed above bait and then immediately cancelled (or vice versa).
+                // Shared thin level-1 bait guards (SELL & BUY): ignore tiny 1-2 unit fake top-of-book
+                // orders so neither BUY nor SELL offers are needlessly cancelled and chased into bait.
                 val isThinSellBait = !isBuy &&
                     secondSellOfferPrice != null &&
                     secondSellOfferPrice.isFinite() &&
@@ -353,8 +454,18 @@ class BazaarOrderTracker(
                         sellVolumePerHour = sideHourlyVolume,
                         referenceSellPrice = orderPrice,
                     )
+                val isThinBuyBait = isBuy &&
+                    secondBuyOrderPrice != null &&
+                    secondBuyOrderPrice.isFinite() &&
+                    secondBuyOrderPrice <= orderPrice + OUTBID_THRESHOLD &&
+                    isThinBuyBait(
+                        topBuyPrice = outbidStatus.bestCompetitorPrice,
+                        secondBuyPrice = secondBuyOrderPrice,
+                        unitsAhead = outbidStatus.itemsAhead,
+                        buyVolumePerHour = sideHourlyVolume,
+                    )
 
-                if (!isThinSellBait) {
+                if (!isThinSellBait && !isThinBuyBait) {
                     val materialOutbid = when {
                         relMovePct >= 0.5 -> true
                         queueWaitMinutes != null -> queueWaitMinutes >= 2.0

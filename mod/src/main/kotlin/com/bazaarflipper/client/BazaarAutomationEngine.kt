@@ -208,6 +208,11 @@ class BazaarAutomationEngine(
         const val ONE_MINUTE_COOLDOWN_BACKOFF_MS = 62_000L
         const val ORDER_TRANSACTION_DELAY_MS = 1_100L
         const val CONFIRM_WAIT_TIMEOUT_MS = 3_000L
+        const val MAX_CUSTOM_PRICE_CLICKS = 4
+        const val CUSTOM_PRICE_RECLICK_INTERVAL_MS = 1_000L
+        const val CUSTOM_PRICE_SIGN_TIMEOUT_MS = 3_000L
+        const val MAX_CONSECUTIVE_CLAIM_ATTEMPTS = 3
+        const val STUCK_CLAIM_SKIP_MS = 30_000L
         const val MISSING_VERIFY_SETTLE_MS = 3_000L
         const val MISSING_ORDER_SUPPRESS_SEC = 120L
         const val LATE_SETUP_RESTORE_WINDOW_MS = 300_000L
@@ -279,6 +284,12 @@ class BazaarAutomationEngine(
     private var recentSellCancelItemName: String? = null
     private var customSellPriceSubmitted: Boolean = false
     private var customSellPriceAttempts: Int = 0
+    private var customSellPriceClicks: Int = 0
+    private var customSellPriceFirstClickAtMs: Long = 0L
+    private var customSellPriceLastClickAtMs: Long = 0L
+    private var lastClaimAttemptKey: String = ""
+    private var consecutiveClaimAttempts: Int = 0
+    private val claimSkipUntilMs = LinkedHashMap<String, Long>()
     private var awaitingClaimCheck: AwaitingClaimCheck? = null
     private var relistAfterCancel: RelistRequest? = null
     private val activeOrderItemIds = LinkedHashSet<String>()
@@ -685,6 +696,12 @@ class BazaarAutomationEngine(
         recentSellCancelItemName = null
         customSellPriceSubmitted = false
         customSellPriceAttempts = 0
+        customSellPriceClicks = 0
+        customSellPriceFirstClickAtMs = 0L
+        customSellPriceLastClickAtMs = 0L
+        lastClaimAttemptKey = ""
+        consecutiveClaimAttempts = 0
+        claimSkipUntilMs.clear()
         awaitingClaimCheck = null
         relistAfterCancel = null
         stopLossHeldUntilMs.clear()
@@ -768,6 +785,8 @@ class BazaarAutomationEngine(
             }
             is BazaarChatEvent.BuyClaimed -> {
                 awaitingClaimCheck?.receivedClaimChat = true
+                consecutiveClaimAttempts = 0
+                lastClaimAttemptKey = ""
                 orderTracker.recordOrderClaimed("BUY", event.itemName, event.quantity, now)
                 onOrderClaimed?.invoke("BUY", event.itemName, event.quantity, event.totalCoins, event.unitPrice)
                 val cleanName = TextSanitizer.vanillaChatText(event.itemName)
@@ -780,6 +799,8 @@ class BazaarAutomationEngine(
             }
             is BazaarChatEvent.SellClaimed -> {
                 awaitingClaimCheck?.receivedClaimChat = true
+                consecutiveClaimAttempts = 0
+                lastClaimAttemptKey = ""
                 orderTracker.recordOrderClaimed("SELL", event.itemName, event.quantity, now)
                 onOrderClaimed?.invoke("SELL", event.itemName, event.quantity, event.totalNetCoins, event.grossUnitPrice)
                 return
@@ -1046,6 +1067,12 @@ class BazaarAutomationEngine(
         recentSellCancelItemName = null
         customSellPriceSubmitted = false
         customSellPriceAttempts = 0
+        customSellPriceClicks = 0
+        customSellPriceFirstClickAtMs = 0L
+        customSellPriceLastClickAtMs = 0L
+        lastClaimAttemptKey = ""
+        consecutiveClaimAttempts = 0
+        claimSkipUntilMs.clear()
         awaitingClaimCheck = null
         relistAfterCancel = null
         confirmSellSuppressedUntilMs.clear()
@@ -1766,10 +1793,13 @@ class BazaarAutomationEngine(
                     val price = targetCustomPrice ?: return stop("Missing custom sell unit price")
                     customSellPriceSubmitted = true
                     customSellPriceAttempts++
+                    customSellPriceClicks = 0
+                    customSellPriceFirstClickAtMs = 0L
+                    customSellPriceLastClickAtMs = 0L
                     step = Step.SELL_CONFIRM
                     recordAction(now, cleanSign(formatPriceForSign(price), "Enter sell unit price"))
                 }
-                else -> AutomationAction.None
+                else -> recordAction(now, AutomationAction.CloseScreen)
             }
         }
 
@@ -1914,8 +1944,30 @@ class BazaarAutomationEngine(
             }
             BazaarScreenKind.SELL_OFFER_PRICE -> {
                 if (targetCustomPrice != null && !customSellPriceSubmitted) {
-                    step = Step.SELL_PRICE_SIGN
-                    recordAction(now, AutomationAction.ClickSlot(screen.containerId, 16, reason = "Custom Price"))
+                    val elapsedSinceFirst = if (customSellPriceFirstClickAtMs > 0L) now - customSellPriceFirstClickAtMs else 0L
+                    if (customSellPriceClicks >= MAX_CUSTOM_PRICE_CLICKS && elapsedSinceFirst >= CUSTOM_PRICE_SIGN_TIMEOUT_MS) {
+                        val slug = GuiBazaarMarketSource.normalizeItemId(targetItemName)
+                        confirmSellSuppressedUntilMs[slug] = now + MISSING_ORDER_SUPPRESS_SEC * 1_000L
+                        customSellPriceClicks = 0
+                        customSellPriceFirstClickAtMs = 0L
+                        customSellPriceLastClickAtMs = 0L
+                        customSellPriceAttempts = 0
+                        targetCustomPrice = null
+                        expectedReferencePrice = null
+                        completeSubFlow("Custom sell price sign failed to open for $targetItemName; holding", screen)
+                    } else if (customSellPriceClicks > 0 && now - customSellPriceLastClickAtMs < CUSTOM_PRICE_RECLICK_INTERVAL_MS) {
+                        // Wait ~1s for a slow server sign packet before re-clicking Custom Price.
+                        lastProgressAtMs = now
+                        AutomationAction.None
+                    } else {
+                        if (customSellPriceClicks == 0) {
+                            customSellPriceFirstClickAtMs = now
+                        }
+                        customSellPriceClicks++
+                        customSellPriceLastClickAtMs = now
+                        step = Step.SELL_PRICE_SIGN
+                        recordAction(now, AutomationAction.ClickSlot(screen.containerId, 16, reason = "Custom Price"))
+                    }
                 } else if (customSellPriceSubmitted && targetCustomPrice != null) {
                     // Server refused our custom price (e.g. >1.5x best offer) and reopened the price screen:
                     // hold the item briefly instead of dumping it into the bait via Best Offer -0.1.
@@ -2271,10 +2323,62 @@ class BazaarAutomationEngine(
                     }
                 }
 
-                // Inventory-first priority: sell any items actually in inventory before new BUY orders or relists.
-                if ((mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) &&
+                // Multi-claim-to-sell pipelining: while already on Manage Orders, claim ALL ready filled
+                // orders (always for SELL/Essence; for physical BUY orders when inventory headroom allows)
+                // before exiting to list queued SELL offers back-to-back.
+                claimSkipUntilMs.entries.removeAll { it.value <= now }
+                val hasPendingSellReady = (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) &&
                     hasActionableInventorySell(now)
-                ) {
+                val freeSlotsNow = freeInventorySlotsProvider()
+                val minSlotsForBuyClaim = if (hasPendingSellReady) 2 else 1
+                val claimableFilled = screen.activeOrders.firstOrNull { order ->
+                    val orderKey = BazaarOrderTracker.keyFor(order.side, order.itemName)
+                    val skipped = (claimSkipUntilMs[orderKey] ?: 0L) > now
+                    order.isFilled && !skipped && (
+                        order.side.equals("SELL", ignoreCase = true) ||
+                            EssenceItems.isEssenceItem(order.itemName) ||
+                            freeSlotsNow >= minSlotsForBuyClaim
+                        )
+                }
+                if (claimableFilled != null) {
+                    val claimKey = BazaarOrderTracker.keyFor(claimableFilled.side, claimableFilled.itemName)
+                    if (claimKey == lastClaimAttemptKey && consecutiveClaimAttempts >= MAX_CONSECUTIVE_CLAIM_ATTEMPTS) {
+                        // A stuck claim must not starve queued sells forever: skip briefly and move on!
+                        claimSkipUntilMs[claimKey] = now + STUCK_CLAIM_SKIP_MS
+                        consecutiveClaimAttempts = 0
+                        lastClaimAttemptKey = ""
+                        onNotification("WARN", "Skipped stuck claim for ${claimableFilled.side} ${claimableFilled.itemName} after $MAX_CONSECUTIVE_CLAIM_ATTEMPTS attempts")
+                    } else {
+                        if (claimKey == lastClaimAttemptKey) {
+                            consecutiveClaimAttempts++
+                        } else {
+                            lastClaimAttemptKey = claimKey
+                            consecutiveClaimAttempts = 1
+                        }
+                        if (awaitingClaimCheck == null || awaitingClaimCheck?.itemSlug != GuiBazaarMarketSource.normalizeItemId(claimableFilled.itemName)) {
+                            awaitingClaimCheck = AwaitingClaimCheck(
+                                label = "claim filled ${claimableFilled.side} ${claimableFilled.itemName}",
+                                side = claimableFilled.side.uppercase(Locale.ROOT),
+                                itemSlug = GuiBazaarMarketSource.normalizeItemId(claimableFilled.itemName),
+                                clickedAtMs = now,
+                            )
+                        }
+                        return recordOrderTxnAction(
+                            now,
+                            AutomationAction.ClickSlot(
+                                containerId = screen.containerId,
+                                slotIndex = claimableFilled.slotIndex,
+                                button = 0,
+                                shift = false,
+                                reason = "Claim filled ${claimableFilled.side} ${claimableFilled.itemName}",
+                            ),
+                        )
+                    }
+                }
+
+                // Inventory-first priority: once ready filled orders are claimed (or inventory is tight),
+                // sell all queued/held items back-to-back before new BUY orders or relists.
+                if (hasPendingSellReady) {
                     if (screen.activeOrders.none { it.isFilled }) {
                         urgentFillPending = false
                         if (!screen.claimAllCoinsHasCoins) needsManageOrdersSweep = false
@@ -2282,25 +2386,17 @@ class BazaarAutomationEngine(
                     return completeSubFlow("Inventory-first sell ready", screen)
                 }
 
-                // Prioritize claiming filled orders BEFORE outbid BUY relists!
-                val filled = screen.activeOrders.firstOrNull { it.isFilled }
-                if (filled != null) {
-                    awaitingClaimCheck = AwaitingClaimCheck(
-                        label = "claim filled ${filled.side} ${filled.itemName}",
-                        side = filled.side.uppercase(Locale.ROOT),
-                        itemSlug = GuiBazaarMarketSource.normalizeItemId(filled.itemName),
-                        clickedAtMs = now,
-                    )
-                    return recordOrderTxnAction(
-                        now,
-                        AutomationAction.ClickSlot(
-                            containerId = screen.containerId,
-                            slotIndex = filled.slotIndex,
-                            button = 0,
-                            shift = false,
-                            reason = "Claim filled ${filled.side} ${filled.itemName}",
-                        ),
-                    )
+                // If filled BUY orders remain unclaimable because inventory is full (0 free slots and nothing
+                // sellable in inventory), NEVER let SELL_THEM_OFF finish early or AUTO_FLIP stall silently.
+                val blockedFilledBuy = screen.activeOrders.firstOrNull {
+                    it.isFilled && it.side.equals("BUY", ignoreCase = true) && !EssenceItems.isEssenceItem(it.itemName)
+                }
+                if (blockedFilledBuy != null && freeSlotsNow <= 0) {
+                    urgentFillPending = true
+                    backoffUntilMs = now + cooldownBackoffMs
+                    lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
+                    lastMessage = "Inventory full: cannot claim filled BUY ${blockedFilledBuy.itemName}"
+                    return AutomationAction.None
                 }
 
                 // Immediate outbid BUY relist ("Go to item after cancel") once no filled orders remain.
@@ -2401,6 +2497,7 @@ class BazaarAutomationEngine(
                         outbidStatus = outbidStatus,
                         sideHourlyVolume = sideHourlyVol,
                         secondSellOfferPrice = freshQuote?.secondSellOfferPrice,
+                        secondBuyOrderPrice = freshQuote?.secondBuyOrderPrice,
                     )
                     if (decision != null) {
                         if (entry.hasClaimable) {
@@ -2728,6 +2825,9 @@ class BazaarAutomationEngine(
             targetCustomPrice = safeSellPrice
             customSellPriceSubmitted = false
             customSellPriceAttempts = 0
+            customSellPriceClicks = 0
+            customSellPriceFirstClickAtMs = 0L
+            customSellPriceLastClickAtMs = 0L
             expectedReferencePrice = safeSellPrice ?: if (staleData) {
                 null
             } else {
@@ -2788,6 +2888,9 @@ class BazaarAutomationEngine(
                 targetCustomPrice = safeSellPrice
                 customSellPriceSubmitted = false
                 customSellPriceAttempts = 0
+                customSellPriceClicks = 0
+                customSellPriceFirstClickAtMs = 0L
+                customSellPriceLastClickAtMs = 0L
                 expectedReferencePrice = effectiveTargetSell
                 activeSellPartialRightClick = false
                 prepareNavigation()
@@ -2944,6 +3047,9 @@ class BazaarAutomationEngine(
         activeSellPartialRightClick = false
         customSellPriceSubmitted = false
         customSellPriceAttempts = 0
+        customSellPriceClicks = 0
+        customSellPriceFirstClickAtMs = 0L
+        customSellPriceLastClickAtMs = 0L
         expectedExitSellPrice = null
         lastMessage = summary
 
@@ -3123,6 +3229,12 @@ class BazaarAutomationEngine(
         recentSellCancelItemName = null
         customSellPriceSubmitted = false
         customSellPriceAttempts = 0
+        customSellPriceClicks = 0
+        customSellPriceFirstClickAtMs = 0L
+        customSellPriceLastClickAtMs = 0L
+        lastClaimAttemptKey = ""
+        consecutiveClaimAttempts = 0
+        claimSkipUntilMs.clear()
         awaitingClaimCheck = null
         relistAfterCancel = null
         confirmSellSuppressedUntilMs.clear()

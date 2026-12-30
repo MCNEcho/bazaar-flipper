@@ -1239,7 +1239,10 @@ class LiveFixesAndScoringTest {
         val customBtn = engine.tick(sellPrice, false) as AutomationAction.ClickSlot
         assertEquals(16, customBtn.slotIndex)
         nowMs += 100L
-        // Finding #1 regression: slow sign opening (price screen still open on 2nd tick) MUST click slot 16 again, NOT slot 12!
+        // Slow sign opening (<1s): waits cleanly without clicking slot 12!
+        assertEquals(AutomationAction.None, engine.tick(sellPrice, false))
+        nowMs += BazaarAutomationEngine.CUSTOM_PRICE_RECLICK_INTERVAL_MS
+        // After 1s wait, re-clicks Custom Price (16), NEVER falling through to Best Offer -0.1 (12)!
         val retryCustomBtn = engine.tick(sellPrice, false) as AutomationAction.ClickSlot
         assertEquals(16, retryCustomBtn.slotIndex, "Slow sign must re-click Custom Price (16), never fall through to Best Offer -0.1 (12)")
         nowMs += 100L
