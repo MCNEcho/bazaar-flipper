@@ -270,47 +270,60 @@ class HistoricalPriceBaselineCache(
         val base = coflnetBaseUrl.trim().trimEnd('/')
         fetchExecutor.execute {
             var anyUpdated = false
-            for (target in toFetch) {
-                val id = target.canonicalId
-                var updatedThisItem = false
-                try {
-                    val body = fetcher?.invoke(base, target.coflnetTag) ?: fetchWeekHistoryHttp(base, target.coflnetTag)
-                    if (body != null) {
-                        val parsed = parseHistoryResponse(id, body, clockMs())
-                        if (parsed != null) {
-                            synchronized(lock) {
-                                baselines[id] = parsed
-                                failedRetryAfterMs.remove(id)
+            try {
+                for (target in toFetch) {
+                    val id = target.canonicalId
+                    var updatedThisItem = false
+                    try {
+                        val body = fetcher?.invoke(base, target.coflnetTag) ?: fetchWeekHistoryHttp(base, target.coflnetTag)
+                        if (body != null) {
+                            val parsed = parseHistoryResponse(id, body, clockMs())
+                            if (parsed != null) {
+                                synchronized(lock) {
+                                    baselines[id] = parsed
+                                    failedRetryAfterMs.remove(id)
+                                }
+                                anyUpdated = true
+                                updatedThisItem = true
+                            } else {
+                                synchronized(lock) {
+                                    failedRetryAfterMs[id] = clockMs() + DEFAULT_FAILURE_BACKOFF_MS
+                                }
                             }
-                            anyUpdated = true
-                            updatedThisItem = true
                         } else {
                             synchronized(lock) {
                                 failedRetryAfterMs[id] = clockMs() + DEFAULT_FAILURE_BACKOFF_MS
                             }
                         }
-                    } else {
+                    } catch (ex: Exception) {
                         synchronized(lock) {
                             failedRetryAfterMs[id] = clockMs() + DEFAULT_FAILURE_BACKOFF_MS
                         }
+                        onLog("DEBUG", "7d history fetch failed for $id (tag=${target.coflnetTag}): ${ex.message}")
+                    } finally {
+                        synchronized(lock) {
+                            inFlight.remove(id)
+                        }
                     }
-                } catch (ex: Exception) {
-                    synchronized(lock) {
-                        failedRetryAfterMs[id] = clockMs() + DEFAULT_FAILURE_BACKOFF_MS
-                    }
-                    onLog("DEBUG", "7d history fetch failed for $id (tag=${target.coflnetTag}): ${ex.message}")
-                } finally {
-                    synchronized(lock) {
-                        inFlight.remove(id)
+                    // Notify incrementally per item so cold-start items don't wait behind 8×10s timeouts,
+                    // catching callback errors so remaining batch items always finish and never leak inFlight.
+                    if (updatedThisItem) {
+                        try {
+                            onUpdated()
+                        } catch (ex: Exception) {
+                            onLog("WARN", "Baseline update callback failed for $id: ${ex.message}")
+                        }
                     }
                 }
-                // Notify incrementally per item so cold-start items don't wait behind 8×10s timeouts.
-                if (updatedThisItem) {
-                    onUpdated()
+            } finally {
+                synchronized(lock) {
+                    for (target in toFetch) {
+                        inFlight.remove(target.canonicalId)
+                    }
                 }
-            }
-            if (anyUpdated) {
-                persistQuietly()
+                if (anyUpdated) {
+                    persistQuietly()
+                }
             }
         }
     }

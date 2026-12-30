@@ -812,5 +812,61 @@ class V030Phase2ThroughputExitsAndSpikeDefenseTest {
         assertEquals(168_000.0, coflQuote.buyMovingWeek)
         assertEquals(168_000.0, coflQuote.sellMovingWeek)
         assertEquals("ESSENCE_WITHER", coflQuote.rawProductId)
+
+        // (d) Re-review blocking bug #1: a throwing onUpdated callback on item A must NOT abort items B & C
+        //     or leave them stuck inFlight forever!
+        val threeLatch = CountDownLatch(3)
+        val resilientCache = HistoricalPriceBaselineCache(
+            clockMs = { nowMs },
+            fetcher = { _, _ -> sampleMelonHistory },
+        )
+        resilientCache.requestRefreshTargets(
+            listOf(
+                BaselineFetchTarget("ITEM_A", "ITEM_A"),
+                BaselineFetchTarget("ITEM_B", "ITEM_B"),
+                BaselineFetchTarget("ITEM_C", "ITEM_C"),
+            ),
+        ) {
+            threeLatch.countDown()
+            if (threeLatch.count == 2L) {
+                throw IllegalStateException("Simulated callback failure on ITEM_A")
+            }
+        }
+        assertTrue(threeLatch.await(3, TimeUnit.SECONDS), "Items B and C must still complete after ITEM_A callback throws")
+        assertTrue(resilientCache.hasBaselineOrExhausted("ITEM_A"))
+        assertTrue(resilientCache.hasBaselineOrExhausted("ITEM_B"))
+        assertTrue(resilientCache.hasBaselineOrExhausted("ITEM_C"))
+        resilientCache.shutdown()
+
+        // (e) Re-review bug #2: two concurrent escape SELL offers for the same item reserve independently;
+        //     cancelling one drops total from 2.18M -> 1.09M (NOT 0.0)!
+        val confirmSellBase = loadClassified("session-20261225-055812/048-confirm-sell-offer.json")
+        var tNow = 10_000L
+        val multiSellEngine = BazaarAutomationEngine(
+            clockMs = { tNow },
+            actionDelayMsProvider = { 50L },
+            maxRelistLossPercentProvider = { 5.0 },
+            timedStopLossEscapeMinutesProvider = { 60 },
+            maxSessionStopLossCoinsProvider = { 5_000_000.0 },
+            taxRateProvider = { 0.01 },
+            itemCostBasisProvider = { 1_000_000.0 },
+        )
+        multiSellEngine.orderJournal.recordStopLossHeld("Null Ovoid", 900_000.0, "Underwater", tNow - 65L * 60_000L)
+        val confirm10 = confirmSellBase.copy(confirmUnitPrice = 900_000.0, confirmQuantity = 10, hasCooldownWarning = false)
+        // Place escape SELL #1 (1.09M loss)
+        multiSellEngine.startSellOffer("Null Ovoid", customUnitPrice = 900_000.0)
+        tNow += 100L
+        assertTrue(multiSellEngine.tick(confirm10, false) is AutomationAction.ClickSlot)
+        multiSellEngine.onChatMessage("[Bazaar] Sell Offer Setup! 10x Null Ovoid for 9,000,000 coins")
+        // Place escape SELL #2 (1.09M loss -> 2.18M total reserved)
+        multiSellEngine.startSellOffer("Null Ovoid", customUnitPrice = 900_000.0)
+        tNow += 100L
+        assertTrue(multiSellEngine.tick(confirm10, false) is AutomationAction.ClickSlot)
+        multiSellEngine.onChatMessage("[Bazaar] Sell Offer Setup! 10x Null Ovoid for 9,000,000 coins")
+        val singleLoss = (1_000_000.0 - 900_000.0 * 0.99) * 10.0
+        assertEquals(singleLoss * 2.0, multiSellEngine.sessionStopLossEscapeSpent(), 1.0)
+        // Cancel ONE of the two SELL offers -> must release ONLY 1.09M, keeping 1.09M reserved for the other!
+        multiSellEngine.onChatMessage("[Bazaar] Cancelled! Refunded 10x Null Ovoid from cancelling Sell Offer!")
+        assertEquals(singleLoss, multiSellEngine.sessionStopLossEscapeSpent(), 1.0)
     }
 }
