@@ -88,7 +88,8 @@ class V030Phase4AnalyticsQuarantineAndHudTest {
         assertEquals(totals.allTimeProfit, reloaded.multiDayTotals().allTimeProfit, 1.0)
         assertEquals(totals.last7dProfit, reloaded.multiDayTotals().last7dProfit, 1.0)
 
-        // Backfill legacy ledger (v0.2.0 file without dailyHistory field).
+        // Backfill legacy ledger (v0.2.0 file without dailyHistory field) across MULTIPLE days (Finding #2)!
+        val legacyDay1Ms = nowMs - 3L * dayMs
         val legacyPath = tempDir.resolve("legacy_ledger.json")
         Files.writeString(
             legacyPath,
@@ -96,6 +97,17 @@ class V030Phase4AnalyticsQuarantineAndHudTest {
             {
               "positions": {},
               "trades": [
+                {
+                  "timestampEpochMs": $legacyDay1Ms,
+                  "itemId": "RECOMBOBULATOR_3000",
+                  "displayName": "Recombobulator 3000",
+                  "quantity": 1,
+                  "sellUnitPrice": 9000000.0,
+                  "taxRate": 0.01,
+                  "netProceeds": 8910000.0,
+                  "costBasis": 8000000.0,
+                  "realizedProfit": 910000.0
+                },
                 {
                   "timestampEpochMs": $nowMs,
                   "itemId": "RECOMBOBULATOR_3000",
@@ -108,7 +120,7 @@ class V030Phase4AnalyticsQuarantineAndHudTest {
                   "realizedProfit": 910000.0
                 }
               ],
-              "allTimeRealizedProfit": 910000.0,
+              "allTimeRealizedProfit": 1820000.0,
               "dailyDateUtc": "${totals.todayDateUtc}",
               "dailyVolumeUsedCoins": 17000000.0
             }
@@ -117,9 +129,10 @@ class V030Phase4AnalyticsQuarantineAndHudTest {
         )
         val migrated = RealizedProfitLedger(clockMs = { nowMs })
         migrated.load(legacyPath)
-        assertEquals(1, migrated.dailyHistorySnapshot().size)
+        assertEquals(2, migrated.dailyHistorySnapshot().size)
         assertEquals(910_000.0, migrated.multiDayTotals().todayProfit, 1.0)
-        assertEquals(17_000_000.0, migrated.multiDayTotals().todayVolume, 1.0)
+        // Prior backfilled day MUST carry estimated volume (~16.91M) so 7d volume includes BOTH days (~33.91M)!
+        assertTrue(migrated.multiDayTotals().last7dVolume >= 33_000_000.0, "Backfilled days must estimate volume to avoid inflating 7d profit/100M")
     }
 
     @Test
@@ -137,12 +150,17 @@ class V030Phase4AnalyticsQuarantineAndHudTest {
         assertTrue(Files.exists(res.dailyPath))
 
         val tradesCsv = Files.readString(res.tradesPath, StandardCharsets.UTF_8)
-        assertTrue(tradesCsv.startsWith("timestamp_utc,item_id,item_name,quantity,sell_unit_price,tax_rate,net_proceeds,cost_basis,realized_profit"))
+        assertTrue(tradesCsv.startsWith("\uFEFFtimestamp_utc,item_id,item_name,quantity,sell_unit_price,tax_rate,net_proceeds,cost_basis,realized_profit\r\n"))
         assertTrue(tradesCsv.contains("\"'=Evil, \"\"Item\"\"\""), "Formula prefix and quotes must be safely escaped: $tradesCsv")
 
         val dailyCsv = Files.readString(res.dailyPath, StandardCharsets.UTF_8)
-        assertTrue(dailyCsv.startsWith("utc_date,realized_profit,volume_coins,profit_per_100m_vol,trade_count,win_count,loss_count"))
+        assertTrue(dailyCsv.startsWith("\uFEFFutc_date,realized_profit,volume_coins,profit_per_100m_vol,trade_count,win_count,loss_count\r\n"))
         assertTrue(dailyCsv.contains("2025-12-30,"))
+
+        // Finding #7: second export within the same second creates a unique `_2` filename instead of overwriting!
+        val res2 = ProfitCsvExporter.export(ledger, exportsDir, nowMs)
+        assertTrue(res2.tradesPath != res.tradesPath && res2.tradesPath.fileName.toString().endsWith("_2.csv"))
+        assertTrue(res2.dailyPath != res.dailyPath && res2.dailyPath.fileName.toString().endsWith("_2.csv"))
     }
 
     @Test
@@ -166,16 +184,30 @@ class V030Phase4AnalyticsQuarantineAndHudTest {
         assertTrue(tracker.isEntrySuppressed("BUY", "Null Ovoid", nowMs))
 
         // 1-click Unquarantine clears quarantine, timer, and entry suppression immediately.
-        assertTrue(tracker.unquarantineItem("Null Ovoid"))
+        assertTrue(tracker.unquarantineItem("Null Ovoid", nowMs))
         assertEquals(0, tracker.activeQuarantinedCount(nowMs))
         assertTrue(tracker.activeQuarantinedItems(nowMs).isEmpty())
         assertFalse(tracker.isEntrySuppressed("BUY", "Null Ovoid", nowMs))
-        assertFalse(tracker.unquarantineItem("Null Ovoid"))
+        assertFalse(tracker.unquarantineItem("Null Ovoid", nowMs))
+
+        // Finding #6: ordinary single cancel cooldown (NOT quarantined) must NOT return true or be cleared by unquarantineItem!
+        tracker.recordCancelled("BUY", "Hydra Heart", 30L, nowMs, CancelDecision.OUTBID, filledQuantity = 0, orderedQuantity = 10)
+        assertFalse(tracker.unquarantineItem("Hydra Heart", nowMs), "Non-quarantined item must return false")
+        assertTrue(tracker.isCancelSuppressed("BUY", "Hydra Heart", nowMs), "Ordinary cooldown must stay intact")
+
+        // Low-fill SELL quarantine (3 outbids <25% filled) + natural expiry via activeQuarantinedItems!
+        repeat(3) { i ->
+            tracker.recordCancelled("SELL", "Blaze Rod", 30L, nowMs + i * 1_000L, CancelDecision.OUTBID, filledQuantity = 1, orderedQuantity = 20)
+        }
+        assertEquals(1, tracker.activeQuarantinedCount(nowMs + 2_000L))
+        nowMs += (BazaarOrderTracker.SLOT_HOG_QUARANTINE_SEC + 5L) * 1_000L
+        assertTrue(tracker.activeQuarantinedItems(nowMs).isEmpty(), "Expired quarantine must clear naturally")
+        assertEquals(0, tracker.activeQuarantinedCount(nowMs))
     }
 
     @Test
     fun `4 Slot-utilization BUY-SELL counts, sessionProfitSeries sparkline math, and schema v13 to v14 migration`() {
-        // (a) Thread-safe live BUY/SELL counts on BazaarAutomationEngine.
+        // (a) Thread-safe live BUY/SELL counts on BazaarAutomationEngine (both active AND idle/paused observeManageOrdersScreen - Finding #1!).
         val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
         var engineNowMs = 1_000L
         val engine = BazaarAutomationEngine(clockMs = { engineNowMs }, actionDelayMsProvider = { 50L })
@@ -184,11 +216,28 @@ class V030Phase4AnalyticsQuarantineAndHudTest {
             ActiveOrderEntry(11, "BUY", "Fuming Potato Book", 5, 0, 1_400_000.0, false, "BUY Fuming Potato Book", emptyList()),
             ActiveOrderEntry(12, "SELL", "Hydra Heart", 3, 0, 950_000.0, false, "SELL Hydra Heart", emptyList()),
         )
+        // Idle Manage Orders observation updates exact BUY/SELL counts immediately!
+        engine.observeManageOrdersScreen(ordersBase.copy(activeOrders = mix))
+        assertEquals(2 to 1, engine.activeBuyAndSellCounts())
+
         engine.startAutoFlipPortfolio { emptyList() }
         engine.tick(null, false)
         engineNowMs += 100L
-        engine.tick(ordersBase.copy(activeOrders = mix), false)
-        assertEquals(2 to 1, engine.activeBuyAndSellCounts())
+        engine.tick(ordersBase.copy(activeOrders = mix.drop(1)), false)
+        assertEquals(1 to 1, engine.activeBuyAndSellCounts())
+
+        // Finding #5 & volume revert: rolling 512-point sparkline cap drops oldest anchor without fake 0 cliff,
+        // and revertTradeVolume reduces daily history volume accurately.
+        val rollLedger = RealizedProfitLedger(clockMs = { engineNowMs })
+        rollLedger.recordTradeVolume(50_000_000.0, engineNowMs)
+        rollLedger.revertTradeVolume(20_000_000.0, engineNowMs)
+        assertEquals(30_000_000.0, rollLedger.dailyHistorySnapshot().first().volumeCoins, 1.0)
+        repeat(520) { i ->
+            rollLedger.recordBuyFill("Item $i", 1, 1_000.0, engineNowMs + i)
+            rollLedger.recordSellFill("Item $i", 1, 2_000.0, 0.0, engineNowMs + i)
+        }
+        val rolledSeries = rollLedger.sessionProfitSeries(32)
+        assertTrue(rolledSeries.first() > 0.0, "After >512 trades, rolling sparkline drops stale 0.0 anchor")
 
         // (b) Cumulative session profit sparkline series & pure geometry math.
         var nowMs = 1_767_096_000_000L

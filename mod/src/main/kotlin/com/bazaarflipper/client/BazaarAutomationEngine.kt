@@ -369,6 +369,7 @@ class BazaarAutomationEngine(
     private val activeBuyItemIds = LinkedHashSet<String>()
     private val activeSellItemIds = LinkedHashSet<String>()
     private val activeOrderCountsByItem = LinkedHashMap<String, Int>()
+    private val activeBuyOrderCountsByItem = LinkedHashMap<String, Int>()
     private val activeSellOrderCountsByItem = LinkedHashMap<String, Int>()
     private val activeOrderCoinsByItem = LinkedHashMap<String, Double>()
     private val activeBuyCoinsByItem = LinkedHashMap<String, Double>()
@@ -482,10 +483,8 @@ class BazaarAutomationEngine(
         }
         publishedBuyOrderCoins = buySum
         publishedSellOrderCoins = sellSum
-        val sellCount = activeSellOrderCountsByItem.values.sum().coerceAtLeast(0)
-        val buyCount = (activeOrdersCount - sellCount).coerceAtLeast(0)
-        publishedSellOrderCount = sellCount
-        publishedBuyOrderCount = buyCount
+        publishedBuyOrderCount = activeBuyOrderCountsByItem.values.sum().coerceAtLeast(0)
+        publishedSellOrderCount = activeSellOrderCountsByItem.values.sum().coerceAtLeast(0)
         publishedActiveOrderItemIds = activeOrderItemIds.toSet()
     }
 
@@ -710,6 +709,10 @@ class BazaarAutomationEngine(
     fun observeManageOrdersScreen(screen: ClassifiedBazaarScreen) {
         if (screen.kind != BazaarScreenKind.MANAGE_ORDERS || !screen.isManageOrdersLoaded) return
         activeOrdersCount = screen.activeOrders.size
+        val buyCount = screen.activeOrders.count { it.side.equals("BUY", ignoreCase = true) }
+        val sellCount = (screen.activeOrders.size - buyCount).coerceAtLeast(0)
+        publishedBuyOrderCount = buyCount
+        publishedSellOrderCount = sellCount
         val now = clockMs()
         val liveKeys = screen.activeOrders.mapTo(HashSet()) {
             BazaarOrderTracker.keyFor(it.side, it.itemName)
@@ -999,6 +1002,7 @@ class BazaarAutomationEngine(
             harvestAttemptCooldownUntilMs.clear()
             sessionStopLossEscapeRealizedCoins = 0.0
             activeEscapeReservationsBySlug.clear()
+            activeBuyOrderCountsByItem.clear()
             activeSellOrderCountsByItem.clear()
             lastManageOrdersActiveOrders = emptyList()
             lastObservedScreen = null
@@ -1687,7 +1691,14 @@ class BazaarAutomationEngine(
         } else {
             activeOrderCountsByItem[rb.slug] = prevCount - 1
         }
-        if (rb.side == "SELL") {
+        if (rb.side == "BUY") {
+            val prevBuyCount = activeBuyOrderCountsByItem[rb.slug] ?: 0
+            if (prevBuyCount <= 1) {
+                activeBuyOrderCountsByItem.remove(rb.slug)
+            } else {
+                activeBuyOrderCountsByItem[rb.slug] = prevBuyCount - 1
+            }
+        } else if (rb.side == "SELL") {
             val prevSellCount = activeSellOrderCountsByItem[rb.slug] ?: 0
             if (prevSellCount <= 1) {
                 activeSellOrderCountsByItem.remove(rb.slug)
@@ -1770,7 +1781,9 @@ class BazaarAutomationEngine(
         activeOrderItemIds.add(rb.slug)
         if (rb.side == "BUY") activeBuyItemIds.add(rb.slug) else activeSellItemIds.add(rb.slug)
         activeOrderCountsByItem[rb.slug] = (activeOrderCountsByItem[rb.slug] ?: 0) + 1
-        if (rb.side == "SELL") {
+        if (rb.side == "BUY") {
+            activeBuyOrderCountsByItem[rb.slug] = (activeBuyOrderCountsByItem[rb.slug] ?: 0) + 1
+        } else if (rb.side == "SELL") {
             activeSellOrderCountsByItem[rb.slug] = (activeSellOrderCountsByItem[rb.slug] ?: 0) + 1
         }
         val restoreCoins = if (rb.addedOrderCoins > 0.0) rb.addedOrderCoins else event.totalCoins
@@ -2200,6 +2213,7 @@ class BazaarAutomationEngine(
                 activeOrderItemIds.add(buySlug)
                 activeBuyItemIds.add(buySlug)
                 activeOrderCountsByItem[buySlug] = (activeOrderCountsByItem[buySlug] ?: 0) + 1
+                activeBuyOrderCountsByItem[buySlug] = (activeBuyOrderCountsByItem[buySlug] ?: 0) + 1
                 activeOrderCoinsByItem[buySlug] = (activeOrderCoinsByItem[buySlug] ?: 0.0) + totalCost
                 activeBuyCoinsByItem[buySlug] = (activeBuyCoinsByItem[buySlug] ?: 0.0) + totalCost
                 publishOpenOrderCoins()
@@ -2669,6 +2683,7 @@ class BazaarAutomationEngine(
                 activeBuyItemIds.clear()
                 activeSellItemIds.clear()
                 activeOrderCountsByItem.clear()
+                activeBuyOrderCountsByItem.clear()
                 activeSellOrderCountsByItem.clear()
                 activeOrderCoinsByItem.clear()
                 activeBuyCoinsByItem.clear()
@@ -2681,6 +2696,7 @@ class BazaarAutomationEngine(
                     val openCoins = (order.pricePerUnit ?: 0.0) * remaining.toDouble()
                     if (upperSide == "BUY") {
                         activeBuyItemIds.add(slug)
+                        activeBuyOrderCountsByItem[slug] = (activeBuyOrderCountsByItem[slug] ?: 0) + 1
                         activeBuyCoinsByItem[slug] = (activeBuyCoinsByItem[slug] ?: 0.0) + openCoins
                     } else {
                         activeSellItemIds.add(slug)

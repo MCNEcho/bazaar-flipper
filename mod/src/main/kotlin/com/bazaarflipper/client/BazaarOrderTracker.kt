@@ -464,28 +464,30 @@ class BazaarOrderTracker(
         itemStats.values.count { it.quarantinedUntilMs > nowMs }
 
     @Synchronized
-    fun unquarantineItem(itemNameOrSlug: String): Boolean {
+    fun unquarantineItem(itemNameOrSlug: String, nowMs: Long = clockMs()): Boolean {
         val slug = GuiBazaarMarketSource.normalizeItemId(itemNameOrSlug)
         if (slug.isEmpty()) return false
-        var changed = false
-        itemStats[slug]?.let { stats ->
-            if (stats.quarantinedUntilMs > 0L || stats.consecutiveZeroFillBuyOutbids > 0 || stats.lowFillSellOutbids > 0) {
-                changed = true
+        val stats = itemStats[slug] ?: return false
+        if (stats.quarantinedUntilMs <= nowMs) {
+            if (stats.quarantinedUntilMs > 0L) {
+                stats.quarantinedUntilMs = 0L
+                stats.quarantineReason = ""
             }
-            stats.quarantinedUntilMs = 0L
-            stats.quarantineReason = ""
-            stats.consecutiveZeroFillBuyOutbids = 0
-            stats.lowFillSellOutbids = 0
-            stats.outbidCancelCount = 0
-            stats.staleCancelCount = 0
+            return false
         }
+        stats.quarantinedUntilMs = 0L
+        stats.quarantineReason = ""
+        stats.consecutiveZeroFillBuyOutbids = 0
+        stats.lowFillSellOutbids = 0
+        stats.outbidCancelCount = 0
+        stats.staleCancelCount = 0
         val buyKey = "BUY:$slug"
         val sellKey = "SELL:$slug"
-        if (entrySuppressedUntilMs.remove(buyKey) != null) changed = true
-        if (entrySuppressedUntilMs.remove(sellKey) != null) changed = true
-        if (suppressedUntilMs.remove(buyKey) != null) changed = true
-        if (suppressedUntilMs.remove(sellKey) != null) changed = true
-        return changed
+        entrySuppressedUntilMs.remove(buyKey)
+        entrySuppressedUntilMs.remove(sellKey)
+        suppressedUntilMs.remove(buyKey)
+        suppressedUntilMs.remove(sellKey)
+        return true
     }
 
     @Synchronized

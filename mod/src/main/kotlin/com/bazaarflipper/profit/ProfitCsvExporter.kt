@@ -23,8 +23,21 @@ object ProfitCsvExporter {
     private val FILE_STAMP_FMT: DateTimeFormatter =
         DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.US).withZone(ZoneOffset.UTC)
 
+    private const val UTF8_BOM = "\uFEFF"
+    private const val CRLF = "\r\n"
+
     fun defaultExportsDir(configDir: Path): Path =
         configDir.resolve("exports")
+
+    private fun uniqueFile(dir: Path, baseName: String, ext: String): Path {
+        var candidate = dir.resolve("$baseName$ext")
+        var suffix = 2
+        while (Files.exists(candidate)) {
+            candidate = dir.resolve("${baseName}_$suffix$ext")
+            suffix++
+        }
+        return candidate
+    }
 
     fun export(
         ledger: RealizedProfitLedger,
@@ -33,15 +46,15 @@ object ProfitCsvExporter {
     ): CsvExportResult {
         Files.createDirectories(exportsDir)
         val stamp = FILE_STAMP_FMT.format(Instant.ofEpochMilli(nowMs))
-        val tradesPath = exportsDir.resolve("profit_trades_$stamp.csv")
-        val dailyPath = exportsDir.resolve("profit_daily_$stamp.csv")
+        val tradesPath = uniqueFile(exportsDir, "profit_trades_$stamp", ".csv")
+        val dailyPath = uniqueFile(exportsDir, "profit_daily_$stamp", ".csv")
 
         val trades = ledger.allTradesSnapshot()
-        val tradesCsv = buildTradesCsv(trades)
+        val tradesCsv = UTF8_BOM + buildTradesCsv(trades)
         Files.writeString(tradesPath, tradesCsv, StandardCharsets.UTF_8)
 
         val daily = ledger.dailyHistorySnapshot(maxDays = 365)
-        val dailyCsv = buildDailyCsv(daily)
+        val dailyCsv = UTF8_BOM + buildDailyCsv(daily)
         Files.writeString(dailyPath, dailyCsv, StandardCharsets.UTF_8)
 
         return CsvExportResult(
@@ -53,7 +66,7 @@ object ProfitCsvExporter {
     }
 
     internal fun buildTradesCsv(trades: List<RealizedTrade>): String = buildString {
-        appendLine("timestamp_utc,item_id,item_name,quantity,sell_unit_price,tax_rate,net_proceeds,cost_basis,realized_profit")
+        append("timestamp_utc,item_id,item_name,quantity,sell_unit_price,tax_rate,net_proceeds,cost_basis,realized_profit").append(CRLF)
         for (t in trades) {
             val ts = Instant.ofEpochMilli(t.timestampEpochMs).toString()
             append(escapeTextCell(ts)).append(',')
@@ -64,12 +77,12 @@ object ProfitCsvExporter {
             append(String.format(Locale.US, "%.5f", t.taxRate)).append(',')
             append(formatNumber(t.netProceeds)).append(',')
             append(formatNumber(t.costBasis)).append(',')
-            appendLine(formatNumber(t.realizedProfit))
+            append(formatNumber(t.realizedProfit)).append(CRLF)
         }
     }
 
     internal fun buildDailyCsv(days: List<DailyProfitSummary>): String = buildString {
-        appendLine("utc_date,realized_profit,volume_coins,profit_per_100m_vol,trade_count,win_count,loss_count")
+        append("utc_date,realized_profit,volume_coins,profit_per_100m_vol,trade_count,win_count,loss_count").append(CRLF)
         for (d in days) {
             val eff = d.profitPer100MVolume?.let { formatNumber(it) } ?: ""
             append(escapeTextCell(d.utcDate)).append(',')
@@ -78,7 +91,7 @@ object ProfitCsvExporter {
             append(eff).append(',')
             append(d.tradeCount).append(',')
             append(d.winCount).append(',')
-            appendLine(d.lossCount)
+            append(d.lossCount).append(CRLF)
         }
     }
 

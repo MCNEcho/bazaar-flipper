@@ -948,11 +948,10 @@ class ModernSettingsScreen(
                             label = tr("bazaar_flipper.quarantine.blacklist"),
                             variant = ButtonVariant.DANGER,
                         ) {
-                            BazaarClientController.automation.orderTracker.unquarantineItem(q.itemId)
+                            // Keep active quarantine intact so Cancel/Undo in Settings never leaves the item unguarded.
                             session.apply { cfg ->
                                 cfg.copy(filters = cfg.filters.copy(blacklist = cfg.filters.blacklist + q.itemId))
                             }
-                            BazaarClientController.recomputeAnalysis()
                             refreshPreviewAnalysis()
                             rebuildRows()
                             syncChromeEnabled()

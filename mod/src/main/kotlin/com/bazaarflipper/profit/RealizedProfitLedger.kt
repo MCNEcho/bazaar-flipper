@@ -735,7 +735,8 @@ class RealizedProfitLedger(
         if (!cumulativeProfit.isFinite()) return
         sessionProfitCurve.add(cumulativeProfit)
         if (sessionProfitCurve.size > MAX_SESSION_CURVE_POINTS) {
-            sessionProfitCurve.removeAt(1)
+            // Slide window cleanly instead of keeping a stale 0.0 anchor that creates an artificial cliff.
+            sessionProfitCurve.removeAt(0)
         }
     }
 
@@ -870,8 +871,14 @@ class RealizedProfitLedger(
                 }
             }
         } else if (trades.isNotEmpty()) {
+            // Backfill daily rollups (profit, trade counts, and estimated volume from cost+proceeds)
+            // on upgrade from v0.2.0 so 7d profit/100M efficiency is never inflated by missing volume.
             for (t in trades) {
                 recordDailyTrade(t.timestampEpochMs, t.realizedProfit)
+                val estVol = max(0.0, t.costBasis) + max(0.0, t.netProceeds)
+                if (estVol > 0.0) {
+                    addDailyVolume(t.timestampEpochMs, estVol)
+                }
             }
         }
         val today = utcDateString(clockMs())
