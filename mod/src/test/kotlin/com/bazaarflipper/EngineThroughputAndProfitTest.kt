@@ -354,7 +354,6 @@ class EngineThroughputAndProfitTest {
 
         val store = ConfigStore(path)
         val loaded = store.load()
-        assertEquals(5, loaded.schemaVersion)
         assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, loaded.schemaVersion)
         assertEquals(1.2, loaded.filters.minMarginPercent, 1e-9)
         assertEquals(40_000_000.0, loaded.filters.maxOrderBudgetCoins, 1e-6)

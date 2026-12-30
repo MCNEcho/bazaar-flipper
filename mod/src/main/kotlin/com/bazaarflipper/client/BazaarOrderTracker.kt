@@ -98,6 +98,9 @@ class BazaarOrderTracker(
         if (tracked != null) {
             stats.fillCount++
             stats.totalFillMs += (nowMs - tracked.placedAtEpochMs).coerceAtLeast(0L)
+            if (stats.outbidCancelCount > 0) {
+                stats.outbidCancelCount--
+            }
         }
         stats.lastOutcomeAtMs = nowMs
     }
@@ -112,7 +115,8 @@ class BazaarOrderTracker(
     ) {
         val key = keyFor(side, itemName)
         trackedOrders.remove(key)
-        suppressedUntilMs[key] = nowMs + cancelSuppressSec.coerceAtLeast(0L) * 1_000L
+        val baseSuppress = cancelSuppressSec.coerceAtLeast(0L)
+        suppressedUntilMs[key] = nowMs + baseSuppress * 1_000L
         val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
         if (slug.isNotEmpty() && decision != null) {
             val stats = itemStats.getOrPut(slug) { SessionItemStats() }
@@ -121,6 +125,21 @@ class BazaarOrderTracker(
                 CancelDecision.STALE -> stats.staleCancelCount++
             }
             stats.lastOutcomeAtMs = nowMs
+            // Escalate re-entry cooldown on items that keep getting outbid or going stale.
+            val escalatedEntrySec = when (decision) {
+                CancelDecision.STALE -> if (stats.staleCancelCount >= 2) maxOf(baseSuppress, 900L) else maxOf(baseSuppress, 300L)
+                CancelDecision.OUTBID -> when {
+                    stats.outbidCancelCount >= 3 -> maxOf(baseSuppress, 300L)
+                    stats.outbidCancelCount >= 2 -> maxOf(baseSuppress, 120L)
+                    else -> baseSuppress
+                }
+            }
+            if (escalatedEntrySec > baseSuppress) {
+                entrySuppressedUntilMs[key] = maxOf(
+                    entrySuppressedUntilMs[key] ?: 0L,
+                    nowMs + escalatedEntrySec * 1_000L,
+                )
+            }
         }
     }
 
@@ -137,13 +156,15 @@ class BazaarOrderTracker(
             if (ageMs >= SESSION_FEEDBACK_DECAY_MS) continue
             val decay = (1.0 - ageMs.toDouble() / SESSION_FEEDBACK_DECAY_MS.toDouble()).coerceIn(0.0, 1.0)
             val raw = when {
-                stats.staleCancelCount >= 2 || (stats.staleCancelCount >= 1 && stats.outbidCancelCount >= 2) -> 0.25
-                stats.staleCancelCount >= 1 || stats.outbidCancelCount >= 2 -> 0.50
+                stats.staleCancelCount >= 2 -> 0.10
+                stats.staleCancelCount >= 1 || stats.outbidCancelCount >= 3 -> 0.20
+                stats.outbidCancelCount >= 2 -> 0.40
+                stats.outbidCancelCount == 1 -> 0.75
                 stats.fillCount > 0 -> {
                     val avg = stats.averageFillMs ?: Double.MAX_VALUE
                     when {
-                        avg <= 60_000.0 -> 1.25
-                        avg <= 120_000.0 -> 1.15
+                        avg <= 60_000.0 -> 1.35
+                        avg <= 120_000.0 -> 1.20
                         avg <= 180_000.0 -> 1.10
                         else -> 1.0
                     }

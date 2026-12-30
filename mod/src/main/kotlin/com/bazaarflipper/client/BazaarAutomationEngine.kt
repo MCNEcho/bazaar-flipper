@@ -192,6 +192,8 @@ class BazaarAutomationEngine(
         const val MISSING_ORDER_SUPPRESS_SEC = 120L
         const val LATE_SETUP_RESTORE_WINDOW_MS = 300_000L
         const val CLAIM_CHAT_WARN_TIMEOUT_MS = 2_500L
+        const val BZ_RETRY_INTERVAL_MS = 4_000L
+        const val MAX_BZ_RETRIES = 2
         const val STOP_LOSS_HOLD_MS = 120_000L
         const val MAX_ORDER_QTY = 71_680
         const val MAX_CONSECUTIVE_CONFIRM_SKIPS = 5
@@ -282,10 +284,13 @@ class BazaarAutomationEngine(
     private var backoffUntilMs: Long = 0L
     private var switchedFromMainCategory: Boolean = false
     private var openedBzCommandSent: Boolean = false
+    private var bzCommandSentAtMs: Long = 0L
+    private var bzRetryCount: Int = 0
     private var submitSent: Boolean = false
     private var autoNextMode: AutomationMode? = null
     private var lastManageOrdersSweepMs: Long = 0L
     private var needsManageOrdersSweep: Boolean = false
+    private var needsManageOrdersReopen: Boolean = false
     private var urgentFillPending: Boolean = false
     private var orderTxnWaitUntilMs: Long = 0L
 
@@ -337,19 +342,36 @@ class BazaarAutomationEngine(
 
     fun isUrgentFillPending(): Boolean = urgentFillPending
 
+    fun clearDailyLimitBlock() {
+        dailyLimitHitUtcDate = null
+    }
+
+    fun onServerDisconnect() {
+        clearDailyLimitBlock()
+    }
+
     fun notifyBackgroundOutbid() {
         needsManageOrdersSweep = true
+        if (lastObservedScreen?.kind == BazaarScreenKind.MANAGE_ORDERS) {
+            needsManageOrdersReopen = true
+        }
     }
 
     fun triggerUrgentManageSweep() {
         if (!isRunning() || paused || mode != AutomationMode.AUTO_FLIP) return
-        val canInterrupt = thinkUntilMs > 0L ||
-            (autoNextMode == AutomationMode.MANAGE_ORDERS && step == Step.OPEN_MANAGE) ||
-            (autoNextMode == AutomationMode.BUY_ORDER && step == Step.OPEN_BZ && !openedBzCommandSent)
-        if (!canInterrupt) return
-        thinkUntilMs = 0L
+        val wakingFromThink = thinkUntilMs > 0L
+        val switchingFromIdleBuyOpen = autoNextMode == AutomationMode.BUY_ORDER && step == Step.OPEN_BZ && !openedBzCommandSent
+        if (!wakingFromThink && !switchingFromIdleBuyOpen) return
+        if (wakingFromThink) {
+            thinkUntilMs = 0L
+            if (lastObservedScreen?.kind == BazaarScreenKind.MANAGE_ORDERS) {
+                needsManageOrdersReopen = true
+            }
+        }
         autoNextMode = AutomationMode.MANAGE_ORDERS
-        step = Step.OPEN_MANAGE
+        if (lastObservedScreen?.kind != BazaarScreenKind.MANAGE_ORDERS) {
+            step = Step.OPEN_MANAGE
+        }
         lastProgressAtMs = maxOf(lastProgressAtMs, clockMs())
     }
 
@@ -550,7 +572,6 @@ class BazaarAutomationEngine(
         pendingChatSkipSide = null
         pendingChatSkipReason = null
         confirmClicked = false
-        dailyLimitHitUtcDate = null
         pendingSellItems.clear()
         activeSellPartialRightClick = false
         targetCustomPrice = null
@@ -564,9 +585,12 @@ class BazaarAutomationEngine(
         menuRouteIndex = 0
         switchedFromMainCategory = false
         openedBzCommandSent = false
+        bzCommandSentAtMs = 0L
+        bzRetryCount = 0
         submitSent = false
         lastManageOrdersSweepMs = 0L
         needsManageOrdersSweep = false
+        needsManageOrdersReopen = false
         urgentFillPending = false
         orderTxnWaitUntilMs = 0L
         backoffUntilMs = 0L
@@ -608,6 +632,9 @@ class BazaarAutomationEngine(
             }
             is BazaarChatEvent.OrderFilled -> {
                 needsManageOrdersSweep = true
+                if (lastObservedScreen?.kind == BazaarScreenKind.MANAGE_ORDERS) {
+                    needsManageOrdersReopen = true
+                }
                 thinkUntilMs = 0L
                 if (event.side == "BUY") {
                     urgentFillPending = true
@@ -730,6 +757,14 @@ class BazaarAutomationEngine(
         }
         if (screen != null) {
             lastObservedScreen = screen
+            bzCommandSentAtMs = 0L
+            bzRetryCount = 0
+            if (screen.kind != BazaarScreenKind.MANAGE_ORDERS) {
+                needsManageOrdersReopen = false
+            }
+        } else {
+            lastObservedScreen = null
+            needsManageOrdersReopen = false
         }
 
         val now = clockMs()
@@ -744,6 +779,9 @@ class BazaarAutomationEngine(
             }
             lastProgressAtMs = now
             thinkUntilMs = 0L
+            if (screen?.kind == BazaarScreenKind.MANAGE_ORDERS) {
+                needsManageOrdersReopen = true
+            }
         }
         if (backoffUntilMs > 0L) {
             if (now < backoffUntilMs) {
@@ -856,9 +894,12 @@ class BazaarAutomationEngine(
         consecutiveConfirmSkips = 0
         switchedFromMainCategory = false
         openedBzCommandSent = false
+        bzCommandSentAtMs = 0L
+        bzRetryCount = 0
         submitSent = false
         lastManageOrdersSweepMs = 0L
         needsManageOrdersSweep = false
+        needsManageOrdersReopen = false
         urgentFillPending = false
         orderTxnWaitUntilMs = 0L
         lastProgressAtMs = now
@@ -971,15 +1012,22 @@ class BazaarAutomationEngine(
     }
 
     private fun tickNavigationOpen(now: Long): AutomationAction {
+        val cmd = if (activeNavMode == BazaarNavigationMode.DIRECT_COMMAND) {
+            step = Step.SELECT_PRODUCT
+            "bz ${TextSanitizer.vanillaChatText(targetItemName)}"
+        } else {
+            "bz"
+        }
         if (!openedBzCommandSent) {
             openedBzCommandSent = true
-            val cmd = if (activeNavMode == BazaarNavigationMode.DIRECT_COMMAND) {
-                step = Step.SELECT_PRODUCT
-                "bz ${TextSanitizer.vanillaChatText(targetItemName)}"
-            } else {
-                "bz"
-            }
+            bzCommandSentAtMs = now
+            bzRetryCount = 0
             return recordAction(now, sendCleanCommand(cmd))
+        }
+        if (bzCommandSentAtMs > 0L && now - bzCommandSentAtMs >= BZ_RETRY_INTERVAL_MS && bzRetryCount < MAX_BZ_RETRIES) {
+            bzRetryCount++
+            bzCommandSentAtMs = now
+            return recordAction(now, sendCleanCommand(cmd), advanceProgress = false)
         }
         return AutomationAction.None
     }
@@ -1729,7 +1777,14 @@ class BazaarAutomationEngine(
         if (screen == null) {
             if (!openedBzCommandSent) {
                 openedBzCommandSent = true
+                bzCommandSentAtMs = now
+                bzRetryCount = 0
                 return recordAction(now, sendCleanCommand("bz"))
+            }
+            if (bzCommandSentAtMs > 0L && now - bzCommandSentAtMs >= BZ_RETRY_INTERVAL_MS && bzRetryCount < MAX_BZ_RETRIES) {
+                bzRetryCount++
+                bzCommandSentAtMs = now
+                return recordAction(now, sendCleanCommand("bz"), advanceProgress = false)
             }
             return AutomationAction.None
         }
@@ -1801,6 +1856,21 @@ class BazaarAutomationEngine(
                 // A blank or half-loaded Manage Orders frame never counts as "gone" or empty.
                 if (!screen.isManageOrdersLoaded) {
                     return AutomationAction.None
+                }
+                // Stale open Manage Orders screen does not live-update when an order fills or after Thinking:
+                // if no filled order is visible yet, bounce Go Back -> Manage Orders (or reopen) for a fresh snapshot.
+                if (needsManageOrdersReopen) {
+                    needsManageOrdersReopen = false
+                    if (screen.activeOrders.none { it.isFilled }) {
+                        val back = screen.goBackSlot
+                        step = Step.OPEN_MANAGE
+                        return if (back != null) {
+                            recordAction(now, AutomationAction.ClickSlot(screen.containerId, back, reason = "Refresh Manage Orders (Go Back)"))
+                        } else {
+                            openedBzCommandSent = false
+                            recordAction(now, AutomationAction.CloseScreen)
+                        }
+                    }
                 }
                 activeOrdersCount = screen.activeOrders.size
                 lastManageOrdersSweepMs = now
@@ -1901,9 +1971,9 @@ class BazaarAutomationEngine(
                 if ((mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) &&
                     hasActionableInventorySell(now)
                 ) {
-                    if (screen.activeOrders.none { it.isFilled || it.hasClaimable } && !screen.claimAllCoinsHasCoins) {
-                        needsManageOrdersSweep = false
+                    if (screen.activeOrders.none { it.isFilled }) {
                         urgentFillPending = false
+                        if (!screen.claimAllCoinsHasCoins) needsManageOrdersSweep = false
                     }
                     return completeSubFlow("Inventory-first sell ready", screen)
                 }
@@ -1931,9 +2001,9 @@ class BazaarAutomationEngine(
 
                 // Immediate outbid BUY relist ("Go to item after cancel") once no filled orders remain.
                 if (mode == AutomationMode.AUTO_FLIP && relistAfterCancel != null) {
-                    if (screen.activeOrders.none { it.isFilled || it.hasClaimable } && !screen.claimAllCoinsHasCoins) {
-                        needsManageOrdersSweep = false
+                    if (screen.activeOrders.none { it.isFilled }) {
                         urgentFillPending = false
+                        if (!screen.claimAllCoinsHasCoins) needsManageOrdersSweep = false
                     }
                     return completeSubFlow("Relisting cancelled outbid buy order", screen)
                 }
@@ -2042,9 +2112,11 @@ class BazaarAutomationEngine(
                     }
                 }
 
-                if (screen.activeOrders.none { it.isFilled || it.hasClaimable } && !screen.claimAllCoinsHasCoins) {
-                    needsManageOrdersSweep = false
+                if (screen.activeOrders.none { it.isFilled }) {
                     urgentFillPending = false
+                    if (!screen.claimAllCoinsHasCoins) {
+                        needsManageOrdersSweep = false
+                    }
                 }
                 completeSubFlow("Managed orders ($activeOrdersCount active)", screen)
             }
@@ -2662,9 +2734,12 @@ class BazaarAutomationEngine(
         menuRouteIndex = 0
         switchedFromMainCategory = false
         openedBzCommandSent = false
+        bzCommandSentAtMs = 0L
+        bzRetryCount = 0
         submitSent = false
         lastManageOrdersSweepMs = 0L
         needsManageOrdersSweep = false
+        needsManageOrdersReopen = false
         urgentFillPending = false
         orderTxnWaitUntilMs = 0L
         lastMessage = summary

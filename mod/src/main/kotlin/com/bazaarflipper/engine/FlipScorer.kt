@@ -31,6 +31,7 @@ enum class FilterRejectionReason(val description: String) {
     BELOW_MIN_HOURLY_VOLUME("Known effective hourly volume below minHourlyVolume"),
     SLOW_SELL_LIQUIDITY("Sell-offer liquidity too slow (Sell Trap) or exceeds FlipStyle fill-time/round-trip limit"),
     BELOW_MIN_ESTIMATED_PROFIT_PER_HOUR("Estimated profit/hr below minEstimatedProfitPerHour"),
+    BELOW_MIN_ESTIMATED_TOTAL_PROFIT("Estimated profit per order below minEstimatedTotalProfitCoins"),
     EXCEEDS_MAX_SPREAD_RATIO("Sell-offer / buy-order ratio exceeds maxSpreadRatio"),
     EXCEEDS_MAX_PRICE_PER_ITEM("Entry buy price exceeds maxPricePerItem"),
     BELOW_MIN_ORDER_COUNT("Active buy or sell order count below minOrderCount"),
@@ -397,7 +398,9 @@ object FlipScorer {
         val maxOrderQtyLimit = config.orderSizeLimit.coerceIn(1, MAX_ORDER_QUANTITY).toDouble()
         val budgetCap = if (entryBuyPrice > 0.0) floor(effectiveOrderBudget / entryBuyPrice) else 0.0
         val baseRecommendedQuantity = if (effectiveHourlyVolume != null && realisticBuyRatePerHr != null && realisticSellRatePerHr != null) {
-            val volumeCap = max(1.0, floor(effectiveHourlyVolume * config.estimatedFillShare))
+            // High-ticket items (>= 500k/u, e.g. Recombobulator 3000) scale up cleanly with larger purses.
+            val effectiveShareForQty = if (entryBuyPrice >= 500_000.0) max(config.estimatedFillShare, 0.25) else config.estimatedFillShare
+            val volumeCap = max(1.0, floor(effectiveHourlyVolume * effectiveShareForQty))
             val sideSellTimeCap = if (realisticSellRatePerHr > 0.0 && config.flipStyle.maxSellFillMinutes > 0.75) {
                 floor(realisticSellRatePerHr * ((config.flipStyle.maxSellFillMinutes - 0.75) / 60.0))
             } else {
@@ -464,7 +467,9 @@ object FlipScorer {
             roundTripMinutes > 0.0
         ) {
             val liqBounded = netProfitPerUnit * min(realisticBuyRatePerHr, realisticSellRatePerHr)
-            val realizedCoinsPerSlotHour = estimatedTotalProfit / (roundTripMinutes / 60.0)
+            // Account for real GUI clicks + outbid friction (+2.0 min per cycle) so tiny spam flips don't game hourly rate.
+            val effectiveCycleHours = (roundTripMinutes + 2.0) / 60.0
+            val realizedCoinsPerSlotHour = estimatedTotalProfit / effectiveCycleHours
             min(liqBounded, realizedCoinsPerSlotHour * 1.5)
         } else {
             null
@@ -493,18 +498,24 @@ object FlipScorer {
         } else {
             1.0
         }
-        val velocityFactor = if (estimatedProfitPerHour != null && roundTripMinutes != null && roundTripMinutes.isFinite()) {
-            val turnsPerHour = 60.0 / roundTripMinutes.coerceAtLeast(1.5)
-            0.6 + 0.4 * ln1p(turnsPerHour)
+        // Favor higher profit per order (e.g. Recombobulator-class flips) instead of tiny high-churn spam.
+        val orderProfitFactor = if (estimatedTotalProfit.isFinite() && estimatedTotalProfit > 0.0) {
+            (0.75 + 0.25 * ln1p(estimatedTotalProfit / 50_000.0)).coerceIn(0.75, 1.85)
+        } else {
+            0.75
+        }
+        val pinnedNormSet = config.pinnedItems.map { GuiBazaarMarketSource.normalizeItemId(it) }.toSet()
+        val pinnedBoost = if (pinnedNormSet.isNotEmpty() && (normItemId in pinnedNormSet || normDisplay in pinnedNormSet)) {
+            config.pinnedItemScoreBoost.coerceIn(1.0, 3.0)
         } else {
             1.0
         }
         val rawScore = if (estimatedProfitPerHour != null && roundTripMinutes != null && roundTripMinutes.isFinite()) {
-            estimatedProfitPerHour * velocityFactor
+            estimatedProfitPerHour * orderProfitFactor
         } else {
             netProfitPerUnit
         }
-        val score = rawScore * sessionMultiplier * pulseFactor
+        val score = rawScore * sessionMultiplier * pulseFactor * pinnedBoost
         val manipWarning = if (config.manipulationWarningEnabled) {
             ManipulationDetector.assess(
                 quote = quote,
@@ -519,15 +530,16 @@ object FlipScorer {
         val scoreFormulaSummary = if (estimatedProfitPerHour != null) {
             String.format(
                 Locale.US,
-                "est=%.0f/h × vel=%.2f × sess=%.2f × pulse=%.2f = %.0f",
+                "est=%.0f/h × ticket=%.2f × sess=%.2f × pulse=%.2f × pin=%.2f = %.0f",
                 estimatedProfitPerHour,
-                velocityFactor,
+                orderProfitFactor,
                 sessionMultiplier,
                 pulseFactor,
+                pinnedBoost,
                 score,
             )
         } else {
-            String.format(Locale.US, "net=%.1f × sess=%.2f × pulse=%.2f = %.1f", netProfitPerUnit, sessionMultiplier, pulseFactor, score)
+            String.format(Locale.US, "net=%.1f × sess=%.2f × pulse=%.2f × pin=%.2f = %.1f", netProfitPerUnit, sessionMultiplier, pulseFactor, pinnedBoost, score)
         }
 
         val reasons = mutableListOf<FilterRejectionReason>()
@@ -583,6 +595,16 @@ object FlipScorer {
         }
         if (estimatedProfitPerHour != null && (!estimatedProfitPerHour.isFinite() || estimatedProfitPerHour < config.minEstimatedProfitPerHour)) {
             reasons.add(FilterRejectionReason.BELOW_MIN_ESTIMATED_PROFIT_PER_HOUR)
+        }
+        val effectiveMinOrderProfit = when {
+            config.minEstimatedTotalProfitCoins.isFinite() && config.minEstimatedTotalProfitCoins > 0.0 ->
+                config.minEstimatedTotalProfitCoins
+            livePurse != null && livePurse.isFinite() && livePurse >= 5_000_000.0 ->
+                (livePurse * 0.0005).coerceAtMost(100_000.0)
+            else -> 0.0
+        }
+        if (effectiveMinOrderProfit > 0.0 && (!estimatedTotalProfit.isFinite() || estimatedTotalProfit < effectiveMinOrderProfit)) {
+            reasons.add(FilterRejectionReason.BELOW_MIN_ESTIMATED_TOTAL_PROFIT)
         }
         if (spreadRatio > config.maxSpreadRatio) {
             reasons.add(FilterRejectionReason.EXCEEDS_MAX_SPREAD_RATIO)

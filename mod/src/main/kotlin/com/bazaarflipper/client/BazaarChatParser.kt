@@ -63,7 +63,7 @@ object BazaarChatParser {
         RegexOption.IGNORE_CASE,
     )
 
-    // Buy Order filled is confirmed; Sell Offer filled format is UNCONFIRMED (not captured in logs yet).
+    // Both Buy Order and Sell Offer filled formats are confirmed from live logs.
     private val ORDER_FILLED_REGEX = Regex(
         """^\[Bazaar\]\s+Your\s+(Buy Order|Sell Offer)\s+for\s+([0-9,]+)x\s+(.+?)\s+was filled!$""",
         RegexOption.IGNORE_CASE,
@@ -100,7 +100,7 @@ object BazaarChatParser {
     )
 
     private val IGNORED_PROGRESS_AND_INSTANT_REGEX = Regex(
-        """^\[Bazaar\]\s+(?:Claiming order\.\.\.|Cancelling order\.\.\.|Submitting buy order\.\.\.|Submitting sell offer\.\.\.|Putting goods in escrow\.\.\.|Executing instant buy\.\.\.|Executing instant sell\.\.\.|Bought\s+[0-9,]+x\s+.+?\s+for\s+[0-9,]+(?:\.[0-9]+)?\s+coins!|Sold\s+[0-9,]+x\s+.+?\s+for\s+[0-9,]+(?:\.[0-9]+)?\s+coins!)$""",
+        """^\[Bazaar\]\s+(?:Claiming orders?\.\.\.|Cancelling order\.\.\.|Submitting buy order\.\.\.|Submitting sell offer\.\.\.|Putting goods in escrow\.\.\.|Executing instant buy\.\.\.|Executing instant sell\.\.\.|Bought\s+[0-9,]+x\s+.+?\s+for\s+[0-9,]+(?:\.[0-9]+)?\s+coins!|Sold\s+[0-9,]+x\s+.+?\s+for\s+[0-9,]+(?:\.[0-9]+)?\s+coins!)$""",
         RegexOption.IGNORE_CASE,
     )
 

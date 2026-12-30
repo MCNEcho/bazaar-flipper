@@ -106,6 +106,7 @@ object BazaarClientController {
     @Volatile
     private var cachedHeldSellItem: String? = null
 
+    private var savedPauseOnLostFocus: Boolean? = null
     private var lastFeedFingerprint: ScreenFingerprint? = null
     private var lastIngestedFingerprint: ScreenFingerprint? = null
     private var settleTicks = 0
@@ -296,6 +297,53 @@ object BazaarClientController {
         }
     }
 
+    internal fun resolveSignKeyAction(
+        matchesEmergencyStop: Boolean,
+        isAutomationRunning: Boolean,
+    ): ContainerKeyAction =
+        if (matchesEmergencyStop && isAutomationRunning) ContainerKeyAction.EMERGENCY_STOP else ContainerKeyAction.NONE
+
+    fun handleSignKeyEvent(client: Minecraft, event: KeyEvent): Boolean {
+        if (!registered) return false
+        return when (
+            resolveSignKeyAction(
+                matchesEmergencyStop = emergencyStopKey.matches(event),
+                isAutomationRunning = automation.isRunning(),
+            )
+        ) {
+            ContainerKeyAction.EMERGENCY_STOP -> {
+                emergencyStopFromAnyScreen(client)
+                true
+            }
+            else -> false
+        }
+    }
+
+    internal fun restorePauseOnLostFocus(client: Minecraft?) {
+        val original = savedPauseOnLostFocus ?: return
+        savedPauseOnLostFocus = null
+        client?.options?.pauseOnLostFocus = original
+    }
+
+    private fun syncBackgroundAndMouseState(client: Minecraft) {
+        val shouldUnlock = automation.isRunning() &&
+            !automation.isPaused() &&
+            BazaarFlipperClient.config.backgroundRunAndUngrabMouse
+        if (shouldUnlock) {
+            if (savedPauseOnLostFocus == null) {
+                savedPauseOnLostFocus = client.options.pauseOnLostFocus
+            }
+            if (client.options.pauseOnLostFocus) {
+                client.options.pauseOnLostFocus = false
+            }
+            if (client.gui.screen() == null && client.mouseHandler.isMouseGrabbed) {
+                client.mouseHandler.releaseMouse()
+            }
+        } else {
+            restorePauseOnLostFocus(client)
+        }
+    }
+
     fun latestSnapshot(): MarketSnapshot? =
         if (::hybridSource.isInitialized) hybridSource.latestSnapshot() else null
 
@@ -319,11 +367,13 @@ object BazaarClientController {
     }
 
     fun onDisconnect() {
+        restorePauseOnLostFocus(runCatching { Minecraft.getInstance() }.getOrNull())
         profitLedger.onAutoFlipStopped()
         if (automation.isRunning()) {
             val aborted = automation.stop("Disconnected")
             ModTelemetry.info("lifecycle", aborted.reason)
         }
+        automation.onServerDisconnect()
         saveLedgerQuietly()
         cachedLivePurse = null
         cachedFreeSlots = 0
@@ -620,6 +670,27 @@ object BazaarClientController {
                 .executes { ctx -> cmdSellOff(ctx.source) }
         )
         .then(
+            ClientCommands.literal("limit")
+                .then(
+                    ClientCommands.literal("clear")
+                        .executes { ctx -> cmdClearDailyLimit(ctx.source) }
+                )
+        )
+        .then(
+            ClientCommands.literal("pin")
+                .then(
+                    ClientCommands.argument("item", StringArgumentType.greedyString())
+                        .executes { ctx -> cmdPinFlip(ctx.source, StringArgumentType.getString(ctx, "item")) }
+                )
+        )
+        .then(
+            ClientCommands.literal("unpin")
+                .then(
+                    ClientCommands.argument("item", StringArgumentType.greedyString())
+                        .executes { ctx -> cmdUnpinFlip(ctx.source, StringArgumentType.getString(ctx, "item")) }
+                )
+        )
+        .then(
             ClientCommands.literal("disable")
                 .then(
                     ClientCommands.argument("item", StringArgumentType.greedyString())
@@ -816,6 +887,53 @@ object BazaarClientController {
         automation.startSellThemOff()
         ModTelemetry.info("auto", "Started sell-off unwind flow")
         source.sendFeedback(Component.literal("[BazaarFlipper] Unwinding open buy orders and selling held flip items..."))
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdClearDailyLimit(source: FabricClientCommandSource): Int {
+        automation.clearDailyLimitBlock()
+        ModTelemetry.info("auto", "Cleared daily Bazaar limit block via /bzflip limit clear")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Daily Bazaar limit block cleared."))
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdPinFlip(source: FabricClientCommandSource, rawItem: String): Int {
+        val clean = TextSanitizer.vanillaChatText(rawItem).trim()
+        val slug = GuiBazaarMarketSource.normalizeItemId(clean)
+        if (slug.isBlank()) {
+            source.sendError(Component.literal("[BazaarFlipper] Usage: /bzflip pin <item>"))
+            return Command.SINGLE_SUCCESS
+        }
+        val current = BazaarFlipperClient.appConfig
+        val nextPinned = current.flipTable.pinnedItems.toMutableSet().apply { add(slug) }
+        val updated = current.copy(flipTable = current.flipTable.copy(pinnedItems = nextPinned))
+        BazaarFlipperClient.commitAppConfig(updated)
+        recomputeAnalysis()
+        ModTelemetry.info("filters", "Pinned preferred flip '$clean' ($slug)")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Pinned '$clean' (${updated.filters.pinnedItemScoreBoost}x score boost)."))
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdUnpinFlip(source: FabricClientCommandSource, rawItem: String): Int {
+        val clean = TextSanitizer.vanillaChatText(rawItem).trim()
+        val slug = GuiBazaarMarketSource.normalizeItemId(clean)
+        if (slug.isBlank()) {
+            source.sendError(Component.literal("[BazaarFlipper] Usage: /bzflip unpin <item>"))
+            return Command.SINGLE_SUCCESS
+        }
+        val current = BazaarFlipperClient.appConfig
+        val nextPinned = current.flipTable.pinnedItems.filterTo(LinkedHashSet()) {
+            GuiBazaarMarketSource.normalizeItemId(it) != slug && !it.equals(clean, ignoreCase = true)
+        }
+        if (nextPinned.size == current.flipTable.pinnedItems.size) {
+            source.sendFeedback(Component.literal("[BazaarFlipper] '$clean' is not currently pinned."))
+            return Command.SINGLE_SUCCESS
+        }
+        val updated = current.copy(flipTable = current.flipTable.copy(pinnedItems = nextPinned))
+        BazaarFlipperClient.commitAppConfig(updated)
+        recomputeAnalysis()
+        ModTelemetry.info("filters", "Unpinned flip '$clean' ($slug)")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Unpinned '$clean'."))
         return Command.SINGLE_SUCCESS
     }
 
@@ -1046,6 +1164,8 @@ object BazaarClientController {
         } else {
             profitLedger.onAutoFlipStopped()
         }
+
+        syncBackgroundAndMouseState(client)
 
         val screen = client.gui.screen()
 

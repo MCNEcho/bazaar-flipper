@@ -15,6 +15,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen
 
 object ContainerOverlayController {
     private const val BAR_Y = 4
@@ -33,6 +34,12 @@ object ContainerOverlayController {
         if (registered) return
         registered = true
         ScreenEvents.AFTER_INIT.register { client, screen, _, _ ->
+            if (screen is AbstractSignEditScreen) {
+                ScreenKeyboardEvents.allowKeyPress(screen).register { _, event ->
+                    !BazaarClientController.handleSignKeyEvent(client, event)
+                }
+                return@register
+            }
             if (screen !is AbstractContainerScreen<*>) return@register
 
             ScreenEvents.afterExtract(screen).register { s, graphics, mouseX, mouseY, _ ->
