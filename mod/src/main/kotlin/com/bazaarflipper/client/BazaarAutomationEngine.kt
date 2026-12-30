@@ -1,6 +1,7 @@
 package com.bazaarflipper.client
 
 import com.bazaarflipper.config.BazaarNavigationMode
+import com.bazaarflipper.config.FlipSpeed
 import com.bazaarflipper.engine.EssenceItems
 import com.bazaarflipper.engine.FlipCandidate
 import com.bazaarflipper.engine.UnstackableItems
@@ -55,14 +56,26 @@ data class AutomationStatus(
 )
 
 object ServerSafetyDetector {
-    private val SAFETY_PATTERNS = listOf(
+    private val SAFETY_SUBSTRING_PATTERNS = listOf(
         "evacuating to hub",
         "game update",
         "scheduled reboot",
         "server will restart",
         "you were spawned in limbo",
         "an exception occurred in your connection",
-        "sending to server",
+    )
+
+    private val SAFETY_LINE_PATTERNS: List<Pair<String, Regex>> = listOf(
+        "sending to server" to Regex("""^sending to server\b""", RegexOption.IGNORE_CASE),
+        "sending you to" to Regex("""^sending you to\s+\S+""", RegexOption.IGNORE_CASE),
+        "warping..." to Regex("""^warping\.\.\.$""", RegexOption.IGNORE_CASE),
+        "a kick occurred in your connection" to Regex("""^a kick occurred in your connection\b""", RegexOption.IGNORE_CASE),
+        "you were kicked while joining" to Regex("""^you were kicked while joining\b""", RegexOption.IGNORE_CASE),
+        "cannot join skyblock" to Regex("""^cannot join skyblock\b""", RegexOption.IGNORE_CASE),
+        "problem joining skyblock" to Regex("""^there was a problem joining skyblock\b""", RegexOption.IGNORE_CASE),
+        "connection throttled" to Regex("""^connection throttled\b""", RegexOption.IGNORE_CASE),
+        "dynamic pool error" to Regex("""^dynamic pool error\b""", RegexOption.IGNORE_CASE),
+        "server closed" to Regex("""^server closed\b""", RegexOption.IGNORE_CASE),
     )
 
     private val CHANNEL_CHAT_REGEX = Regex(
@@ -70,14 +83,20 @@ object ServerSafetyDetector {
         RegexOption.IGNORE_CASE,
     )
 
+    private val NPC_CHAT_REGEX = Regex(
+        """^\[NPC\]\s+[^:]{1,40}:""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val PLAYER_CHAT_COLON_REGEX = Regex(
-        """^(?:(?:[^\w:\s]+\s*)*(?:\[[^\]]+\]\s*)*)?[A-Za-z0-9_]{1,16}(?:\s*\[[^\]]+\])?\s*:""",
+        """^(?:(?:[^\w:\s]+\s*)|(?:\[[^\]]+\]\s*))*[A-Za-z0-9_]{1,16}(?:\s*\[[^\]]+\])?\s*:""",
     )
 
     fun isPlayerChatMessage(rawMessage: String): Boolean {
         val clean = TextSanitizer.vanillaChatText(rawMessage).trim()
         if (clean.isEmpty()) return false
         if (CHANNEL_CHAT_REGEX.containsMatchIn(clean)) return true
+        if (NPC_CHAT_REGEX.containsMatchIn(clean)) return true
         val colonIdx = clean.indexOf(':')
         if (colonIdx <= 0) return false
         val prefix = clean.substring(0, colonIdx).trim()
@@ -91,10 +110,12 @@ object ServerSafetyDetector {
     }
 
     fun detectPauseReason(rawMessage: String): String? {
-        val clean = TextSanitizer.vanillaChatText(rawMessage)
-        if (isPlayerChatMessage(clean)) return null
+        val clean = TextSanitizer.vanillaChatText(rawMessage).trim()
+        if (clean.isEmpty() || isPlayerChatMessage(clean)) return null
         val lower = clean.lowercase(Locale.ROOT)
-        val matched = SAFETY_PATTERNS.firstOrNull { lower.contains(it) } ?: return null
+        val matched = SAFETY_SUBSTRING_PATTERNS.firstOrNull { lower.contains(it) }
+            ?: SAFETY_LINE_PATTERNS.firstOrNull { (_, regex) -> regex.containsMatchIn(clean) }?.first
+            ?: return null
         return "Server safety auto-pause ($matched)"
     }
 }
@@ -119,6 +140,10 @@ class BazaarAutomationEngine(
     private val outbidRelistCooldownSecProvider: () -> Long = { 20L },
     private val thinkPauseEnabledProvider: () -> Boolean = { false },
     private val thinkPauseRangeMsProvider: () -> LongRange = { 2_000L..4_000L },
+    private val humanizedPacingEnabledProvider: () -> Boolean = { false },
+    private val flipSpeedProvider: () -> FlipSpeed = { FlipSpeed.NORMAL },
+    private val naturalBreaksEnabledProvider: () -> Boolean = { false },
+    private val humanizedPacer: HumanizedPacer = HumanizedPacer(),
     private val orderCancelMinutesPerMillionProvider: () -> Double = { 15.0 },
     private val cancelSuppressSecProvider: () -> Long = { 30L },
     private val marketTopPriceProvider: (side: String, itemName: String) -> Double? = { _, _ -> null },
@@ -309,6 +334,7 @@ class BazaarAutomationEngine(
     private var sellOffIgnoreStopLoss: Boolean = false
     private var dailyLimitAlertSentUtcDate: String? = null
     private var inventoryFullAlertSent: Boolean = false
+    private var nextActionDelayMs: Long = 0L
     private var consecutiveCooldownWarnings: Int = 0
     private var consecutiveConfirmSkips: Int = 0
     private var dailyLimitHitUtcDate: String? = null
@@ -485,6 +511,7 @@ class BazaarAutomationEngine(
 
     fun notifyBackgroundOutbid() {
         needsManageOrdersSweep = true
+        thinkUntilMs = 0L
         if (lastObservedScreen?.kind == BazaarScreenKind.MANAGE_ORDERS) {
             needsManageOrdersReopen = true
         }
@@ -672,6 +699,7 @@ class BazaarAutomationEngine(
         autoNextMode = AutomationMode.MANAGE_ORDERS
         step = Step.OPEN_MANAGE
         resetTransientState(now)
+        humanizedPacer.resetBreaks(now)
         lastMessage = "Auto-flip loop started"
     }
 
@@ -999,7 +1027,7 @@ class BazaarAutomationEngine(
             }
             orderTxnWaitUntilMs = 0L
         }
-        val minDelay = actionDelayMsProvider().coerceAtLeast(0L)
+        val minDelay = if (nextActionDelayMs > 0L) nextActionDelayMs else actionDelayMsProvider().coerceAtLeast(0L)
         if (lastActionAtMs != 0L && now - lastActionAtMs < minDelay) {
             return AutomationAction.None
         }
@@ -1103,6 +1131,7 @@ class BazaarAutomationEngine(
         activeSellPartialRightClick = false
         sellOffIgnoreStopLoss = false
         inventoryFullAlertSent = false
+        nextActionDelayMs = 0L
         consecutiveCooldownWarnings = 0
         consecutiveConfirmSkips = 0
         switchedFromMainCategory = false
@@ -1117,6 +1146,7 @@ class BazaarAutomationEngine(
         staleManageOrdersRefreshAtMs = 0L
         urgentFillPending = false
         orderTxnWaitUntilMs = 0L
+        thinkUntilMs = 0L
         lastProgressAtMs = now
         lastActionAtMs = 0L
     }
@@ -1357,10 +1387,9 @@ class BazaarAutomationEngine(
             "$reason — skipping $targetItemName ($consecutiveConfirmSkips/$MAX_CONSECUTIVE_CONFIRM_SKIPS)",
         )
         if (consecutiveConfirmSkips >= MAX_CONSECUTIVE_CONFIRM_SKIPS) {
-            return stop(
-                "Stopped auto-flip after $consecutiveConfirmSkips consecutive confirm failures (last: $reason)",
-                closeScreen = true,
-            )
+            val stopReason = "Stopped auto-flip after $consecutiveConfirmSkips consecutive confirm failures (last: $reason)"
+            onNotification("ALERT", stopReason)
+            return stop(stopReason, closeScreen = true)
         }
         submitSent = false
         confirmClicked = false
@@ -3233,7 +3262,14 @@ class BazaarAutomationEngine(
                 tryStartNextBuyOrder(now, currentScreen)?.let { return it }
             }
 
-            // 5. Idle-only THINKING pause (no pending sells, claims, cancels, or queued orders).
+            // 5. Idle-only Natural AFK Break (optional) or THINKING pause (no pending sells, claims, cancels, or queued orders).
+            val naturalBreakMs = humanizedPacer.pollBreakDurationMs(now, naturalBreaksEnabledProvider())
+            if (naturalBreakMs > 0L) {
+                thinkUntilMs = now + naturalBreakMs
+                lastProgressAtMs = maxOf(lastProgressAtMs, thinkUntilMs)
+                lastMessage = "Natural break (${(naturalBreakMs + 999L) / 1_000L}s)"
+                return AutomationAction.None
+            }
             if (thinkPauseEnabledProvider()) {
                 val thinkMs = nextThinkPauseMs()
                 if (thinkMs > 0L) {
@@ -3336,6 +3372,11 @@ class BazaarAutomationEngine(
         advanceProgress: Boolean = true,
     ): AutomationAction {
         lastActionAtMs = now
+        nextActionDelayMs = humanizedPacer.jitteredDelayMs(
+            baseDelayMs = actionDelayMsProvider(),
+            flipSpeed = flipSpeedProvider(),
+            enabled = humanizedPacingEnabledProvider(),
+        )
         if (advanceProgress) {
             lastProgressAtMs = now
         }

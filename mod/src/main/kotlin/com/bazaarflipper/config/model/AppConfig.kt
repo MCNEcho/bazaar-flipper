@@ -46,6 +46,7 @@ data class GeneralConfig(
     val compactNumbers: Boolean = true,
     val showItemIcons: Boolean = true,
     val developerMode: Boolean = false,
+    val quickSetupShown: Boolean = false,
     val flipStyle: FlipStyle = FlipStyle.ACTIVE,
     val flipSpeed: FlipSpeed = FlipSpeed.NORMAL,
 )
@@ -122,6 +123,8 @@ data class OrdersAndAutomationConfig(
     val thinkPauseEnabled: Boolean = true,
     val backgroundRunAndUngrabMouse: Boolean = true,
     val alertOnAutomationPause: Boolean = true,
+    val humanizedPacingEnabled: Boolean = true,
+    val naturalBreaksEnabled: Boolean = false,
     val dailyBazaarLimitCoins: Double = 15_000_000_000.0,
     val maxRelistLossPercent: Double = 5.0,
     val maxActiveOrdersPerItem: Int = 1,
@@ -474,6 +477,8 @@ data class AppConfig(
         thinkPauseEnabled = orders.thinkPauseEnabled,
         backgroundRunAndUngrabMouse = orders.backgroundRunAndUngrabMouse,
         alertOnAutomationPause = orders.alertOnAutomationPause,
+        humanizedPacingEnabled = orders.humanizedPacingEnabled,
+        naturalBreaksEnabled = orders.naturalBreaksEnabled,
         dailyBazaarLimitCoins = orders.dailyBazaarLimitCoins,
         maxRelistLossPercent = orders.maxRelistLossPercent,
         maxActiveOrdersPerItem = orders.maxActiveOrdersPerItem,
@@ -485,7 +490,7 @@ data class AppConfig(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 9
+        const val CURRENT_SCHEMA_VERSION = 10
 
         fun fromLegacyModConfig(legacy: ModConfig, base: AppConfig = AppConfig()): AppConfig =
             base.copy(
@@ -541,6 +546,8 @@ data class AppConfig(
                     thinkPauseEnabled = legacy.thinkPauseEnabled,
                     backgroundRunAndUngrabMouse = legacy.backgroundRunAndUngrabMouse,
                     alertOnAutomationPause = legacy.alertOnAutomationPause,
+                    humanizedPacingEnabled = legacy.humanizedPacingEnabled,
+                    naturalBreaksEnabled = legacy.naturalBreaksEnabled,
                     dailyBazaarLimitCoins = legacy.dailyBazaarLimitCoins,
                     maxRelistLossPercent = legacy.maxRelistLossPercent,
                     maxActiveOrdersPerItem = legacy.maxActiveOrdersPerItem,

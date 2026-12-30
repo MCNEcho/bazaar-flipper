@@ -176,6 +176,7 @@ class SettingRegistryTest {
                 "orders.maxActiveOrders",
                 "orders.backgroundRunAndUngrabMouse",
                 "orders.alertOnAutomationPause",
+                "orders.naturalBreaksEnabled",
                 "general.developerMode",
             ),
             simpleGeneral,

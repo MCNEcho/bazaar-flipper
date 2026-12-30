@@ -160,6 +160,8 @@ data class ModConfig(
     val thinkPauseEnabled: Boolean = true,
     val backgroundRunAndUngrabMouse: Boolean = true,
     val alertOnAutomationPause: Boolean = true,
+    val humanizedPacingEnabled: Boolean = true,
+    val naturalBreaksEnabled: Boolean = false,
     val dailyBazaarLimitCoins: Double = 15_000_000_000.0,
     val maxRelistLossPercent: Double = 5.0,
     val maxActiveOrdersPerItem: Int = 1,

@@ -89,6 +89,9 @@ object BazaarClientController {
     @Volatile
     private var pendingCoflnetOutbidWake: Boolean = false
 
+    @Volatile
+    private var welcomeHintShownThisSession: Boolean = false
+
     private lateinit var toggleHudKey: KeyMapping
     private lateinit var emergencyStopKey: KeyMapping
     private lateinit var openSettingsKey: KeyMapping
@@ -137,6 +140,9 @@ object BazaarClientController {
             val s = BazaarFlipperClient.config.flipSpeed
             s.thinkPauseMinMs..s.thinkPauseMaxMs
         },
+        humanizedPacingEnabledProvider = { BazaarFlipperClient.config.humanizedPacingEnabled },
+        flipSpeedProvider = { BazaarFlipperClient.config.flipSpeed },
+        naturalBreaksEnabledProvider = { BazaarFlipperClient.config.naturalBreaksEnabled },
         orderCancelMinutesPerMillionProvider = { BazaarFlipperClient.config.orderCancelMinutesPerMillion },
         cancelSuppressSecProvider = { BazaarFlipperClient.config.cancelSuppressSec },
         marketTopPriceProvider = { side, itemName ->
@@ -458,6 +464,7 @@ object BazaarClientController {
     }
 
     fun startSellOffFromUi(ignoreStopLoss: Boolean = false) {
+        markQuickSetupShownIfNeeded()
         profitLedger.onAutoFlipStopped()
         automation.startSellThemOff(ignoreStopLoss = ignoreStopLoss)
         ModTelemetry.info("auto", "Started sell-off unwind flow from UI (force=$ignoreStopLoss)")
@@ -1225,6 +1232,15 @@ object BazaarClientController {
             .map { it.name }
     }
 
+    private fun markQuickSetupShownIfNeeded() {
+        val current = BazaarFlipperClient.appConfig
+        if (!current.general.quickSetupShown) {
+            BazaarFlipperClient.commitAppConfig(
+                current.copy(general = current.general.copy(quickSetupShown = true)),
+            )
+        }
+    }
+
     private fun toggleFlipping(client: Minecraft) {
         if (automation.isRunning()) {
             profitLedger.onAutoFlipStopped()
@@ -1233,6 +1249,7 @@ object BazaarClientController {
             ModTelemetry.info("auto", aborted.reason)
             client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] ${aborted.reason}"))
         } else {
+            markQuickSetupShownIfNeeded()
             profitLedger.onAutoFlipStarted()
             automation.startAutoFlipPortfolio { excluded ->
                 analysisRef.get()?.passingCandidates?.filter { it.itemId !in excluded }.orEmpty()
@@ -1335,6 +1352,12 @@ object BazaarClientController {
         BazaarFlipperClient.consumePendingConfigNotice()?.let { notice ->
             ModTelemetry.info("config", notice)
             player.sendSystemMessage(Component.literal("[BazaarFlipper] $notice"))
+        }
+        if (!welcomeHintShownThisSession && !BazaarFlipperClient.appConfig.general.quickSetupShown) {
+            welcomeHintShownThisSession = true
+            player.sendSystemMessage(
+                Component.literal("[BazaarFlipper] Quick Setup: press [B] to pick your Profit Preset, Tax Tier & Flip Speed, then press [G] to start!"),
+            )
         }
 
         if (pendingPauseAlertSound) {
