@@ -34,6 +34,16 @@ All changes must be tracked and reviewed through GitHub before reaching `main`:
 3. **Open a Pull Request into `beta`** (`gh pr create --base beta`) linking the issue (`Refs #<id>` or `Closes #<id>`) with a brief summary and verification results.
 4. **Release to `main` via PR** — once `beta` changes are tested and ready for a release, open a PR from `beta` into `main`, merge after approval, build the updated `.jar`, and publish a GitHub Release.
 
+## Claude Code sub-agent workflow
+
+Claude Code CLI (`claude`) reads this file directly and may be invoked alongside Antigravity under these rules:
+
+1. **Invoke via terminal:** Call Claude as a sub-agent using `claude -p` in the terminal.
+2. **Dedicated `origin/beta` worktree only:** Always run Claude in its own Git worktree created from `origin/beta` (e.g. `git worktree add ../bazaar-flipper-<slug> -b beta-<id>-<slug> origin/beta`), never in the main checkout. Do not use `claude --worktree`, because it branches from `main`.
+3. **Builder & hotspot isolation:** Allow at most one builder per worktree, and only one agent may edit `BazaarAutomationEngine.kt` at a time.
+4. **PR reviews first:** Claude starts with PR reviews only. Ask the owner before giving Claude any task that edits code.
+5. **Local commits only:** Claude may create local commits in its worktree, but must never push.
+
 ## The one rule
 
 Nothing moves to the next stage until the current checkpoint passes review.

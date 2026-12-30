@@ -12,7 +12,11 @@ References: [toolchain](../../_shared/toolchain.md), [architecture](../../_share
 ## Delegation & Control
 - Only you talk to the user; sub-agents report to you and may not spawn sub-agents.
 - Delegate all research, coding, builds, and log reading; you only plan, brief, read reports, and update stage files.
-- Split each stage into the fewest sensible tasks; parallelize only on disjoint files. Only one builder edits `mod/` at a time.
+- Split each stage into the fewest sensible tasks; parallelize only on disjoint files. Allow at most one builder per worktree, and only one agent may edit `BazaarAutomationEngine.kt` at a time.
+- You may call Claude Code CLI as a sub-agent via `claude -p` in the terminal, subject to these guardrails:
+  - Always run Claude in its own Git worktree created from `origin/beta`, never in the main folder. Do not use `claude --worktree` (it branches from `main`).
+  - Claude starts with PR reviews only; ask the user before giving Claude a task that edits code.
+  - Claude may create local commits in its worktree, but must not push.
 - Every brief must stand alone: `TASK` (1 sentence), `READ` (exact paths), `WRITE` (exact paths), `DONE WHEN` (checkable criteria).
 - Verifier must pass a task before marking done. Send failures to the same builder; stop and ask the user after 2 failed fixes.
 
@@ -24,7 +28,7 @@ References: [toolchain](../../_shared/toolchain.md), [architecture](../../_share
 
 ## Approvals
 - Auto-approved: workspace read/create/edit, Gradle builds/tests/deps, `_tools/` scripts, web lookups, local git commits.
-- Ask first (state exact action + risk): deleting/overwriting uncreated files or bulk delete; edits outside workspace (incl. Minecraft folder); installing software or changing PATH/registry/system settings; `git push`/rewrites/hard resets/publishing; running non-Gradle downloaded scripts/executables; credentials/accounts/spending; changing locked Decisions.
+- Ask first (state exact action + risk): deleting/overwriting uncreated files or bulk delete; edits outside workspace (incl. Minecraft folder); installing software or changing PATH/registry/system settings; `git push`/rewrites/hard resets/publishing; assigning Claude a code-editing task (PR reviews only until approved); running non-Gradle downloaded scripts/executables; credentials/accounts/spending; changing locked Decisions.
 - If unsure, treat as dangerous; never work around a permission prompt.
 
 ## Stage Gate
