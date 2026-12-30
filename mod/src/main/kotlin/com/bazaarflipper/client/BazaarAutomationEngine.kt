@@ -56,22 +56,26 @@ data class AutomationStatus(
 )
 
 object ServerSafetyDetector {
-    private val SAFETY_PATTERNS = listOf(
+    private val SAFETY_SUBSTRING_PATTERNS = listOf(
         "evacuating to hub",
         "game update",
         "scheduled reboot",
         "server will restart",
         "you were spawned in limbo",
         "an exception occurred in your connection",
-        "sending to server",
-        "sending you to",
-        "warping...",
-        "a kick occurred in your connection",
-        "you were kicked while joining",
-        "cannot join skyblock",
-        "connection throttled",
-        "dynamic pool error",
-        "server closed",
+    )
+
+    private val SAFETY_LINE_PATTERNS: List<Pair<String, Regex>> = listOf(
+        "sending to server" to Regex("""^sending to server\b""", RegexOption.IGNORE_CASE),
+        "sending you to" to Regex("""^sending you to\s+\S+""", RegexOption.IGNORE_CASE),
+        "warping..." to Regex("""^warping\.\.\.$""", RegexOption.IGNORE_CASE),
+        "a kick occurred in your connection" to Regex("""^a kick occurred in your connection\b""", RegexOption.IGNORE_CASE),
+        "you were kicked while joining" to Regex("""^you were kicked while joining\b""", RegexOption.IGNORE_CASE),
+        "cannot join skyblock" to Regex("""^cannot join skyblock\b""", RegexOption.IGNORE_CASE),
+        "problem joining skyblock" to Regex("""^there was a problem joining skyblock\b""", RegexOption.IGNORE_CASE),
+        "connection throttled" to Regex("""^connection throttled\b""", RegexOption.IGNORE_CASE),
+        "dynamic pool error" to Regex("""^dynamic pool error\b""", RegexOption.IGNORE_CASE),
+        "server closed" to Regex("""^server closed\b""", RegexOption.IGNORE_CASE),
     )
 
     private val CHANNEL_CHAT_REGEX = Regex(
@@ -79,14 +83,20 @@ object ServerSafetyDetector {
         RegexOption.IGNORE_CASE,
     )
 
+    private val NPC_CHAT_REGEX = Regex(
+        """^\[NPC\]\s+[^:]{1,40}:""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val PLAYER_CHAT_COLON_REGEX = Regex(
-        """^(?:(?:[^\w:\s]+\s*)*(?:\[[^\]]+\]\s*)*)?[A-Za-z0-9_]{1,16}(?:\s*\[[^\]]+\])?\s*:""",
+        """^(?:(?:[^\w:\s]+\s*)|(?:\[[^\]]+\]\s*))*[A-Za-z0-9_]{1,16}(?:\s*\[[^\]]+\])?\s*:""",
     )
 
     fun isPlayerChatMessage(rawMessage: String): Boolean {
         val clean = TextSanitizer.vanillaChatText(rawMessage).trim()
         if (clean.isEmpty()) return false
         if (CHANNEL_CHAT_REGEX.containsMatchIn(clean)) return true
+        if (NPC_CHAT_REGEX.containsMatchIn(clean)) return true
         val colonIdx = clean.indexOf(':')
         if (colonIdx <= 0) return false
         val prefix = clean.substring(0, colonIdx).trim()
@@ -100,10 +110,12 @@ object ServerSafetyDetector {
     }
 
     fun detectPauseReason(rawMessage: String): String? {
-        val clean = TextSanitizer.vanillaChatText(rawMessage)
-        if (isPlayerChatMessage(clean)) return null
+        val clean = TextSanitizer.vanillaChatText(rawMessage).trim()
+        if (clean.isEmpty() || isPlayerChatMessage(clean)) return null
         val lower = clean.lowercase(Locale.ROOT)
-        val matched = SAFETY_PATTERNS.firstOrNull { lower.contains(it) } ?: return null
+        val matched = SAFETY_SUBSTRING_PATTERNS.firstOrNull { lower.contains(it) }
+            ?: SAFETY_LINE_PATTERNS.firstOrNull { (_, regex) -> regex.containsMatchIn(clean) }?.first
+            ?: return null
         return "Server safety auto-pause ($matched)"
     }
 }
@@ -499,6 +511,7 @@ class BazaarAutomationEngine(
 
     fun notifyBackgroundOutbid() {
         needsManageOrdersSweep = true
+        thinkUntilMs = 0L
         if (lastObservedScreen?.kind == BazaarScreenKind.MANAGE_ORDERS) {
             needsManageOrdersReopen = true
         }
@@ -1133,6 +1146,7 @@ class BazaarAutomationEngine(
         staleManageOrdersRefreshAtMs = 0L
         urgentFillPending = false
         orderTxnWaitUntilMs = 0L
+        thinkUntilMs = 0L
         lastProgressAtMs = now
         lastActionAtMs = 0L
     }

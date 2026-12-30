@@ -103,13 +103,72 @@ class Phase3SafetyOnboardingAndPacingTest {
     }
 
     @Test
-    fun `3 ServerSafetyDetector catches SkyBlock hub kicks, warps, pool errors, and throttles while ignoring player chat`() {
+    fun `2b Natural break clears immediately on mode switch (Sell-Off) and Coflnet outbid, and survives full 90s without stuck timeout`() {
+        val ordersEmpty = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json").copy(activeOrders = emptyList())
+        val pacer = HumanizedPacer(
+            gaussianRng = { 0.0 },
+            uniformRng = { 0.5 },
+            minWorkIntervalMs = 5_000L,
+            maxWorkIntervalMs = 5_000L,
+            minBreakDurationMs = 90_000L,
+            maxBreakDurationMs = 90_000L,
+        )
+
+        var nowMs = 1_000L
+        val engine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            thinkPauseEnabledProvider = { true },
+            thinkPauseRangeMsProvider = { 6_000L..6_000L },
+            humanizedPacingEnabledProvider = { true },
+            flipSpeedProvider = { FlipSpeed.NORMAL },
+            naturalBreaksEnabledProvider = { true },
+            humanizedPacer = pacer,
+        )
+        engine.startAutoFlipPortfolio { emptyList() }
+        assertEquals("bz", (engine.tick(null, false) as AutomationAction.SendCommand).command)
+        nowMs += 100L
+        assertEquals(AutomationAction.None, engine.tick(ordersEmpty, false))
+        nowMs += 6_100L
+        assertEquals(AutomationAction.None, engine.tick(ordersEmpty, false))
+        assertTrue(engine.lastMessage.contains("Natural break", ignoreCase = true))
+        assertTrue(engine.status().thinkRemainingSec in 85..90)
+
+        // Advance 80s in 10s chunks (> 15s stuckTimeoutMs): engine must stay alive cleanly during the full break.
+        repeat(8) {
+            nowMs += 10_000L
+            assertEquals(AutomationAction.None, engine.tick(ordersEmpty, false))
+            assertTrue(engine.isRunning(), "Engine must not hit stuck timeout during a 90s natural break")
+        }
+
+        // Switching to Sell-Off mid-break MUST clear thinkUntilMs immediately and send /bz on the next tick!
+        engine.startSellThemOff()
+        assertEquals(0, engine.status().thinkRemainingSec)
+        nowMs += 100L
+        assertEquals("bz", (engine.tick(null, false) as AutomationAction.SendCommand).command)
+
+        // Also verify notifyBackgroundOutbid() wakes a natural break immediately.
+        engine.startAutoFlipPortfolio { emptyList() }
+        nowMs += 100L
+        assertEquals("bz", (engine.tick(null, false) as AutomationAction.SendCommand).command)
+        nowMs += 100L
+        assertEquals(AutomationAction.None, engine.tick(ordersEmpty, false))
+        nowMs += 6_100L
+        assertEquals(AutomationAction.None, engine.tick(ordersEmpty, false))
+        assertTrue(engine.status().thinkRemainingSec in 85..90)
+        engine.notifyBackgroundOutbid()
+        assertEquals(0, engine.status().thinkRemainingSec)
+    }
+
+    @Test
+    fun `3 ServerSafetyDetector catches SkyBlock hub kicks, warps, pool errors, and throttles while ignoring player and NPC chat`() {
         val triggers = listOf(
             "Warping...",
             "Sending you to mini123A!",
             "A kick occurred in your connection, so you were put in the SkyBlock Lobby!",
             "You were kicked while joining that server!",
             "Cannot join SkyBlock for a moment!",
+            "There was a problem joining SkyBlock, try again in a moment!",
             "Connection throttled! Please wait a moment.",
             "Dynamic pool error: try again shortly.",
             "Server closed",
@@ -118,9 +177,18 @@ class Phase3SafetyOnboardingAndPacingTest {
             assertNotNull(ServerSafetyDetector.detectPauseReason(line), "Expected safety pause for: $line")
         }
 
-        // Player chat mentioning those phrases MUST still be ignored!
-        assertNull(ServerSafetyDetector.detectPauseReason("[MVP+] TrollPlayer: Warping... server closed!"))
-        assertNull(ServerSafetyDetector.detectPauseReason("Party > Friend: Sending you to lobby"))
+        // Player chat (including SkyBlock level + emblem formats) and multi-word [NPC] dialogue MUST be ignored!
+        val ignored = listOf(
+            "[MVP+] TrollPlayer: Warping... server closed!",
+            "Party > Friend: Sending you to lobby",
+            "[287] ♲ [MVP+] Bob: warping...",
+            "[287] ♲ Bob: server closed?",
+            "[NPC] Fear Mongerer: Sending you to the hub",
+            "Random info line mentioning warping... in the middle",
+        )
+        for (line in ignored) {
+            assertNull(ServerSafetyDetector.detectPauseReason(line), "Expected chat/non-safety line to be ignored: $line")
+        }
     }
 
     @Test
@@ -151,5 +219,26 @@ class Phase3SafetyOnboardingAndPacingTest {
         assertFalse(loaded.orders.naturalBreaksEnabled)
         assertTrue(Files.exists(path.resolveSibling("config.json.v9.bak")))
         store.close()
+
+        // Multi-hop v7 -> v8 -> v9 -> v10 upgrade chain also preserves quickSetupShown = true!
+        val v7Path = ConfigStore.defaultPath(tempDir.resolve("v7"))
+        Files.createDirectories(v7Path.parent)
+        Files.writeString(
+            v7Path,
+            """
+            {
+              "schemaVersion": 7,
+              "general": { "bazaarFlipperUpgrade": "TIER_1" },
+              "orders": { "maxActiveOrders": 6 }
+            }
+            """.trimIndent(),
+            StandardCharsets.UTF_8,
+        )
+        val v7Store = ConfigStore(v7Path)
+        val loadedV7 = v7Store.load()
+        assertEquals(10, loadedV7.schemaVersion)
+        assertTrue(loadedV7.general.quickSetupShown, "Multi-hop v7->v10 users must not be nagged by first-run Quick Setup")
+        assertTrue(Files.exists(v7Path.resolveSibling("config.json.v7.bak")))
+        v7Store.close()
     }
 }

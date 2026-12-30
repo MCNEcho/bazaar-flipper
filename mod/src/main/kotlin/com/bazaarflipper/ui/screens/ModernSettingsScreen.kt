@@ -182,9 +182,17 @@ class ModernSettingsScreen(
     private var listBottom: Int = 0
     private var contentHeight: Int = 0
 
+    private data class PresetPreviewCacheKey(
+        val capturedAtEpochMs: Long,
+        val config: AppConfig,
+        val livePurseCoins: Long?,
+        val dailyRemainingCoins: Long,
+        val freeSlots: Int,
+    )
+
     private var previewAnalysis: FlipAnalysis? = null
     private var presetPreviewRates: List<Pair<FilterPreset, Double>> = emptyList()
-    private var presetPreviewCacheKey: String = ""
+    private var presetPreviewCacheKey: PresetPreviewCacheKey? = null
 
     private lateinit var searchBox: ValidatedTextWidget
     private lateinit var undoButton: ActionButtonWidget
@@ -575,8 +583,15 @@ class ModernSettingsScreen(
                 label = "Sell-Off",
                 variant = ButtonVariant.SECONDARY,
             ) {
-                if (session.isDirty) {
-                    onCommit(session.commit())
+                if (session.isDirty || !session.currentConfig.general.quickSetupShown) {
+                    val committed = if (!session.currentConfig.general.quickSetupShown) {
+                        session.commit().let { cfg ->
+                            cfg.copy(general = cfg.general.copy(quickSetupShown = true))
+                        }
+                    } else {
+                        session.commit()
+                    }
+                    onCommit(committed)
                 }
                 onClose()
                 BazaarClientController.startSellOffFromUi(ignoreStopLoss = false)
@@ -1209,8 +1224,13 @@ class ModernSettingsScreen(
             BazaarClientController.latestAnalysis()
         }
         if (snap != null && activeCategory == SettingCategory.GENERAL) {
-            val f = session.currentConfig.filters
-            val cacheKey = "${snap.capturedAtEpochMs}|${session.currentConfig.general.bazaarFlipperUpgrade}|${session.currentConfig.general.flipSpeed}|${f.maxOrderBudgetCoins}|${f.maxPricePerItem}|${f.orderSizeLimit}|${f.allowedCategories.hashCode()}|${f.favoritesOnly}|${f.blacklist.hashCode()}|${f.excludeGardenMutations}|${f.excludeEssence}|${f.excludeUnstackables}|${f.excludeEnchantedBooks}|${session.currentConfig.flipTable.pinnedItems.hashCode()}|${livePurse?.toLong()}|$freeSlots"
+            val cacheKey = PresetPreviewCacheKey(
+                capturedAtEpochMs = snap.capturedAtEpochMs,
+                config = session.currentConfig,
+                livePurseCoins = livePurse?.toLong(),
+                dailyRemainingCoins = dailyRem.toLong(),
+                freeSlots = freeSlots,
+            )
             if (cacheKey != presetPreviewCacheKey) {
                 presetPreviewCacheKey = cacheKey
                 presetPreviewRates = FlipPresets.EDITABLE_PRESETS.map { preset ->
@@ -1238,7 +1258,7 @@ class ModernSettingsScreen(
             }
         } else if (snap == null) {
             presetPreviewRates = emptyList()
-            presetPreviewCacheKey = ""
+            presetPreviewCacheKey = null
         }
     }
 
