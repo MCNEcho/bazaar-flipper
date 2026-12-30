@@ -60,6 +60,7 @@ object LegacyConfigMigrator {
         V5ToV6MigrationStep,
         V6ToV7MigrationStep,
         V7ToV8MigrationStep,
+        V8ToV9MigrationStep,
     )
 
     fun detectVersion(root: JsonObject): Int {
@@ -832,6 +833,41 @@ object LegacyConfigMigrator {
                 migratedKeys = migratedKeys,
                 droppedKeys = droppedKeys,
                 warnings = listOf("Migrated config schema v7->v8 ($detail)"),
+            )
+        }
+    }
+
+    private object V8ToV9MigrationStep : MigrationStep {
+        override val fromVersion: Int = 8
+        override val toVersion: Int = 9
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(9)
+
+            val existingFilters = root["filters"] as? JsonObject
+            val filters = LinkedHashMap<String, JsonElement>(existingFilters ?: emptyMap())
+            for (key in listOf("excludeEssence", "excludeUnstackables", "excludeEnchantedBooks")) {
+                if (key !in filters) {
+                    filters[key] = JsonPrimitive(false)
+                    migratedKeys.add("filters.$key")
+                }
+            }
+            merged["filters"] = JsonObject(filters)
+
+            val existingOrders = root["orders"] as? JsonObject
+            val orders = LinkedHashMap<String, JsonElement>(existingOrders ?: emptyMap())
+            if ("alertOnAutomationPause" !in orders) {
+                orders["alertOnAutomationPause"] = JsonPrimitive(true)
+                migratedKeys.add("orders.alertOnAutomationPause")
+            }
+            merged["orders"] = JsonObject(orders)
+
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                warnings = listOf("Migrated config schema v8->v9 (added one-click Essence/Unstackable/Book exclusions & pause alerts)"),
             )
         }
     }

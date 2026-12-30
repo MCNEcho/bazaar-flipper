@@ -89,6 +89,9 @@ data class FilterConfig(
     val applyUndercut: Boolean = true,
     val requireVerifiedBazaarCatalog: Boolean = true,
     val excludeGardenMutations: Boolean = true,
+    val excludeEssence: Boolean = false,
+    val excludeUnstackables: Boolean = false,
+    val excludeEnchantedBooks: Boolean = false,
     val maxResults: Int = 20,
     val maxPricePerItem: Double = 0.0,
     val orderSizeLimit: Int = 71_680,
@@ -118,6 +121,7 @@ data class OrdersAndAutomationConfig(
     val actionDelayMs: Long = FlipSpeed.NORMAL.actionDelayMs,
     val thinkPauseEnabled: Boolean = true,
     val backgroundRunAndUngrabMouse: Boolean = true,
+    val alertOnAutomationPause: Boolean = true,
     val dailyBazaarLimitCoins: Double = 15_000_000_000.0,
     val maxRelistLossPercent: Double = 5.0,
     val maxActiveOrdersPerItem: Int = 1,
@@ -434,6 +438,9 @@ data class AppConfig(
         applyUndercut = filters.applyUndercut,
         requireVerifiedBazaarCatalog = filters.requireVerifiedBazaarCatalog,
         excludeGardenMutations = filters.excludeGardenMutations,
+        excludeEssence = filters.excludeEssence,
+        excludeUnstackables = filters.excludeUnstackables,
+        excludeEnchantedBooks = filters.excludeEnchantedBooks,
         maxResults = filters.maxResults,
         maxPricePerItem = filters.maxPricePerItem,
         orderSizeLimit = filters.orderSizeLimit,
@@ -466,6 +473,7 @@ data class AppConfig(
         actionDelayMs = orders.actionDelayMs,
         thinkPauseEnabled = orders.thinkPauseEnabled,
         backgroundRunAndUngrabMouse = orders.backgroundRunAndUngrabMouse,
+        alertOnAutomationPause = orders.alertOnAutomationPause,
         dailyBazaarLimitCoins = orders.dailyBazaarLimitCoins,
         maxRelistLossPercent = orders.maxRelistLossPercent,
         maxActiveOrdersPerItem = orders.maxActiveOrdersPerItem,
@@ -477,7 +485,7 @@ data class AppConfig(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 8
+        const val CURRENT_SCHEMA_VERSION = 9
 
         fun fromLegacyModConfig(legacy: ModConfig, base: AppConfig = AppConfig()): AppConfig =
             base.copy(
@@ -504,6 +512,9 @@ data class AppConfig(
                     applyUndercut = legacy.applyUndercut,
                     requireVerifiedBazaarCatalog = legacy.requireVerifiedBazaarCatalog,
                     excludeGardenMutations = legacy.excludeGardenMutations,
+                    excludeEssence = legacy.excludeEssence,
+                    excludeUnstackables = legacy.excludeUnstackables,
+                    excludeEnchantedBooks = legacy.excludeEnchantedBooks,
                     maxResults = legacy.maxResults,
                     maxPricePerItem = legacy.maxPricePerItem,
                     orderSizeLimit = legacy.orderSizeLimit,
@@ -529,6 +540,7 @@ data class AppConfig(
                     actionDelayMs = legacy.actionDelayMs,
                     thinkPauseEnabled = legacy.thinkPauseEnabled,
                     backgroundRunAndUngrabMouse = legacy.backgroundRunAndUngrabMouse,
+                    alertOnAutomationPause = legacy.alertOnAutomationPause,
                     dailyBazaarLimitCoins = legacy.dailyBazaarLimitCoins,
                     maxRelistLossPercent = legacy.maxRelistLossPercent,
                     maxActiveOrdersPerItem = legacy.maxActiveOrdersPerItem,

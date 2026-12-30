@@ -306,6 +306,7 @@ class BazaarAutomationEngine(
     private val stopLossHeldUntilMs = LinkedHashMap<String, Long>()
     private val pendingSellItems = ArrayDeque<PendingSellItem>()
     private var activeSellPartialRightClick: Boolean = false
+    private var sellOffIgnoreStopLoss: Boolean = false
     private var consecutiveCooldownWarnings: Int = 0
     private var consecutiveConfirmSkips: Int = 0
     private var dailyLimitHitUtcDate: String? = null
@@ -672,14 +673,22 @@ class BazaarAutomationEngine(
         lastMessage = "Auto-flip loop started"
     }
 
-    fun startSellThemOff() {
+    fun startSellThemOff(ignoreStopLoss: Boolean = false) {
         val now = clockMs()
         mode = AutomationMode.SELL_THEM_OFF
         autoPortfolioProvider = null
         autoNextMode = AutomationMode.MANAGE_ORDERS
         step = Step.OPEN_MANAGE
         resetTransientState(now)
-        lastMessage = "Unwinding open buy orders and selling held items"
+        sellOffIgnoreStopLoss = ignoreStopLoss
+        if (ignoreStopLoss) {
+            stopLossHeldUntilMs.clear()
+        }
+        lastMessage = if (ignoreStopLoss) {
+            "Force sell-off: unwinding open buy orders & selling all held items (stop-loss bypassed)"
+        } else {
+            "Unwinding open buy orders and selling held items"
+        }
     }
 
     fun stop(reason: String = "Emergency stop", closeScreen: Boolean = false): AutomationAction.Aborted {
@@ -714,6 +723,7 @@ class BazaarAutomationEngine(
         confirmClicked = false
         pendingSellItems.clear()
         activeSellPartialRightClick = false
+        sellOffIgnoreStopLoss = false
         targetCustomPrice = null
         expectedReferencePrice = null
         expectedExitSellPrice = null
@@ -1081,6 +1091,7 @@ class BazaarAutomationEngine(
         pendingChatSkipReason = null
         confirmClicked = false
         activeSellPartialRightClick = false
+        sellOffIgnoreStopLoss = false
         consecutiveCooldownWarnings = 0
         consecutiveConfirmSkips = 0
         switchedFromMainCategory = false
@@ -2673,6 +2684,7 @@ class BazaarAutomationEngine(
     }
 
     private fun checkStopLoss(itemName: String, sellPrice: Double, now: Long): Boolean {
+        if (mode == AutomationMode.SELL_THEM_OFF && sellOffIgnoreStopLoss) return true
         val costBasis = itemCostBasisProvider(itemName) ?: return true
         if (!costBasis.isFinite() || costBasis <= 0.0 || !sellPrice.isFinite() || sellPrice <= 0.0) return true
         val taxRate = taxRateProvider().coerceIn(0.0, 1.0)
@@ -3061,6 +3073,15 @@ class BazaarAutomationEngine(
             // 1-2. Inventory-First Priority Queue (pending claims/refunds + live held flip items).
             tryStartNextInventorySell(now, currentScreen)?.let { return it }
             if (mode == AutomationMode.SELL_THEM_OFF) {
+                val hasUnclaimedFilledBuy = lastManageOrdersActiveOrders.any {
+                    it.isFilled && it.side.equals("BUY", ignoreCase = true)
+                }
+                if (hasUnclaimedFilledBuy) {
+                    backoffUntilMs = now + cooldownBackoffMs
+                    lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
+                    lastMessage = "Sell-off waiting for unclaimed filled BUY order(s)"
+                    return AutomationAction.None
+                }
                 val hasConfirmSuppressed = confirmSellSuppressedUntilMs.values.any { it > now }
                 if (hasConfirmSuppressed) {
                     val nextExpiry = confirmSellSuppressedUntilMs.values.filter { it > now }.minOrNull()
@@ -3243,6 +3264,7 @@ class BazaarAutomationEngine(
         pendingChatSkipReason = null
         confirmClicked = false
         activeSellPartialRightClick = false
+        sellOffIgnoreStopLoss = false
         targetCustomPrice = null
         expectedReferencePrice = null
         expectedExitSellPrice = null

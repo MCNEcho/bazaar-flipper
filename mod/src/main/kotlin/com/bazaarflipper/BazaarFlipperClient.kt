@@ -170,14 +170,23 @@ object BazaarFlipperClient : ClientModInitializer {
                 when (event) {
                     is CoflnetWsEvent.LoggedIn -> ModTelemetry.info("coflnet-ws", "loggedIn verified=${event.verified}")
                     is CoflnetWsEvent.WriteToChat -> ModTelemetry.info("coflnet-ws", TextSanitizer.vanillaChatText(event.message))
-                    is CoflnetWsEvent.PlaceOrder -> ModTelemetry.info(
-                        "coflnet-ws",
-                        "Recommendation ${event.type}: ${if (event.recommendation.isBuyOrder) "BUY" else "SELL"} ${event.recommendation.amount}x ${event.recommendation.itemName} @ ${event.recommendation.pricePerUnit}",
-                    )
-                    is CoflnetWsEvent.CancelOrder -> ModTelemetry.info(
-                        "coflnet-ws",
-                        "Cancel recommendation: ${event.recommendation.itemName}",
-                    )
+                    is CoflnetWsEvent.PlaceOrder -> {
+                        ModTelemetry.info(
+                            "coflnet-ws",
+                            "Recommendation ${event.type}: ${if (event.recommendation.isBuyOrder) "BUY" else "SELL"} ${event.recommendation.amount}x ${event.recommendation.itemName} @ ${event.recommendation.pricePerUnit}",
+                        )
+                        BazaarClientController.onCoflnetPlaceOrder(
+                            itemName = event.recommendation.itemName,
+                            isBuyOrder = event.recommendation.isBuyOrder,
+                        )
+                    }
+                    is CoflnetWsEvent.CancelOrder -> {
+                        ModTelemetry.info(
+                            "coflnet-ws",
+                            "Cancel recommendation: ${event.recommendation.itemName}",
+                        )
+                        BazaarClientController.onCoflnetCancelOrder(event.recommendation.itemName)
+                    }
                     is CoflnetWsEvent.Ping -> Unit
                     is CoflnetWsEvent.Unknown -> ModTelemetry.debug("coflnet-ws", "Unknown frame type='${event.type}'")
                 }

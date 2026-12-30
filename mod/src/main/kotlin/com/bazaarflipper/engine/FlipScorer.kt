@@ -21,6 +21,9 @@ enum class FilterRejectionReason(val description: String) {
     CATEGORY_EXCLUDED("Item root category not in allowedCategories"),
     NOT_FAVORITE("favoritesOnly enabled and item is not pinned"),
     EXCLUDED_GARDEN_MUTATION("Garden/Greenhouse Mutation excluded while excludeGardenMutations=true"),
+    EXCLUDED_ESSENCE("Essence excluded while excludeEssence=true"),
+    EXCLUDED_UNSTACKABLE("Unstackable item excluded while excludeUnstackables=true"),
+    EXCLUDED_ENCHANTED_BOOK("Enchanted Book excluded while excludeEnchantedBooks=true"),
     NOT_IN_BAZAAR_CATALOG("Item not found in verified /bz menu catalog while requireVerifiedBazaarCatalog=true"),
     INVALID_OR_MISSING_PRICE("Missing, N/A, zero, negative, or non-finite price/value"),
     MANIPULATED_SPREAD("Thin top-of-book order spikes >15% away from level-2 price"),
@@ -350,7 +353,23 @@ object FlipScorer {
 
         if (config.excludeGardenMutations && GardenMutations.isGardenMutation(quote.itemId, quote.displayName)) {
             val reasons = mutableListOf(FilterRejectionReason.EXCLUDED_GARDEN_MUTATION)
-            if (config.requireVerifiedBazaarCatalog && !BazaarCatalogResolver.isVerifiedBazaarItem(quote.itemId, quote.displayName)) {
+            if (config.excludeEssence && EssenceItems.isEssenceItem(quote.displayName, quote.itemId)) {
+            return EvaluationOutcome.Rejected(
+                RejectedQuote(quote, FilterRejectionReason.EXCLUDED_ESSENCE, listOf(FilterRejectionReason.EXCLUDED_ESSENCE), null, null, null, null, null, effectiveHourlyVolume, volumeUnknown, null, null)
+            )
+        }
+        if (config.excludeEnchantedBooks && UnstackableItems.isEnchantedBook(quote.displayName, quote.itemId)) {
+            return EvaluationOutcome.Rejected(
+                RejectedQuote(quote, FilterRejectionReason.EXCLUDED_ENCHANTED_BOOK, listOf(FilterRejectionReason.EXCLUDED_ENCHANTED_BOOK), null, null, null, null, null, effectiveHourlyVolume, volumeUnknown, null, null)
+            )
+        }
+        if (config.excludeUnstackables && UnstackableItems.isUnstackableItem(quote.displayName, quote.itemId)) {
+            return EvaluationOutcome.Rejected(
+                RejectedQuote(quote, FilterRejectionReason.EXCLUDED_UNSTACKABLE, listOf(FilterRejectionReason.EXCLUDED_UNSTACKABLE), null, null, null, null, null, effectiveHourlyVolume, volumeUnknown, null, null)
+            )
+        }
+
+        if (config.requireVerifiedBazaarCatalog && !BazaarCatalogResolver.isVerifiedBazaarItem(quote.itemId, quote.displayName)) {
                 reasons.add(FilterRejectionReason.NOT_IN_BAZAAR_CATALOG)
             }
             return EvaluationOutcome.Rejected(
@@ -368,6 +387,22 @@ object FlipScorer {
                     recommendedQuantity = null,
                     estimatedProfitPerHour = null,
                 )
+            )
+        }
+
+        if (config.excludeEssence && EssenceItems.isEssenceItem(quote.displayName, quote.itemId)) {
+            return EvaluationOutcome.Rejected(
+                RejectedQuote(quote, FilterRejectionReason.EXCLUDED_ESSENCE, listOf(FilterRejectionReason.EXCLUDED_ESSENCE), null, null, null, null, null, effectiveHourlyVolume, volumeUnknown, null, null)
+            )
+        }
+        if (config.excludeEnchantedBooks && UnstackableItems.isEnchantedBook(quote.displayName, quote.itemId)) {
+            return EvaluationOutcome.Rejected(
+                RejectedQuote(quote, FilterRejectionReason.EXCLUDED_ENCHANTED_BOOK, listOf(FilterRejectionReason.EXCLUDED_ENCHANTED_BOOK), null, null, null, null, null, effectiveHourlyVolume, volumeUnknown, null, null)
+            )
+        }
+        if (config.excludeUnstackables && UnstackableItems.isUnstackableItem(quote.displayName, quote.itemId)) {
+            return EvaluationOutcome.Rejected(
+                RejectedQuote(quote, FilterRejectionReason.EXCLUDED_UNSTACKABLE, listOf(FilterRejectionReason.EXCLUDED_UNSTACKABLE), null, null, null, null, null, effectiveHourlyVolume, volumeUnknown, null, null)
             )
         }
 
@@ -597,6 +632,20 @@ object FlipScorer {
             netProfitPerUnit
         }
         val scoredOrderProfit = scoredNetProfitPerUnit * recommendedQuantity
+        val rawEstimatedProfitPerHour: Double? = if (
+            realisticBuyRatePerHr != null &&
+            realisticSellRatePerHr != null &&
+            rawRoundTripMinutes != null &&
+            rawRoundTripMinutes.isFinite() &&
+            rawRoundTripMinutes > 0.0
+        ) {
+            val liqBounded = scoredNetProfitPerUnit * min(realisticBuyRatePerHr, realisticSellRatePerHr)
+            val rawCycleHours = (rawRoundTripMinutes + 2.0) / 60.0
+            val rawSlotHour = scoredOrderProfit / rawCycleHours
+            min(liqBounded, rawSlotHour * 1.5)
+        } else {
+            null
+        }
         val estimatedProfitPerHour: Double? = if (
             realisticBuyRatePerHr != null &&
             realisticSellRatePerHr != null &&
@@ -789,7 +838,8 @@ object FlipScorer {
                 reasons.add(FilterRejectionReason.SLOW_SELL_LIQUIDITY)
             }
         }
-        if (estimatedProfitPerHour != null && (!estimatedProfitPerHour.isFinite() || estimatedProfitPerHour < config.minEstimatedProfitPerHour)) {
+        // Use raw uncalibrated Est./h for the hard filter so one slow claim/pause never hard-rejects a healthy flip.
+        if (rawEstimatedProfitPerHour != null && (!rawEstimatedProfitPerHour.isFinite() || rawEstimatedProfitPerHour < config.minEstimatedProfitPerHour)) {
             reasons.add(FilterRejectionReason.BELOW_MIN_ESTIMATED_PROFIT_PER_HOUR)
         }
         val effectiveMinOrderProfit = when {

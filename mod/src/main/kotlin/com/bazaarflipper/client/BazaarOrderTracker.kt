@@ -20,6 +20,13 @@ data class TrackedOrder(
     val recordedVolumeUtcDate: String = "",
 )
 
+data class SessionSummaryStats(
+    val totalFills: Int,
+    val totalOutbidCancels: Int,
+    val totalStaleCancels: Int,
+    val avgFillSeconds: Double?,
+)
+
 data class ObservedFillTiming(
     val buyAvgMinutes: Double?,
     val buySampleCount: Int,
@@ -281,6 +288,27 @@ class BazaarOrderTracker(
 
     fun sessionItemStats(itemName: String): SessionItemStats? =
         itemStats[GuiBazaarMarketSource.normalizeItemId(itemName)]
+
+    @Synchronized
+    fun sessionSummary(): SessionSummaryStats {
+        var fills = 0
+        var totalFillMs = 0L
+        var outbids = 0
+        var stales = 0
+        for (s in itemStats.values) {
+            fills += s.fillCount
+            totalFillMs += s.totalFillMs
+            outbids += s.outbidCancelCount
+            stales += s.staleCancelCount
+        }
+        val avgSec = if (fills > 0) (totalFillMs.toDouble() / fills.toDouble()) / 1_000.0 else null
+        return SessionSummaryStats(
+            totalFills = fills,
+            totalOutbidCancels = outbids,
+            totalStaleCancels = stales,
+            avgFillSeconds = avgSec,
+        )
+    }
 
     @Synchronized
     fun observedFillMinutesByItem(nowMs: Long = clockMs()): Map<String, ObservedFillTiming> {

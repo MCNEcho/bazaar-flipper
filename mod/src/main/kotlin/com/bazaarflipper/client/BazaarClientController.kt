@@ -76,6 +76,15 @@ object BazaarClientController {
     private val lastOutbidAlertMap = LinkedHashMap<String, Pair<Double, Long>>()
     private val outbidAlertLock = Any()
     private val pendingChatAlerts = ConcurrentLinkedQueue<String>()
+    private val coflnetPriorityHints = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private const val COFLNET_HINT_TTL_MS = 120_000L
+    private const val PAUSE_ALERT_SOUND_COOLDOWN_MS = 10_000L
+
+    @Volatile
+    private var lastPauseAlertSoundAtMs: Long = 0L
+
+    @Volatile
+    private var pendingPauseAlertSound: Boolean = false
 
     private lateinit var toggleHudKey: KeyMapping
     private lateinit var emergencyStopKey: KeyMapping
@@ -177,7 +186,18 @@ object BazaarClientController {
         isItemBlacklistedProvider = { name -> isItemBlacklisted(name) },
         inventoryItemCountProvider = { name -> countInventoryItems(Minecraft.getInstance(), name) },
         onNotification = { level, msg ->
-            if (level == "WARN" || level == "ERROR") ModTelemetry.warn("auto", msg) else ModTelemetry.info("auto", msg)
+            if (level == "WARN" || level == "ERROR") {
+                ModTelemetry.warn("auto", msg)
+                if (BazaarFlipperClient.config.alertOnAutomationPause) {
+                    val nowMs = System.currentTimeMillis()
+                    if (nowMs - lastPauseAlertSoundAtMs >= PAUSE_ALERT_SOUND_COOLDOWN_MS) {
+                        lastPauseAlertSoundAtMs = nowMs
+                        pendingPauseAlertSound = true
+                    }
+                }
+            } else {
+                ModTelemetry.info("auto", msg)
+            }
             Minecraft.getInstance().player?.sendSystemMessage(Component.literal("[BazaarFlipper] $msg"))
         },
         onTradeVolumeRecorded = { coins ->
@@ -391,6 +411,55 @@ object BazaarClientController {
             .onFailure { ModTelemetry.warn("profit", "Failed to persist profit ledger: ${it.message}") }
     }
 
+    fun onCoflnetPlaceOrder(itemName: String, isBuyOrder: Boolean, nowMs: Long = System.currentTimeMillis()) {
+        val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
+        if (slug.isEmpty()) return
+        if (isBuyOrder) {
+            coflnetPriorityHints[slug] = nowMs + COFLNET_HINT_TTL_MS
+            recomputeAnalysis()
+        }
+    }
+
+    fun onCoflnetCancelOrder(itemName: String) {
+        val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
+        if (slug.isEmpty()) return
+        coflnetPriorityHints.remove(slug)
+        val isTracked = automation.orderTracker.allTrackedOrders().any {
+            GuiBazaarMarketSource.normalizeItemId(it.itemName) == slug
+        }
+        if (isTracked && automation.isRunning()) {
+            automation.notifyBackgroundOutbid()
+            ModTelemetry.info("coflnet-ws", "Triggered Manage Orders outbid check from Coflnet cancel hint for $itemName")
+        }
+    }
+
+    fun activeCoflnetHintSlugs(nowMs: Long = System.currentTimeMillis()): Set<String> {
+        coflnetPriorityHints.entries.removeIf { it.value <= nowMs }
+        return coflnetPriorityHints.keys.toSet()
+    }
+
+    fun startOrStopFlippingFromUi() {
+        val client = runCatching { Minecraft.getInstance() }.getOrNull() ?: return
+        toggleFlipping(client)
+    }
+
+    fun togglePauseFromUi() {
+        val client = runCatching { Minecraft.getInstance() }.getOrNull() ?: return
+        togglePauseFromAnyScreen(client)
+    }
+
+    fun startSellOffFromUi(ignoreStopLoss: Boolean = false) {
+        profitLedger.onAutoFlipStopped()
+        automation.startSellThemOff(ignoreStopLoss = ignoreStopLoss)
+        ModTelemetry.info("auto", "Started sell-off unwind flow from UI (force=$ignoreStopLoss)")
+        runCatching { Minecraft.getInstance() }.getOrNull()?.player?.sendSystemMessage(
+            Component.literal(
+                if (ignoreStopLoss) "[BazaarFlipper] Force sell-off started (stop-loss bypassed)."
+                else "[BazaarFlipper] Sell-off started: unwinding open BUYs and selling held items.",
+            ),
+        )
+    }
+
     fun onDisconnect() {
         restorePauseOnLostFocus(runCatching { Minecraft.getInstance() }.getOrNull())
         profitLedger.onAutoFlipStopped()
@@ -518,7 +587,24 @@ object BazaarClientController {
             marketPulseTracker.recordSnapshot(snapshot)
         }
         val effectiveCfg = BazaarFlipperClient.config
-        val sessionMultipliers = automation.orderTracker.sessionItemScoreMultipliers()
+        val baseSessionMultipliers = automation.orderTracker.sessionItemScoreMultipliers()
+        val sessionMultipliers = if (effectiveCfg.marketSourceMode == MarketSourceMode.COFLNET) {
+            val hints = activeCoflnetHintSlugs()
+            if (hints.isEmpty()) {
+                baseSessionMultipliers
+            } else {
+                val merged = LinkedHashMap<String, Double>(baseSessionMultipliers)
+                for (slug in hints) {
+                    val cur = merged[slug] ?: 1.0
+                    val boosted = (cur * 1.15).coerceAtMost(1.50)
+                    merged[slug] = boosted
+                    merged[slug.lowercase(Locale.ROOT)] = boosted
+                }
+                merged
+            }
+        } else {
+            baseSessionMultipliers
+        }
         val realizedMultipliers = profitLedger.itemProfitScoreMultipliers()
         val observedFillMin = automation.orderTracker.observedFillMinutesByItem()
         val analysis = FlipScorer.analyzeFlips(
@@ -679,7 +765,15 @@ object BazaarClientController {
         )
         .then(
             ClientCommands.literal("selloff")
-                .executes { ctx -> cmdSellOff(ctx.source) }
+                .executes { ctx -> cmdSellOff(ctx.source, ignoreStopLoss = false) }
+                .then(
+                    ClientCommands.literal("force")
+                        .executes { ctx -> cmdSellOff(ctx.source, ignoreStopLoss = true) }
+                )
+        )
+        .then(
+            ClientCommands.literal("stats")
+                .executes { ctx -> cmdStats(ctx.source) }
         )
         .then(
             ClientCommands.literal("limit")
@@ -891,11 +985,53 @@ object BazaarClientController {
         return Command.SINGLE_SUCCESS
     }
 
-    private fun cmdSellOff(source: FabricClientCommandSource): Int {
+    private fun cmdSellOff(source: FabricClientCommandSource, ignoreStopLoss: Boolean = false): Int {
         profitLedger.onAutoFlipStopped()
-        automation.startSellThemOff()
-        ModTelemetry.info("auto", "Started sell-off unwind flow")
-        source.sendFeedback(Component.literal("[BazaarFlipper] Unwinding open buy orders and selling held flip items..."))
+        automation.startSellThemOff(ignoreStopLoss = ignoreStopLoss)
+        ModTelemetry.info("auto", "Started sell-off unwind flow (force=$ignoreStopLoss)")
+        source.sendFeedback(
+            Component.literal(
+                if (ignoreStopLoss) "[BazaarFlipper] Force sell-off: unwinding open buy orders & liquidating all held items (stop-loss bypassed)..."
+                else "[BazaarFlipper] Unwinding open buy orders and selling held flip items...",
+            ),
+        )
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdStats(source: FabricClientCommandSource): Int {
+        val cfg = BazaarFlipperClient.config
+        val snap = profitLedger.snapshot(cfg.dailyBazaarLimitCoins)
+        val summary = automation.orderTracker.sessionSummary()
+        val perf = profitLedger.itemPerformance().values
+        val avgFillLabel = summary.avgFillSeconds?.let { String.format(Locale.US, "%.0fs", it) } ?: "n/a"
+        val header = buildString {
+            append("[BazaarFlipper] Stats: session=").append(formatSignedCompact(snap.sessionRealizedProfit))
+            append(" (").append(formatSignedCompact(snap.realizedProfitPerHour)).append("/h)")
+            append(" | 24h=").append(formatSignedCompact(snap.last24hRealizedProfit))
+            append(" | fills=").append(summary.totalFills)
+            append(" | outbids=").append(summary.totalOutbidCancels)
+            append(" | stales=").append(summary.totalStaleCancels)
+            append(" | avgFill=").append(avgFillLabel)
+        }
+        source.sendFeedback(Component.literal(header))
+        val topWinners = perf.filter { it.totalRealizedProfit > 0.0 }
+            .sortedByDescending { it.totalRealizedProfit }
+            .take(3)
+        if (topWinners.isNotEmpty()) {
+            val winnersText = topWinners.joinToString(" | ") {
+                "${it.displayName} ${formatSignedCompact(it.totalRealizedProfit)} (${it.tradeCount}t)"
+            }
+            source.sendFeedback(Component.literal("[BazaarFlipper] Top earners (24h): $winnersText"))
+        }
+        val topLosers = perf.filter { it.totalRealizedProfit < 0.0 }
+            .sortedBy { it.totalRealizedProfit }
+            .take(3)
+        if (topLosers.isNotEmpty()) {
+            val losersText = topLosers.joinToString(" | ") {
+                "${it.displayName} ${formatSignedCompact(it.totalRealizedProfit)} (${it.tradeCount}t)"
+            }
+            source.sendFeedback(Component.literal("[BazaarFlipper] Losing items (24h): $losersText — use /bzflip disable <item>"))
+        }
         return Command.SINGLE_SUCCESS
     }
 
@@ -1191,6 +1327,11 @@ object BazaarClientController {
             player.sendSystemMessage(Component.literal("[BazaarFlipper] $notice"))
         }
 
+        if (pendingPauseAlertSound) {
+            pendingPauseAlertSound = false
+            com.bazaarflipper.ui.compat.McGuiCompat.playClickSound()
+        }
+
         while (true) {
             val alert = pendingChatAlerts.poll() ?: break
             player.sendSystemMessage(Component.literal("[BazaarFlipper] $alert"))
@@ -1334,7 +1475,9 @@ object BazaarClientController {
     }
 
     private fun isItemBlacklisted(itemName: String): Boolean {
-        val bl = BazaarFlipperClient.config.blacklistedItems
+        val cfg = BazaarFlipperClient.config
+        if (cfg.excludeEssence && EssenceItems.isEssenceItem(itemName)) return true
+        val bl = cfg.blacklistedItems
         if (bl.isEmpty()) return false
         val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
         return bl.any { GuiBazaarMarketSource.normalizeItemId(it) == slug || it.equals(itemName, ignoreCase = true) }
