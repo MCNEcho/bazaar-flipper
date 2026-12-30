@@ -1,5 +1,7 @@
 package com.bazaarflipper.config
 
+import com.bazaarflipper.config.model.AppConfig
+import com.bazaarflipper.config.storage.ConfigStore
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -24,8 +26,9 @@ class ConfigAndTaxTest {
     }
 
     @Test
-    fun `defaults match finalized high-throughput specification`() {
+    fun `defaults match plug-and-play Max Profit specification and FlipSpeed drives delay in Simple Mode`() {
         val cfg = ModConfig()
+        assertEquals(cfg, AppConfig().toLegacyModConfig())
         assertEquals(BazaarTaxTier.NONE, cfg.bazaarFlipperUpgrade)
         assertEquals(0.0125, cfg.effectiveTaxRate, 1e-12)
         assertEquals(100.0, cfg.minMarginCoins, 1e-12)
@@ -44,23 +47,26 @@ class ConfigAndTaxTest {
         assertEquals(15, cfg.bazaarApiPollIntervalSec)
         assertEquals(8, cfg.maxActiveOrders)
         assertEquals(45L, cfg.outbidRelistCooldownSec)
-        assertFalse(cfg.fuckItWeBallMode)
-        assertFalse(cfg.auctionApiEnabled)
         assertEquals(0.0, cfg.maxPricePerItem, 1e-12)
         assertEquals(71_680, cfg.orderSizeLimit)
-        assertFalse(cfg.showAdvancedSettings)
+        assertFalse(cfg.developerMode)
         assertEquals(15_000_000_000.0, cfg.dailyBazaarLimitCoins, 1e-6)
         assertEquals(350L, cfg.actionDelayMs)
+        assertEquals(FlipSpeed.NORMAL.actionDelayMs, cfg.effectiveActionDelayMs)
+        assertEquals(FlipSpeed.LEGIT.actionDelayMs, cfg.copy(flipSpeed = FlipSpeed.LEGIT).effectiveActionDelayMs)
+        assertEquals(FlipSpeed.MACH_FUCK.actionDelayMs, cfg.copy(flipSpeed = FlipSpeed.MACH_FUCK).effectiveActionDelayMs)
+        assertEquals(222L, cfg.copy(developerMode = true, actionDelayMs = 222L).effectiveActionDelayMs)
         assertTrue(cfg.hudEnabled)
         assertTrue(cfg.debugLogging)
     }
 
     @Test
     fun `load creates default file when missing and round trips custom config`() {
-        val path = ConfigManager.defaultPath(tempDir)
+        val path = ConfigStore.defaultPath(tempDir)
         assertFalse(Files.exists(path))
 
-        val initial = ConfigManager.load(path)
+        val store = ConfigStore(path)
+        val initial = store.load().toLegacyModConfig()
         assertEquals(ModConfig(), initial)
         assertTrue(Files.exists(path))
 
@@ -81,18 +87,19 @@ class ConfigAndTaxTest {
             hudEnabled = false,
             debugLogging = false,
         )
-        ConfigManager.save(path, updated)
+        store.saveNow(AppConfig.fromLegacyModConfig(updated, store.current))
 
-        val reloaded = ConfigManager.load(path)
+        val reloaded = ConfigStore(path).load().toLegacyModConfig()
         assertEquals(updated, reloaded)
         assertEquals(0.0100, reloaded.effectiveTaxRate, 1e-12)
+        store.close()
     }
 
     @Test
     fun `partial json preserves defaults for omitted fields`() {
-        val decoded = ConfigManager.decode(
+        val decoded = ConfigStore.decodeResilient(
             """{"bazaarFlipperUpgrade":"tier_1","minMarginCoins":750.0}"""
-        )
+        ).first.toLegacyModConfig()
         assertEquals(BazaarTaxTier.TIER_1, decoded.bazaarFlipperUpgrade)
         assertEquals(750.0, decoded.minMarginCoins, 1e-12)
         assertEquals(0.5, decoded.minMarginPercent, 1e-12)
@@ -109,9 +116,9 @@ class ConfigAndTaxTest {
 
     @Test
     fun `unknown tax tier falls back to NONE without null`() {
-        val decoded = ConfigManager.decode(
+        val decoded = ConfigStore.decodeResilient(
             """{"bazaarFlipperUpgrade":"TIER_99","minOrderCount":2}"""
-        )
+        ).first.toLegacyModConfig()
         assertEquals(BazaarTaxTier.NONE, decoded.bazaarFlipperUpgrade)
         assertEquals(2, decoded.minOrderCount)
     }
@@ -122,10 +129,12 @@ class ConfigAndTaxTest {
         val broken = "{not valid json"
         Files.writeString(path, broken, StandardCharsets.UTF_8)
 
-        val loaded = ConfigManager.load(path)
+        val store = ConfigStore(path)
+        val loaded = store.load().toLegacyModConfig()
         assertEquals(ModConfig(), loaded)
         val backup = tempDir.resolve("config.json.bak")
         assertTrue(Files.exists(backup))
         assertEquals(broken, Files.readString(backup, StandardCharsets.UTF_8))
+        store.close()
     }
 }

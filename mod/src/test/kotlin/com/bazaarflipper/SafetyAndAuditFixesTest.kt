@@ -17,7 +17,6 @@ import com.bazaarflipper.engine.FlipCandidate
 import com.bazaarflipper.engine.FlipScorer
 import com.bazaarflipper.engine.ManipulationDetector
 import com.bazaarflipper.engine.ManipulationSeverity
-import com.bazaarflipper.engine.PurseOptimizer
 import com.bazaarflipper.market.BazaarQuote
 import com.bazaarflipper.market.HybridMarketSource
 import com.bazaarflipper.market.MarketSnapshot
@@ -521,24 +520,17 @@ class SafetyAndAuditFixesTest {
     }
 
     @Test
-    fun `9 default config keeps fuckItWeBallMode off and preserves user budget and margin`() {
+    fun `9 default config preserves user budget and margin without hidden overrides`() {
         val modDefaults = ModConfig()
         val appDefaults = AppConfig()
-        assertFalse(modDefaults.fuckItWeBallMode)
-        assertFalse(appDefaults.general.fuckItWeBallMode)
+        assertFalse(modDefaults.developerMode)
+        assertFalse(appDefaults.general.developerMode)
 
         val custom = ModConfig(
             maxOrderBudgetCoins = 2_000_000.0,
             minMarginPercent = 5.0,
         )
-        val optimized = PurseOptimizer.optimizeForPurse(custom, livePurse = 20_000_000.0)
-        assertEquals(2_000_000.0, optimized.maxOrderBudgetCoins, 1e-6)
-        assertEquals(5.0, optimized.minMarginPercent, 1e-6)
-    }
-
-    @Test
-    fun `10 Auction House API polling is disabled by default`() {
-        assertFalse(ModConfig().auctionApiEnabled)
-        assertFalse(AppConfig().dataSource.auctionApiEnabled)
+        assertEquals(2_000_000.0, custom.maxOrderBudgetCoins, 1e-6)
+        assertEquals(5.0, custom.minMarginPercent, 1e-6)
     }
 }

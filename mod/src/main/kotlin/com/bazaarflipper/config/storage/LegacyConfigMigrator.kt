@@ -57,6 +57,7 @@ object LegacyConfigMigrator {
         V4ToV5MigrationStep,
         V5ToV6MigrationStep,
         V6ToV7MigrationStep,
+        V7ToV8MigrationStep,
     )
 
     fun detectVersion(root: JsonObject): Int {
@@ -542,6 +543,116 @@ object LegacyConfigMigrator {
                 json = JsonObject(merged),
                 migratedKeys = migratedKeys,
                 warnings = listOf("Migrated config schema v6->v7 ($detail)"),
+            )
+        }
+    }
+
+    private object V7ToV8MigrationStep : MigrationStep {
+        override val fromVersion: Int = 7
+        override val toVersion: Int = 8
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val droppedKeys = ArrayList<String>()
+            val changes = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(8)
+
+            // General: migrate showAdvancedSettings -> developerMode and drop removed dead fields
+            val existingGeneral = root["general"] as? JsonObject
+            val general = LinkedHashMap<String, JsonElement>(existingGeneral ?: emptyMap())
+            val prevShowAdv = general.remove("showAdvancedSettings")
+            if (prevShowAdv != null) {
+                if ("developerMode" !in general) {
+                    val enabled = runCatching { prevShowAdv.jsonPrimitive.content.toBooleanStrictOrNull() }.getOrNull() ?: false
+                    general["developerMode"] = JsonPrimitive(enabled)
+                    migratedKeys.add("general.developerMode")
+                    changes.add("showAdvancedSettings->developerMode=$enabled")
+                }
+                droppedKeys.add("general.showAdvancedSettings")
+            }
+            for (dead in listOf("fuckItWeBallMode", "onboardingCompleted", "activeProfileName")) {
+                if (general.remove(dead) != null) droppedKeys.add("general.$dead")
+            }
+            merged["general"] = JsonObject(general)
+
+            // Filters: drop unwired fields and enrich saved built-in presets with v8 order fields
+            val existingFilters = root["filters"] as? JsonObject
+            if (existingFilters != null) {
+                val filters = LinkedHashMap<String, JsonElement>(existingFilters)
+                for (dead in listOf("sortMode", "excludedCategories", "watchlist")) {
+                    if (filters.remove(dead) != null) droppedKeys.add("filters.$dead")
+                }
+                val existingPresets = filters["presets"] as? JsonObject
+                if (existingPresets != null) {
+                    val updatedPresets = LinkedHashMap<String, JsonElement>(existingPresets)
+                    var enriched = false
+                    for ((presetName, def) in FlipPresets.DEFAULT_BUILT_IN_PRESETS) {
+                        val saved = existingPresets[presetName] as? JsonObject ?: continue
+                        if ("maxActiveOrders" !in saved) {
+                            val nextObj = LinkedHashMap<String, JsonElement>(saved)
+                            nextObj["maxActiveOrders"] = JsonPrimitive(def.maxActiveOrders)
+                            nextObj["outbidRelistCooldownSec"] = JsonPrimitive(def.outbidRelistCooldownSec)
+                            nextObj["budgetFractionOfPurse"] = JsonPrimitive(def.budgetFractionOfPurse)
+                            nextObj["flipStyle"] = JsonPrimitive(def.flipStyle.name)
+                            updatedPresets[presetName] = JsonObject(nextObj)
+                            enriched = true
+                        }
+                    }
+                    if (enriched) {
+                        filters["presets"] = JsonObject(updatedPresets)
+                        migratedKeys.add("filters.presets")
+                    }
+                }
+                merged["filters"] = JsonObject(filters)
+            }
+
+            // DataSource: drop removed Auction House fields (keep Coflnet intact)
+            val existingDs = root["dataSource"] as? JsonObject
+            if (existingDs != null) {
+                val ds = LinkedHashMap<String, JsonElement>(existingDs)
+                for (dead in listOf("auctionApiEnabled", "auctionApiPollIntervalSec", "auctionMaxPagesPerPoll")) {
+                    if (ds.remove(dead) != null) droppedKeys.add("dataSource.$dead")
+                }
+                merged["dataSource"] = JsonObject(ds)
+            }
+
+            // HUD: drop removed unwired elements/flags
+            val existingHud = root["hud"] as? JsonObject
+            if (existingHud != null) {
+                val hud = LinkedHashMap<String, JsonElement>(existingHud)
+                for (dead in listOf("hideOutsideSkyBlock", "watchlist", "miniGraph")) {
+                    if (hud.remove(dead) != null) droppedKeys.add("hud.$dead")
+                }
+                merged["hud"] = JsonObject(hud)
+            }
+
+            // Appearance: drop unwired animationsEnabled
+            val existingAppearance = root["appearance"] as? JsonObject
+            if (existingAppearance != null) {
+                val appearance = LinkedHashMap<String, JsonElement>(existingAppearance)
+                if (appearance.remove("animationsEnabled") != null) droppedKeys.add("appearance.animationsEnabled")
+                merged["appearance"] = JsonObject(appearance)
+            }
+
+            // Advanced: drop unwired profileAutoSwitch
+            val existingAdv = root["advanced"] as? JsonObject
+            if (existingAdv != null) {
+                val adv = LinkedHashMap<String, JsonElement>(existingAdv)
+                if (adv.remove("profileAutoSwitch") != null) droppedKeys.add("advanced.profileAutoSwitch")
+                merged["advanced"] = JsonObject(adv)
+            }
+
+            // Top-level removed sections
+            if (merged.remove("graphs") != null) droppedKeys.add("graphs")
+            if (merged.remove("alerts") != null) droppedKeys.add("alerts")
+
+            val detail = if (changes.isNotEmpty()) changes.joinToString("; ") else "simplified UX + Developer Mode"
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                droppedKeys = droppedKeys,
+                warnings = listOf("Migrated config schema v7->v8 ($detail)"),
             )
         }
     }

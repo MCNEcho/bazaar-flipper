@@ -174,7 +174,7 @@ class SettingsSession(
 
     fun visibleSpecs(category: SettingCategory): List<SettingSpec<*>> =
         SettingRegistry.byCategory(category).filter {
-            it.visibleWhen(currentConfig) && (currentConfig.general.showAdvancedSettings || !it.advancedOnly)
+            it.visibleWhen(currentConfig) && (currentConfig.general.developerMode || !it.advancedOnly)
         }
 
     fun search(query: String, resolver: (String) -> String = { it }): List<SettingSpec<*>> =

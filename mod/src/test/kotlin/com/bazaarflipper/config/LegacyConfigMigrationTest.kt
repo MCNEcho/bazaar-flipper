@@ -95,9 +95,6 @@ class LegacyConfigMigrationTest {
         assertEquals("https://api.hypixel.net", loaded.dataSource.apiBaseUrl)
         assertEquals("secret-key", loaded.dataSource.apiKey)
         assertEquals(45, loaded.dataSource.bazaarApiPollIntervalSec)
-        assertFalse(loaded.dataSource.auctionApiEnabled)
-        assertEquals(120, loaded.dataSource.auctionApiPollIntervalSec)
-        assertEquals(30, loaded.dataSource.auctionMaxPagesPerPoll)
         assertEquals(7, loaded.orders.maxActiveOrders)
         assertFalse(loaded.orders.requireLivePurseForAutoBuy)
         assertEquals(7.5, loaded.orders.confirmPriceTolerancePercent, 1e-9)
@@ -118,7 +115,7 @@ class LegacyConfigMigrationTest {
 
         val report = store.lastMigrationReport
         assertNotNull(report)
-        assertEquals(listOf("autoActionEnabled"), report!!.droppedKeys)
+        assertTrue("autoActionEnabled" in report!!.droppedKeys)
         assertEquals(listOf("unknownOldKey"), report.ignoredKeys)
 
         val writtenV2 = Files.readString(path, StandardCharsets.UTF_8)
@@ -131,6 +128,51 @@ class LegacyConfigMigrationTest {
         val secondRun = LegacyConfigMigrator.migrateIfNeeded(parsedV2)
         assertFalse(secondRun.migrated)
         assertEquals(loaded, store.load())
+        store.close()
+    }
+
+    @Test
+    fun `v7 to v8 migration preserves showAdvancedSettings as developerMode, strips dead fields, and creates v7 backup`() {
+        val path = ConfigStore.defaultPath(tempDir.resolve("v7"))
+        Files.createDirectories(path.parent)
+        val v7Json = """
+            {
+              "schemaVersion": 7,
+              "general": {
+                "bazaarFlipperUpgrade": "TIER_1",
+                "showAdvancedSettings": true,
+                "fuckItWeBallMode": false,
+                "activeProfileName": "Default"
+              },
+              "dataSource": {
+                "marketSourceMode": "COFLNET",
+                "coflnetApiBaseUrl": "https://sky.coflnet.com",
+                "auctionApiEnabled": false,
+                "auctionApiPollIntervalSec": 60
+              },
+              "alerts": { "enabled": true },
+              "graphs": { "defaultStyle": "LINE" }
+            }
+        """.trimIndent()
+        Files.writeString(path, v7Json, StandardCharsets.UTF_8)
+
+        val store = ConfigStore(path)
+        val loaded = store.load()
+        assertEquals(8, loaded.schemaVersion)
+        assertTrue(loaded.general.developerMode)
+        assertEquals(BazaarTaxTier.TIER_1, loaded.general.bazaarFlipperUpgrade)
+        assertEquals(MarketSourceMode.COFLNET, loaded.dataSource.marketSourceMode)
+        assertEquals("https://sky.coflnet.com", loaded.dataSource.coflnetApiBaseUrl)
+
+        val backup = path.resolveSibling("config.json.v7.bak")
+        assertTrue(Files.exists(backup))
+        val written = Files.readString(path, StandardCharsets.UTF_8)
+        assertFalse(written.contains("showAdvancedSettings"))
+        assertFalse(written.contains("fuckItWeBallMode"))
+        assertFalse(written.contains("auctionApiEnabled"))
+        assertFalse(written.contains("\"alerts\""))
+        assertFalse(written.contains("\"graphs\""))
+        assertTrue(written.contains("\"developerMode\": true"))
         store.close()
     }
 }
