@@ -261,7 +261,6 @@ class LiveFixesAndScoringTest {
 
         val store = ConfigStore(path)
         val loaded = store.load()
-        assertEquals(6, loaded.schemaVersion)
         assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, loaded.schemaVersion)
         assertFalse(loaded.general.fuckItWeBallMode)
         assertFalse(loaded.dataSource.auctionApiEnabled)
@@ -273,7 +272,7 @@ class LiveFixesAndScoringTest {
         assertTrue(Files.exists(bak), "Expected config.json.v5.bak backup")
         val notice = store.consumePendingNotice()
         assertNotNull(notice, "Expected one-time migration notice")
-        assertTrue(notice!!.contains("v5->v6") && notice.contains("config.json.v5.bak"))
+        assertTrue(notice!!.contains("v5->v${AppConfig.CURRENT_SCHEMA_VERSION}") && notice.contains("config.json.v5.bak"))
         assertNull(store.consumePendingNotice(), "Notice must be one-time only")
 
         val reparsed = LegacyConfigMigrator.parser.parseToJsonElement(Files.readString(path, StandardCharsets.UTF_8)) as JsonObject
@@ -676,7 +675,7 @@ class LiveFixesAndScoringTest {
         assertNull(ledger.positionFor("Wither Essence"))
         assertEquals(36_914.0, ledger.snapshot(nowMs = nowMs).sessionRealizedProfit, 1e-2)
 
-        // Engine chat wiring: InstantSold triggers callback, and BuyCancelled/SellCancelled revert daily volume!
+        // Engine chat wiring: InstantSold triggers callback, and bot-placed today BuyCancelled/SellCancelled revert daily volume!
         val engineLedger = RealizedProfitLedger(clockMs = { nowMs })
         val engine = BazaarAutomationEngine(
             clockMs = { nowMs },
@@ -692,14 +691,21 @@ class LiveFixesAndScoringTest {
                 engineLedger.recordInstantSell(name, qty, total, nowMs, countDailyVolume = true)
             },
         )
-        engineLedger.recordTradeVolume(20_100_000.0, nowMs)
+        val todayUtc = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString()
+        // Untracked manual BuyCancelled MUST NOT subtract from today's daily volume (Finding #7)!
+        engineLedger.recordTradeVolume(5_000_000.0, nowMs)
         engine.onChatMessage("[Bazaar] Cancelled! Refunded 20,100,000 coins from cancelling Buy Order!")
-        assertEquals(0.0, engineLedger.dailyVolumeUsedCoins(nowMs), 1e-4, "Cancelled buy order must revert daily volume")
+        assertEquals(5_000_000.0, engineLedger.dailyVolumeUsedCoins(nowMs), 1e-4, "Untracked manual buy cancel must not undercount daily volume")
 
-        engine.orderTracker.recordOrderPlaced("SELL", "Corleonite", 800_000.0, 2, nowMs)
+        // Tracked SellCancelled placed today DOES revert its recorded volume; yesterday's order does NOT!
+        engine.orderTracker.recordOrderPlaced("SELL", "Corleonite", 800_000.0, 2, nowMs, recordedVolumeCoins = 1_600_000.0, recordedVolumeUtcDate = todayUtc)
         engineLedger.recordTradeVolume(1_600_000.0, nowMs)
         engine.onChatMessage("[Bazaar] Cancelled! Refunded 2x Corleonite from cancelling Sell Offer!")
-        assertEquals(0.0, engineLedger.dailyVolumeUsedCoins(nowMs), 1e-4, "Cancelled sell offer must revert daily volume")
+        assertEquals(5_000_000.0, engineLedger.dailyVolumeUsedCoins(nowMs), 1e-4, "Cancelled today sell offer must revert only its recorded volume")
+
+        engine.orderTracker.recordOrderPlaced("SELL", "Mithril Plate", 10_000_000.0, 1, nowMs, recordedVolumeCoins = 10_000_000.0, recordedVolumeUtcDate = "2020-01-01")
+        engine.onChatMessage("[Bazaar] Cancelled! Refunded 1x Mithril Plate from cancelling Sell Offer!")
+        assertEquals(5_000_000.0, engineLedger.dailyVolumeUsedCoins(nowMs), 1e-4, "Yesterday's cancelled order must not subtract from today's daily volume")
 
         // Instant sell via chat clears open position and records realized P&L!
         engine.onChatMessage("[Bazaar] Claimed 2x Corleonite worth 1,094,807 coins bought for 547,403 each!")
@@ -887,5 +893,307 @@ class LiveFixesAndScoringTest {
         val invCorleonite = CapturedSlot(61, 25, true, "minecraft:prismarine_crystals", 2, "Corleonite", emptyList())
         val sellCorleoniteClick = cancelRaceEngine.tick(ordersBase.copy(activeOrders = listOf(otherOutbid), playerInventorySlots = listOf(invCorleonite)), false) as AutomationAction.ClickSlot
         assertEquals(61, sellCorleoniteClick.slotIndex)
+    }
+
+    @Test
+    fun `PR 12 Claude review fixes - bait cap and custom-price fallback, stop-loss uses safe price, v6-v7 migration, Essence active-sell guard, separate buy-sell coins, sell-off wait, and stale visibility`() {
+        val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
+        val sellPrice = loadClassified("session-20261225-055812/047-at-what-price-are-you-selling.json")
+        val invSponge = CapturedSlot(60, 24, true, "minecraft:sponge", 36, "Enchanted Sponge", emptyList())
+        val spongeDetail = BazaarScreenClassifier.classify(
+            ScreenCaptureDump(
+                capturedAtUtc = "2026-12-30T05:36:15Z",
+                label = "sponge-detail-2",
+                title = "Sponge ➜ Enchanted Sponge",
+                screenClass = "ContainerScreen",
+                containerId = 31,
+                totalSlots = 72,
+                containerSlotCount = 36,
+                slots = listOf(
+                    CapturedSlot(10, 10, false, "minecraft:golden_horse_armor", 1, "Buy Instantly", emptyList()),
+                    CapturedSlot(13, 13, false, "minecraft:sponge", 1, "Enchanted Sponge", emptyList()),
+                    CapturedSlot(15, 15, false, "minecraft:filled_map", 1, "Create Buy Order", emptyList()),
+                    CapturedSlot(16, 16, false, "minecraft:map", 1, "Create Sell Offer", listOf("Click to create sell offer!")),
+                ),
+            ),
+        )
+
+        // Finding #1 & #2: pending sell with bait dump BELOW stop-loss (19,566 vs 25,000 cost, level 2 = 27,600)
+        // MUST use safe price (27,599.9) for stop-loss AND cap extreme level-2 (100,000 -> 19,566 * 1.45 = 28,370.7)!
+        // And if server reopens SELL_OFFER_PRICE after custom price submit, MUST fall back to slot 12 (no infinite loop)!
+        val extremeBaitQuote = BazaarQuote(
+            itemId = "ENCHANTED_SPONGE",
+            displayName = "Enchanted Sponge",
+            buyOrderPrice = 18_855.0,
+            sellOfferPrice = 19_566.0,
+            secondSellOfferPrice = 100_000.0,
+            topSellLevelUnits = 2L,
+            buyVolumePerHour = 120.0,
+            sellVolumePerHour = 120.0,
+            buyOrderCount = 10,
+            sellOrderCount = 10,
+            sellOfferLevels = listOf(OrderBookLevel(19_566.0, 2L, 1), OrderBookLevel(100_000.0, 50L, 2)),
+        )
+        var t = 1_000L
+        val baitStopLossEngine = BazaarAutomationEngine(
+            clockMs = { t },
+            actionDelayMsProvider = { 50L },
+            livePurseProvider = { 50_000_000.0 },
+            itemCostBasisProvider = { 25_000.0 }, // raw 19,566 is -22% below cost (triggers 5% stop-loss if safe price isn't used!)
+            inventoryItemCountProvider = { name -> if (name == "Enchanted Sponge") 36 else 0 },
+            marketTopPriceProvider = { side, _ -> if (side == "SELL") 19_566.0 else 18_855.0 },
+            marketQuoteProvider = { extremeBaitQuote },
+        )
+        baitStopLossEngine.startAutoFlipPortfolio { emptyList() }
+        baitStopLossEngine.tick(null, false)
+        baitStopLossEngine.onChatMessage("[Bazaar] Claimed 36x Enchanted Sponge worth 900,000 coins bought for 25,000 each!")
+        t += 100L
+        // Finding #2: Must NOT get held by stop-loss; immediately clicks inventory slot 60 to sell!
+        val invClick = baitStopLossEngine.tick(ordersBase.copy(activeOrders = emptyList(), playerInventorySlots = listOf(invSponge)), false) as AutomationAction.ClickSlot
+        assertEquals(60, invClick.slotIndex)
+        t += 100L
+        assertEquals(16, (baitStopLossEngine.tick(spongeDetail, false) as AutomationAction.ClickSlot).slotIndex)
+        t += 100L
+        assertEquals(16, (baitStopLossEngine.tick(sellPrice, false) as AutomationAction.ClickSlot).slotIndex)
+        t += 100L
+        // Finding #1: Capped at topSell * 1.45 = 28,370.7 (NOT 99,999.9!)
+        val signCustom = baitStopLossEngine.tick(null, true) as AutomationAction.TypeSignAndSubmit
+        assertEquals("28370.7", signCustom.text)
+        // Finding A: If Confirm screen lags (screen == null between sign and Confirm), MUST wait cleanly (NOT send /bz)!
+        t += 400L
+        assertEquals(AutomationAction.None, baitStopLossEngine.tick(null, false), "Slow server after custom price sign must wait, not send /bz")
+        // Finding #1 / A: If server genuinely rejects custom price and reopens SELL_OFFER_PRICE, holds & suppresses instead of dumping into bait!
+        t += 100L
+        val heldAfterReject = baitStopLossEngine.tick(sellPrice, false)
+        assertFalse(heldAfterReject is AutomationAction.ClickSlot && heldAfterReject.slotIndex == 12, "Rejected custom price must NOT sell into bait via slot 12")
+        assertTrue(baitStopLossEngine.isSellTemporarilyBlocked("Enchanted Sponge"))
+
+        // Finding B: Shared bait check disagrees NEVER — low-volume (20/h) x1 and 120/h x5 (2.5m wait) are NOT bait in either placement or tracker!
+        assertFalse(
+            BazaarOrderTracker.isThinSellBait(10_900_000.0, 15_000_000.0, 1L, 20.0, 14_999_999.9),
+            "20/h slow item with 1 unit at top must NOT be treated as bait",
+        )
+        assertFalse(
+            BazaarOrderTracker.isThinSellBait(19_566.0, 27_600.0, 5L, 120.0, 27_599.9),
+            "120/h item with 5 units (2.5 min queue wait) must NOT be treated as bait",
+        )
+        assertTrue(
+            BazaarOrderTracker.isThinSellBait(19_566.0, 27_600.0, 2L, 120.0, 27_599.9),
+            "120/h item with 2 units (1.0 min wait) and >=8% gap IS thin bait",
+        )
+
+        // Finding #3 (owner-approved full-pouch Essence sell): selling more Essence than tracked position never corrupts ledger!
+        val essenceLedger = RealizedProfitLedger(clockMs = { t })
+        essenceLedger.recordBuyFillWithTotalCoins("Wither Essence", 1_000, 1_600_000.0, t, countDailyVolume = false)
+        val excessTrade = essenceLedger.recordSellFillNetProceeds("Wither Essence", 41_000, 73_800_000.0, 1_818.2, 0.01, t, countDailyVolume = false)!!
+        assertNull(essenceLedger.positionFor("Wither Essence"))
+        assertEquals(1_000.0 / 41_000.0 * 73_800_000.0 - 1_600_000.0, excessTrade.realizedProfit, 1.0)
+
+        // Finding #6: v6 -> v7 migration updates ONLY untouched old defaults and preserves custom user values!
+        val v6Path = tempDir.resolve("v6_config.json")
+        Files.writeString(
+            v6Path,
+            """
+            {
+              "schemaVersion": 6,
+              "filters": { "maxSpreadRatio": 10.0, "excludeManipulatedFlips": false },
+              "orders": { "maxActiveOrders": 14, "outbidRelistCooldownSec": 20 }
+            }
+            """.trimIndent(),
+            StandardCharsets.UTF_8,
+        )
+        val store6 = ConfigStore(v6Path)
+        val migrated7 = store6.load()
+        assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, migrated7.schemaVersion)
+        assertEquals(1.35, migrated7.filters.maxSpreadRatio, 1e-9)
+        assertTrue(migrated7.filters.excludeManipulatedFlips)
+        assertEquals(8, migrated7.orders.maxActiveOrders)
+        assertEquals(45L, migrated7.orders.outbidRelistCooldownSec)
+        assertTrue(Files.exists(v6Path.resolveSibling("v6_config.json.v6.bak")))
+        store6.close()
+
+        val v6CustomPath = tempDir.resolve("v6_custom.json")
+        Files.writeString(
+            v6CustomPath,
+            """
+            {
+              "schemaVersion": 6,
+              "filters": { "maxSpreadRatio": 2.5, "excludeManipulatedFlips": true },
+              "orders": { "maxActiveOrders": 10, "outbidRelistCooldownSec": 60 }
+            }
+            """.trimIndent(),
+            StandardCharsets.UTF_8,
+        )
+        val storeCustom = ConfigStore(v6CustomPath)
+        val migratedCustom = storeCustom.load()
+        assertEquals(2.5, migratedCustom.filters.maxSpreadRatio, 1e-9)
+        assertEquals(10, migratedCustom.orders.maxActiveOrders)
+        assertEquals(60L, migratedCustom.orders.outbidRelistCooldownSec)
+        storeCustom.close()
+
+        // Finding E: v6 -> v7 migrates non-Balanced active preset (SAFE 4.0 -> 1.25) AND untouched saved presets map!
+        val v6PresetsPath = tempDir.resolve("v6_presets.json")
+        Files.writeString(
+            v6PresetsPath,
+            """
+            {
+              "schemaVersion": 6,
+              "filters": {
+                "activePreset": "SAFE",
+                "maxSpreadRatio": 4.0,
+                "excludeManipulatedFlips": true,
+                "presets": {
+                  "SAFE": { "minMarginCoins": 250.0, "minMarginPercent": 2.0, "minHourlyVolume": 100.0, "minEstimatedProfitPerHour": 250000.0, "estimatedFillShare": 0.12, "maxSpreadRatio": 4.0, "excludeManipulatedFlips": true },
+                  "BALANCED": { "minMarginCoins": 100.0, "minMarginPercent": 0.6, "minHourlyVolume": 40.0, "minEstimatedProfitPerHour": 150000.0, "estimatedFillShare": 0.15, "maxSpreadRatio": 10.0, "excludeManipulatedFlips": false }
+                }
+              }
+            }
+            """.trimIndent(),
+            StandardCharsets.UTF_8,
+        )
+        val storePresets = ConfigStore(v6PresetsPath)
+        val migratedPresets = storePresets.load()
+        assertEquals(1.25, migratedPresets.filters.maxSpreadRatio, 1e-9, "SAFE active preset maxSpreadRatio must migrate 4.0 -> 1.25")
+        assertEquals(1.35, migratedPresets.filters.presets.getValue("BALANCED").maxSpreadRatio, 1e-9)
+        assertTrue(migratedPresets.filters.presets.getValue("BALANCED").excludeManipulatedFlips)
+        storePresets.close()
+
+        // Finding #8 & C: "None in inventory!" MUST NOT clear Essence position while a LIVE Manage Orders Sell Offer is open,
+        // AND MUST suppress in AUTO_FLIP so leftover Essence never enters an endless reopen loop!
+        val cleared = mutableListOf<String>()
+        val essenceGuardEngine = BazaarAutomationEngine(
+            clockMs = { t },
+            actionDelayMsProvider = { 50L },
+            livePurseProvider = { 50_000_000.0 },
+            onPositionCleared = { cleared.add(it) },
+        )
+        val liveEssenceSell = ActiveOrderEntry(10, "SELL", "Wither Essence", 2_000, 0, 1_800.0, false, "SELL Wither Essence", emptyList())
+        val unavailableDetail = BazaarScreenClassifier.classify(
+            ScreenCaptureDump(
+                capturedAtUtc = "2026-12-30T05:33:05Z",
+                label = "essence-detail-empty-active",
+                title = "Essence ➜ Wither Essence",
+                screenClass = "ContainerScreen",
+                containerId = 32,
+                totalSlots = 72,
+                containerSlotCount = 36,
+                slots = listOf(
+                    CapturedSlot(10, 10, false, "minecraft:golden_horse_armor", 1, "Buy Instantly", emptyList()),
+                    CapturedSlot(13, 13, false, "minecraft:player_head", 1, "Wither Essence", emptyList()),
+                    CapturedSlot(15, 15, false, "minecraft:filled_map", 1, "Create Buy Order", emptyList()),
+                    CapturedSlot(16, 16, false, "minecraft:map", 1, "Create Sell Offer", listOf("None in inventory!")),
+                ),
+            ),
+        )
+        essenceGuardEngine.startAutoFlipPortfolio { emptyList() }
+        essenceGuardEngine.tick(null, false)
+        // Live Manage Orders shows active Sell Offer for Wither Essence; a stray SellCancelled/Claimed tries to open it
+        essenceGuardEngine.onChatMessage("[Bazaar] Claimed 100x Wither Essence worth 160,000 coins bought for 1,600 each!")
+        t += 100L
+        val backFromOrders = essenceGuardEngine.tick(ordersBase.copy(activeOrders = listOf(liveEssenceSell)), false) as AutomationAction.ClickSlot
+        assertEquals(ordersBase.goBackSlot, backFromOrders.slotIndex)
+        t += 100L
+        essenceGuardEngine.tick(unavailableDetail, false)
+        assertTrue(cleared.isEmpty(), "Live active Sell Offer in Manage Orders must prevent clearing Essence position: $cleared")
+        assertTrue(essenceGuardEngine.isSellTemporarilyBlocked("Wither Essence"), "AUTO_FLIP must suppress briefly after None in inventory")
+
+        // Finding C: Two partial claims (500 + 400 on 900) remove tracker record, and empty Manage Orders lets None-in-inventory clear stale leftover!
+        essenceGuardEngine.orderTracker.recordOrderPlaced("SELL", "Wither Essence", 1_800.0, 900, t)
+        essenceGuardEngine.onChatMessage("[Bazaar] Claimed 900,000 coins from selling 500x Wither Essence at 1,818.2 each!")
+        assertNotNull(essenceGuardEngine.orderTracker.tracked("SELL", "Wither Essence"))
+        essenceGuardEngine.onChatMessage("[Bazaar] Claimed 720,000 coins from selling 400x Wither Essence at 1,818.2 each!")
+        assertNull(essenceGuardEngine.orderTracker.tracked("SELL", "Wither Essence"), "Cumulative partial claims must clear tracked sell")
+        essenceGuardEngine.startManageOrders()
+        essenceGuardEngine.tick(ordersBase.copy(activeOrders = emptyList()), false)
+        assertNull(essenceGuardEngine.startSellOffer("Wither Essence"))
+        assertTrue(essenceGuardEngine.tick(unavailableDetail, false) is AutomationAction.Completed)
+        assertEquals(listOf("Wither Essence"), cleared)
+
+        // Finding D: Blacklisted Essence is NEVER auto-sold even when claimed!
+        val blEngine = BazaarAutomationEngine(
+            clockMs = { t },
+            actionDelayMsProvider = { 50L },
+            isItemBlacklistedProvider = { name -> name.equals("Wither Essence", ignoreCase = true) },
+        )
+        blEngine.startAutoFlipPortfolio { emptyList() }
+        blEngine.tick(null, false)
+        blEngine.onChatMessage("[Bazaar] Claimed 1,000x Wither Essence worth 1,600,000 coins bought for 1,600 each!")
+        t += 100L
+        // Must NOT pivot to selling blacklisted Wither Essence!
+        blEngine.tick(ordersBase.copy(activeOrders = emptyList()), false)
+        assertFalse(blEngine.lastMessage.contains("Auto-flip sell: Wither Essence"), "Blacklisted Essence must never be queued for auto-sell")
+
+        // Finding F: Failed SELL rollback removes its coins from activeOpenOrderCoins!
+        val confirmSellFail = loadClassified("session-20261225-055812/048-confirm-sell-offer.json")
+            .copy(hasCooldownWarning = false, confirmUnitPrice = 1_000.0, confirmQuantity = 100)
+        val sellRbEngine = BazaarAutomationEngine(clockMs = { t }, actionDelayMsProvider = { 50L })
+        assertNull(sellRbEngine.startSellOffer("Enchanted Wheat"))
+        assertEquals(13, (sellRbEngine.tick(confirmSellFail, false) as AutomationAction.ClickSlot).slotIndex)
+        assertEquals(100_000.0, sellRbEngine.activeOpenOrderCoins(), 1e-2)
+        sellRbEngine.onChatMessage("[Bazaar] Placing orders is on cooldown for up to 1 minute!")
+        assertEquals(0.0, sellRbEngine.activeOpenOrderCoins(), 1e-2, "Rolled-back SELL must clear activeSellCoinsByItem")
+
+        // Finding #9 & #12: BUY and SELL order coins are tracked separately and published via @Volatile!
+        val coinsEngine = BazaarAutomationEngine(clockMs = { t }, actionDelayMsProvider = { 50L })
+        coinsEngine.startManageOrders()
+        val buyOrder = ActiveOrderEntry(19, "BUY", "Recombobulator 3000", 2, 0, 10_000_000.0, false, "BUY Recombobulator 3000", emptyList())
+        val sellOrder = ActiveOrderEntry(10, "SELL", "Recombobulator 3000", 1, 0, 10_250_000.0, false, "SELL Recombobulator 3000", emptyList())
+        coinsEngine.tick(ordersBase.copy(activeOrders = listOf(buyOrder, sellOrder)), false)
+        assertEquals(20_000_000.0, coinsEngine.activeBuyOrderCoins(), 1e-2, "activeBuyOrderCoins must include BUY only")
+        assertEquals(30_250_000.0, coinsEngine.activeOpenOrderCoins(), 1e-2, "activeOpenOrderCoins includes BUY + SELL")
+
+        // Finding #10: SELL_THEM_OFF waits for refunded physical item packet after SellCancelled instead of completing early!
+        var t10 = 1_000L
+        var scrapInInv = 0
+        val sellOffEngine = BazaarAutomationEngine(
+            clockMs = { t10 },
+            actionDelayMsProvider = { 50L },
+            inventoryItemCountProvider = { name -> if (name == "Suspicious Scrap") scrapInInv else 0 },
+        )
+        sellOffEngine.startSellThemOff()
+        sellOffEngine.tick(null, false)
+        sellOffEngine.onChatMessage("[Bazaar] Cancelled! Refunded 26x Suspicious Scrap from cancelling Sell Offer!")
+        t10 += 400L
+        assertEquals(
+            AutomationAction.None,
+            sellOffEngine.tick(ordersBase.copy(activeOrders = emptyList()), false),
+            "Sell-off must wait for refunded item's inventory packet instead of finishing early",
+        )
+        scrapInInv = 26
+        t10 += 100L
+        val invScrap = CapturedSlot(62, 26, true, "minecraft:paper", 26, "Suspicious Scrap", emptyList())
+        val sellScrapClick = sellOffEngine.tick(ordersBase.copy(activeOrders = emptyList(), playerInventorySlots = listOf(invScrap)), false) as AutomationAction.ClickSlot
+        assertEquals(62, sellScrapClick.slotIndex)
+
+        // Finding #11: When freshQuote shows NO outbid (outbidStatus == null) even if stale topPrice disagrees, STALE still triggers!
+        var t11 = 1_000L
+        val staleEntry = ActiveOrderEntry(19, "BUY", "Corleonite", 2, 0, 500_000.0, false, "BUY Corleonite", emptyList())
+        val nonOutbidQuote = BazaarQuote(
+            itemId = "CORLEONITE",
+            displayName = "Corleonite",
+            buyOrderPrice = 500_000.0,
+            sellOfferPrice = 550_000.0,
+            buyVolumePerHour = 100.0,
+            sellVolumePerHour = 100.0,
+            buyOrderCount = 5,
+            sellOrderCount = 5,
+            buyOrderLevels = listOf(OrderBookLevel(500_000.0, 2L, 1)),
+        )
+        val staleEngine = BazaarAutomationEngine(
+            clockMs = { t11 },
+            actionDelayMsProvider = { 50L },
+            minOrderAgeBeforeCancelSecProvider = { 300L },
+            orderCancelMinutesPerMillionProvider = { 1.0 },
+            marketTopPriceProvider = { _, _ -> 510_000.0 }, // disagrees with freshQuote's order book
+            marketQuoteProvider = { nonOutbidQuote },
+        )
+        staleEngine.orderTracker.recordOrderPlaced("BUY", "Corleonite", 500_000.0, 2, t11)
+        t11 += 400_000L // > 300s stale threshold
+        staleEngine.startAutoFlipPortfolio { emptyList() }
+        staleEngine.tick(null, false)
+        t11 += 100L
+        val cancelStale = staleEngine.tick(ordersBase.copy(activeOrders = listOf(staleEntry)), false) as AutomationAction.ClickSlot
+        assertEquals(19, cancelStale.slotIndex)
+        assertTrue(cancelStale.reason.contains("STALE"), "Expected STALE cancel, got: ${cancelStale.reason}")
     }
 }

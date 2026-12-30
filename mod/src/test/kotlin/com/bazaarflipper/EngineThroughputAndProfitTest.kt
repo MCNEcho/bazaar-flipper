@@ -359,7 +359,7 @@ class EngineThroughputAndProfitTest {
         assertEquals(40_000_000.0, loaded.filters.maxOrderBudgetCoins, 1e-6)
         assertEquals(0.20, loaded.filters.budgetFractionOfPurse, 1e-9)
         assertEquals(12, loaded.orders.maxActiveOrders)
-        assertEquals(20L, loaded.orders.outbidRelistCooldownSec)
+        assertEquals(45L, loaded.orders.outbidRelistCooldownSec)
         assertEquals(15_000_000_000.0, loaded.orders.dailyBazaarLimitCoins, 1e-6)
         assertEquals(5.0, loaded.orders.maxRelistLossPercent, 1e-9)
         assertEquals(1, loaded.orders.maxActiveOrdersPerItem)

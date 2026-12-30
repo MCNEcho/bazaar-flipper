@@ -180,6 +180,7 @@ object BazaarClientController {
             }
         },
         itemCostBasisProvider = { name -> profitLedger.positionFor(name)?.averageUnitCost },
+        isItemBlacklistedProvider = { name -> isItemBlacklisted(name) },
         inventoryItemCountProvider = { name -> countInventoryItems(Minecraft.getInstance(), name) },
         onNotification = { level, msg ->
             if (level == "WARN" || level == "ERROR") ModTelemetry.warn("auto", msg) else ModTelemetry.info("auto", msg)
@@ -376,8 +377,10 @@ object BazaarClientController {
 
     fun totalPortfolioCapital(): Double? {
         val purse = cachedLivePurse?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
-        val tied = profitLedger.coinsTiedUp(automation.activeBuyOrderCoins())
-        return purse + tied.coerceAtLeast(0.0)
+        // Use only live verified Manage Orders coins (published @Volatile) so stale phantom ledger
+        // positions can never inflate order sizing or race with the HTTP poller thread.
+        val openOrders = automation.activeOpenOrderCoins().coerceAtLeast(0.0)
+        return purse + openOrders
     }
 
     fun auctionCount(): Int =
@@ -715,6 +718,10 @@ object BazaarClientController {
                     ClientCommands.literal("reset")
                         .executes { ctx -> cmdProfitReset(ctx.source) }
                 )
+                .then(
+                    ClientCommands.literal("clearpositions")
+                        .executes { ctx -> cmdProfitClearPositions(ctx.source) }
+                )
         )
         .then(
             ClientCommands.literal("pin")
@@ -955,14 +962,21 @@ object BazaarClientController {
     }
 
     private fun cmdProfitReset(source: FabricClientCommandSource): Int {
-        val cleared = profitLedger.clearAllPositions()
         profitLedger.startNewSession()
         if (automation.mode == AutomationMode.AUTO_FLIP && !automation.isPaused()) {
             profitLedger.onAutoFlipStarted()
         }
         saveLedgerQuietly()
-        ModTelemetry.info("profit", "Reset session profit stats and cleared $cleared open positions")
-        source.sendFeedback(Component.literal("[BazaarFlipper] Reset session profit timer & cleared $cleared open positions."))
+        ModTelemetry.info("profit", "Reset session profit stats (preserved open positions)")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Reset session profit & timer (open positions preserved; use /bzflip profit clearpositions to clear stale positions)."))
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdProfitClearPositions(source: FabricClientCommandSource): Int {
+        val cleared = profitLedger.clearAllPositions()
+        saveLedgerQuietly()
+        ModTelemetry.info("profit", "Cleared $cleared open positions from profit ledger")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Cleared $cleared open positions from profit ledger."))
         return Command.SINGLE_SUCCESS
     }
 
@@ -1361,11 +1375,22 @@ object BazaarClientController {
         }
     }
 
+    private fun isItemBlacklisted(itemName: String): Boolean {
+        val bl = BazaarFlipperClient.config.blacklistedItems
+        if (bl.isEmpty()) return false
+        val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
+        return bl.any { GuiBazaarMarketSource.normalizeItemId(it) == slug || it.equals(itemName, ignoreCase = true) }
+    }
+
     private fun findHeldFlipItemName(inv: Inventory): String? {
         val activeSells = automation.activeSellItemIds()
         val heldIds = profitLedger.heldItemNames()
             .map { GuiBazaarMarketSource.normalizeItemId(it) to it }
-            .filter { (slug, name) -> slug !in activeSells && !automation.isSellTemporarilyBlocked(name) }
+            .filter { (slug, name) ->
+                slug !in activeSells &&
+                    !automation.isSellTemporarilyBlocked(name) &&
+                    !isItemBlacklisted(name)
+            }
             .toMap()
         if (heldIds.isEmpty()) return null
         for (i in 0 until Inventory.INVENTORY_SIZE) {

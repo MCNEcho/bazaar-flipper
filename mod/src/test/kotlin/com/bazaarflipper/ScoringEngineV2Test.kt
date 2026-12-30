@@ -126,7 +126,7 @@ class ScoringEngineV2Test {
         assertEquals(1, q.nearTopSellOrders)
         assertEquals(1L, q.nearTopSellUnits)
 
-        val cfg = ModConfig(minMarginCoins = 0.0, minMarginPercent = 0.0, minHourlyVolume = 1.0, minEstimatedProfitPerHour = 0.0)
+        val cfg = ModConfig(minMarginCoins = 0.0, minMarginPercent = 0.0, minHourlyVolume = 1.0, minEstimatedProfitPerHour = 0.0, excludeManipulatedFlips = false)
         val rejected = FlipScorer.analyzeFlips(snap, cfg).rejectedQuotes.single()
         assertTrue(FilterRejectionReason.MANIPULATED_SPREAD in rejected.allReasons)
 
@@ -279,7 +279,7 @@ class ScoringEngineV2Test {
         // Shifts FlipScorer rank order between two otherwise identical items
         val a = BazaarQuote("BOOSTER_COOKIE", "Booster Cookie", 10_000_000.0, 10_300_000.0, 500.0, 500.0, 10, 10)
         val b = BazaarQuote("MITHRIL_PLATE", "Mithril Plate", 10_000_000.0, 10_300_000.0, 500.0, 500.0, 10, 10)
-        val cfg = ModConfig(minMarginCoins = 0.0, minMarginPercent = 0.0, minHourlyVolume = 1.0, minEstimatedProfitPerHour = 0.0)
+        val cfg = ModConfig(minMarginCoins = 0.0, minMarginPercent = 0.0, minHourlyVolume = 1.0, minEstimatedProfitPerHour = 0.0, excludeManipulatedFlips = false)
         val ranked = FlipScorer.rankFlips(MarketSnapshot("test", nowMs, mapOf(a.itemId to a, b.itemId to b)), cfg, sessionSlowItemPenalties = multsNow)
         assertEquals(listOf("BOOSTER_COOKIE", "MITHRIL_PLATE"), ranked.map { it.itemId })
         assertTrue(ranked[0].score > ranked[1].score * 10.0)

@@ -5,6 +5,7 @@ import com.bazaarflipper.config.BazaarTaxTier
 import com.bazaarflipper.config.MarketSourceMode
 import com.bazaarflipper.config.model.AppConfig
 import com.bazaarflipper.config.model.HudAnchor
+import com.bazaarflipper.engine.FlipPresets
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -55,6 +56,7 @@ object LegacyConfigMigrator {
         V3ToV4MigrationStep,
         V4ToV5MigrationStep,
         V5ToV6MigrationStep,
+        V6ToV7MigrationStep,
     )
 
     fun detectVersion(root: JsonObject): Int {
@@ -77,7 +79,7 @@ object LegacyConfigMigrator {
         }
 
         var backupPath: Path? = null
-        if (sourcePath != null && rawFileContent != null && startVersion in 1..5) {
+        if (sourcePath != null && rawFileContent != null && startVersion in 1 until AppConfig.CURRENT_SCHEMA_VERSION) {
             val suffix = ".v$startVersion.bak"
             val candidate = sourcePath.resolveSibling("${sourcePath.fileName}$suffix")
             if (!Files.exists(candidate)) {
@@ -446,6 +448,100 @@ object LegacyConfigMigrator {
                 json = JsonObject(merged),
                 migratedKeys = migratedKeys,
                 warnings = listOf("Migrated config schema v5->v6 ($detail)"),
+            )
+        }
+    }
+
+    private object V6ToV7MigrationStep : MigrationStep {
+        override val fromVersion: Int = 6
+        override val toVersion: Int = 7
+
+        private val OLD_V6_PRESET_SPREADS = mapOf(
+            "SAFE" to 4.0,
+            "BALANCED" to 10.0,
+            "HIGH_MARGIN" to 15.0,
+            "HIGH_VOLUME" to 8.0,
+        )
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val changes = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(7)
+
+            val existingFilters = root["filters"] as? JsonObject
+            val filters = LinkedHashMap<String, JsonElement>(existingFilters ?: emptyMap())
+            val activePresetName = runCatching { filters["activePreset"]?.jsonPrimitive?.content?.trim()?.uppercase() }.getOrNull() ?: "BALANCED"
+            val targetPresetSpread = FlipPresets.DEFAULT_BUILT_IN_PRESETS[activePresetName]?.maxSpreadRatio ?: 1.35
+            val oldPresetSpread = OLD_V6_PRESET_SPREADS[activePresetName] ?: 10.0
+
+            val prevSpread = runCatching { filters["maxSpreadRatio"]?.jsonPrimitive?.content?.toDoubleOrNull() }.getOrNull()
+            if (prevSpread == null ||
+                kotlin.math.abs(prevSpread - 10.0) < 1e-9 ||
+                kotlin.math.abs(prevSpread - oldPresetSpread) < 1e-9
+            ) {
+                filters["maxSpreadRatio"] = JsonPrimitive(targetPresetSpread)
+                migratedKeys.add("filters.maxSpreadRatio")
+                changes.add("maxSpreadRatio ${prevSpread ?: 10.0}->$targetPresetSpread")
+            }
+            val prevExcludeManip = runCatching { filters["excludeManipulatedFlips"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() }.getOrNull()
+            if (prevExcludeManip == null || prevExcludeManip == false) {
+                filters["excludeManipulatedFlips"] = JsonPrimitive(true)
+                migratedKeys.add("filters.excludeManipulatedFlips")
+                changes.add("enabled excludeManipulatedFlips")
+            }
+
+            // Migrate any saved built-in presets that still match the old v6 default spread caps.
+            val existingPresets = filters["presets"] as? JsonObject
+            if (existingPresets != null) {
+                val updatedPresets = LinkedHashMap<String, JsonElement>(existingPresets)
+                var presetsUpdated = false
+                for ((presetName, oldSpread) in OLD_V6_PRESET_SPREADS) {
+                    val savedPreset = existingPresets[presetName] as? JsonObject ?: continue
+                    val savedSpread = runCatching { savedPreset["maxSpreadRatio"]?.jsonPrimitive?.content?.toDoubleOrNull() }.getOrNull()
+                    val newPreset = FlipPresets.DEFAULT_BUILT_IN_PRESETS[presetName] ?: continue
+                    if (savedSpread != null && kotlin.math.abs(savedSpread - oldSpread) < 1e-9) {
+                        val nextPresetObj = LinkedHashMap<String, JsonElement>(savedPreset)
+                        nextPresetObj["minMarginCoins"] = JsonPrimitive(newPreset.minMarginCoins)
+                        nextPresetObj["minMarginPercent"] = JsonPrimitive(newPreset.minMarginPercent)
+                        nextPresetObj["minHourlyVolume"] = JsonPrimitive(newPreset.minHourlyVolume)
+                        nextPresetObj["minEstimatedProfitPerHour"] = JsonPrimitive(newPreset.minEstimatedProfitPerHour)
+                        nextPresetObj["estimatedFillShare"] = JsonPrimitive(newPreset.estimatedFillShare)
+                        nextPresetObj["maxSpreadRatio"] = JsonPrimitive(newPreset.maxSpreadRatio)
+                        nextPresetObj["excludeManipulatedFlips"] = JsonPrimitive(newPreset.excludeManipulatedFlips)
+                        updatedPresets[presetName] = JsonObject(nextPresetObj)
+                        presetsUpdated = true
+                    }
+                }
+                if (presetsUpdated) {
+                    filters["presets"] = JsonObject(updatedPresets)
+                    migratedKeys.add("filters.presets")
+                    changes.add("updated built-in presets")
+                }
+            }
+            merged["filters"] = JsonObject(filters)
+
+            val existingOrders = root["orders"] as? JsonObject
+            val orders = LinkedHashMap<String, JsonElement>(existingOrders ?: emptyMap())
+            val prevMaxOrders = runCatching { orders["maxActiveOrders"]?.jsonPrimitive?.content?.toIntOrNull() }.getOrNull()
+            if (prevMaxOrders == null || prevMaxOrders == 14) {
+                orders["maxActiveOrders"] = JsonPrimitive(8)
+                migratedKeys.add("orders.maxActiveOrders")
+                changes.add("maxActiveOrders 14->8")
+            }
+            val prevOutbidCooldown = runCatching { orders["outbidRelistCooldownSec"]?.jsonPrimitive?.content?.toLongOrNull() }.getOrNull()
+            if (prevOutbidCooldown == null || prevOutbidCooldown == 20L) {
+                orders["outbidRelistCooldownSec"] = JsonPrimitive(45L)
+                migratedKeys.add("orders.outbidRelistCooldownSec")
+                changes.add("outbidRelistCooldownSec 20s->45s")
+            }
+            merged["orders"] = JsonObject(orders)
+
+            val detail = if (changes.isNotEmpty()) changes.joinToString("; ") else "recalibrated engine defaults"
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                warnings = listOf("Migrated config schema v6->v7 ($detail)"),
             )
         }
     }

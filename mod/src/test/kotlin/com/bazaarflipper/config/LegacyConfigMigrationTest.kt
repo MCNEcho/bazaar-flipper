@@ -73,7 +73,7 @@ class LegacyConfigMigrationTest {
         // All 35 active fields preserved losslessly + v3 defaults populated
         assertEquals(BazaarTaxTier.TIER_2, loaded.general.bazaarFlipperUpgrade)
         assertEquals(0.20, loaded.filters.budgetFractionOfPurse, 1e-9)
-        assertEquals(20L, loaded.orders.outbidRelistCooldownSec)
+        assertEquals(45L, loaded.orders.outbidRelistCooldownSec)
         assertEquals(15_000_000_000.0, loaded.orders.dailyBazaarLimitCoins, 1e-6)
         assertEquals(250.5, loaded.filters.minMarginCoins, 1e-9)
         assertEquals(3.5, loaded.filters.minMarginPercent, 1e-9)
