@@ -231,19 +231,22 @@ class LegacyConfigMigrationTest {
         val store = ConfigStore(path)
         val loaded = store.load()
         assertEquals(8, loaded.schemaVersion)
-        // Finding #3: leftover MACH_FUCK + saved actionDelayMs=1000 -> downgraded safely to LEGIT (540ms), never 110ms!
+        // Re-review item #1: saved actionDelayMs=1000 (>540ms LEGIT) -> enables developerMode so exact 1000ms is preserved!
+        assertTrue(loaded.general.developerMode)
         assertEquals(FlipSpeed.LEGIT, loaded.general.flipSpeed)
-        assertEquals(FlipSpeed.LEGIT.actionDelayMs, loaded.effectiveActionDelayMs)
+        assertEquals(1000L, loaded.effectiveActionDelayMs)
         val notice = store.consumePendingNotice()
         assertNotNull(notice)
-        assertTrue(notice!!.contains("MACH_FUCK->LEGIT"), "Expected migration notice to report flipSpeed downgrade, got: $notice")
+        assertTrue(notice!!.contains("1000ms"), "Expected migration notice to explain preserving 1000ms delay, got: $notice")
 
-        // Finding #2: unmodified v7 BALANCED & HIGH_MARGIN presets refreshed to v8 values!
+        // Finding #2: unmodified v7 BALANCED & HIGH_MARGIN presets refreshed to v8 values AND live filters synced!
         val bal = loaded.filters.presets.getValue("BALANCED")
         assertEquals(0.5, bal.minMarginPercent, 1e-9)
         assertEquals(15.0, bal.minHourlyVolume, 1e-9)
         assertEquals(100_000.0, bal.minEstimatedProfitPerHour, 1e-9)
         assertEquals(8, bal.maxActiveOrders)
+        assertEquals(com.bazaarflipper.config.model.FilterPreset.BALANCED, loaded.filters.activePreset)
+        assertEquals(15.0, loaded.filters.minHourlyVolume, 1e-9)
 
         val hiM = loaded.filters.presets.getValue("HIGH_MARGIN")
         assertEquals(5_000.0, hiM.minMarginCoins, 1e-9)
@@ -256,5 +259,45 @@ class LegacyConfigMigrationTest {
         assertEquals(9_999.0, customSafe.minMarginCoins, 1e-9)
         assertEquals(6, customSafe.maxActiveOrders)
         store.close()
+
+        // Re-review items #1 & #2: saved delay <= 540ms downgrades flipSpeed without forcing developerMode,
+        // and custom live filters under BALANCED label switch activePreset -> CUSTOM!
+        val path2 = ConfigStore.defaultPath(tempDir.resolve("v7_custom_live_and_450ms"))
+        Files.createDirectories(path2.parent)
+        Files.writeString(
+            path2,
+            """
+            {
+              "schemaVersion": 7,
+              "general": {
+                "fuckItWeBallMode": false,
+                "showAdvancedSettings": false,
+                "flipSpeed": "MACH_FUCK"
+              },
+              "orders": {
+                "actionDelayMs": 450
+              },
+              "filters": {
+                "activePreset": "BALANCED",
+                "minMarginCoins": 777.0,
+                "minMarginPercent": 3.0,
+                "minHourlyVolume": 50.0,
+                "minEstimatedProfitPerHour": 200000.0,
+                "estimatedFillShare": 0.15,
+                "maxSpreadRatio": 1.35,
+                "excludeManipulatedFlips": true
+              }
+            }
+            """.trimIndent(),
+            StandardCharsets.UTF_8,
+        )
+        val store2 = ConfigStore(path2)
+        val loaded2 = store2.load()
+        assertFalse(loaded2.general.developerMode)
+        assertEquals(FlipSpeed.LEGIT, loaded2.general.flipSpeed)
+        assertEquals(540L, loaded2.effectiveActionDelayMs)
+        assertEquals(com.bazaarflipper.config.model.FilterPreset.CUSTOM, loaded2.filters.activePreset)
+        assertEquals(777.0, loaded2.filters.minMarginCoins, 1e-9)
+        store2.close()
     }
 }

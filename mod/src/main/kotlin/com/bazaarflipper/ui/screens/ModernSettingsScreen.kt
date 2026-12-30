@@ -1063,18 +1063,30 @@ class ModernSettingsScreen(
     }
 
     private fun countHiddenDeveloperOverrides(cfg: AppConfig): Int {
-        val hiddenNonPresetIds = setOf(
-            "filters.maxOrderBudgetCoins",
-            "filters.minEstimatedTotalProfitCoins",
-            "filters.minOrderCount",
-            "filters.maxPricePerItem",
-            "filters.orderSizeLimit",
-            "filters.applyUndercut",
-            "filters.requireVerifiedBazaarCatalog",
-            "filters.preferKnownVolume",
+        val presetManagedIds = setOf(
+            "general.flipStyle",
+            "filters.minMarginCoins",
+            "filters.minMarginPercent",
+            "filters.minHourlyVolume",
+            "filters.minEstimatedProfitPerHour",
+            "filters.estimatedFillShare",
+            "filters.maxSpreadRatio",
+            "filters.excludeManipulatedFlips",
+            "filters.budgetFractionOfPurse",
+            "orders.outbidRelistCooldownSec",
         )
-        return hiddenNonPresetIds.count { id ->
-            SettingRegistry.byId(id)?.isModified(cfg) == true
+        val tradingCategories = setOf(
+            SettingCategory.GENERAL,
+            SettingCategory.FLIP_FINDER,
+            SettingCategory.ORDERS_AND_PROFIT,
+            SettingCategory.DATA,
+        )
+        val skipPresetManaged = cfg.filters.activePreset != FilterPreset.CUSTOM
+        return SettingRegistry.all.count { spec ->
+            spec.advancedOnly &&
+                spec.category in tradingCategories &&
+                (!skipPresetManaged || spec.id !in presetManagedIds) &&
+                spec.isModified(cfg)
         }
     }
 
