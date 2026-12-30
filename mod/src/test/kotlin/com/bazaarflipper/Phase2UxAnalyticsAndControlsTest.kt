@@ -263,7 +263,7 @@ class Phase2UxAnalyticsAndControlsTest {
         )
         val store = ConfigStore(path)
         val loaded = store.load()
-        assertEquals(9, loaded.schemaVersion)
+        assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, loaded.schemaVersion)
         assertFalse(loaded.filters.excludeEssence)
         assertFalse(loaded.filters.excludeUnstackables)
         assertFalse(loaded.filters.excludeEnchantedBooks)

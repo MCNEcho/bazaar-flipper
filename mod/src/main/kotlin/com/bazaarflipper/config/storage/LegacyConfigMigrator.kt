@@ -61,6 +61,7 @@ object LegacyConfigMigrator {
         V6ToV7MigrationStep,
         V7ToV8MigrationStep,
         V8ToV9MigrationStep,
+        V9ToV10MigrationStep,
     )
 
     fun detectVersion(root: JsonObject): Int {
@@ -868,6 +869,44 @@ object LegacyConfigMigrator {
                 json = JsonObject(merged),
                 migratedKeys = migratedKeys,
                 warnings = listOf("Migrated config schema v8->v9 (added one-click Essence/Unstackable/Book exclusions & pause alerts)"),
+            )
+        }
+    }
+
+    private object V9ToV10MigrationStep : MigrationStep {
+        override val fromVersion: Int = 9
+        override val toVersion: Int = 10
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(10)
+
+            // Mark quickSetupShown = true for existing upgraded users so veterans aren't nagged by the first-run banner.
+            val existingGeneral = root["general"] as? JsonObject
+            val general = LinkedHashMap<String, JsonElement>(existingGeneral ?: emptyMap())
+            if ("quickSetupShown" !in general) {
+                general["quickSetupShown"] = JsonPrimitive(true)
+                migratedKeys.add("general.quickSetupShown")
+            }
+            merged["general"] = JsonObject(general)
+
+            val existingOrders = root["orders"] as? JsonObject
+            val orders = LinkedHashMap<String, JsonElement>(existingOrders ?: emptyMap())
+            if ("humanizedPacingEnabled" !in orders) {
+                orders["humanizedPacingEnabled"] = JsonPrimitive(true)
+                migratedKeys.add("orders.humanizedPacingEnabled")
+            }
+            if ("naturalBreaksEnabled" !in orders) {
+                orders["naturalBreaksEnabled"] = JsonPrimitive(false)
+                migratedKeys.add("orders.naturalBreaksEnabled")
+            }
+            merged["orders"] = JsonObject(orders)
+
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                warnings = listOf("Migrated config schema v9->v10 (added humanized pacing & optional natural AFK breaks)"),
             )
         }
     }

@@ -510,6 +510,19 @@ class ModernSettingsScreen(
         val baseRowH = rowHeightForDensity()
         var cursorY = 4
 
+        // First-run 10-second Quick Setup banner for fresh installs until settings are saved once
+        if (!searching && activeCategory == SettingCategory.GENERAL && !session.currentConfig.general.quickSetupShown) {
+            listRows.add(
+                ListRow.InfoLineRow(
+                    "Quick Setup: 1) Pick Profit Preset  2) Pick Tax Tier  3) Click Start (G)",
+                    listTop + cursorY,
+                    18,
+                ),
+            )
+            rowRelativeY.add(cursorY)
+            cursorY += 20
+        }
+
         // Quick Controls bar (Start/Stop, Pause/Resume, Sell-Off) at top of Quick Start
         if (!searching && activeCategory == SettingCategory.GENERAL) {
             val running = BazaarClientController.automation.isRunning()
@@ -529,9 +542,12 @@ class ModernSettingsScreen(
                     BazaarClientController.startOrStopFlippingFromUi()
                     rebuildRows()
                 } else {
-                    // Save dirty edits cleanly before closing screen & launching /bz so settings are never lost!
-                    if (session.isDirty) {
-                        onCommit(session.commit())
+                    // Save dirty edits & mark quickSetupShown before closing screen & launching /bz so settings are never lost!
+                    val committed = session.commit().let { cfg ->
+                        if (cfg.general.quickSetupShown) cfg else cfg.copy(general = cfg.general.copy(quickSetupShown = true))
+                    }
+                    if (session.isDirty || !session.currentConfig.general.quickSetupShown) {
+                        onCommit(committed)
                     }
                     onClose()
                     BazaarClientController.startOrStopFlippingFromUi()
@@ -1193,7 +1209,8 @@ class ModernSettingsScreen(
             BazaarClientController.latestAnalysis()
         }
         if (snap != null && activeCategory == SettingCategory.GENERAL) {
-            val cacheKey = "${snap.capturedAtEpochMs}|${session.currentConfig.general.bazaarFlipperUpgrade}|${session.currentConfig.general.flipSpeed}|${session.currentConfig.filters.blacklist.hashCode()}|${session.currentConfig.filters.excludeEssence}|${session.currentConfig.filters.excludeUnstackables}|${session.currentConfig.filters.excludeEnchantedBooks}|${livePurse?.toLong()}|$freeSlots"
+            val f = session.currentConfig.filters
+            val cacheKey = "${snap.capturedAtEpochMs}|${session.currentConfig.general.bazaarFlipperUpgrade}|${session.currentConfig.general.flipSpeed}|${f.maxOrderBudgetCoins}|${f.maxPricePerItem}|${f.orderSizeLimit}|${f.allowedCategories.hashCode()}|${f.favoritesOnly}|${f.blacklist.hashCode()}|${f.excludeGardenMutations}|${f.excludeEssence}|${f.excludeUnstackables}|${f.excludeEnchantedBooks}|${session.currentConfig.flipTable.pinnedItems.hashCode()}|${livePurse?.toLong()}|$freeSlots"
             if (cacheKey != presetPreviewCacheKey) {
                 presetPreviewCacheKey = cacheKey
                 presetPreviewRates = FlipPresets.EDITABLE_PRESETS.map { preset ->
@@ -1349,7 +1366,12 @@ class ModernSettingsScreen(
     }
 
     private fun commitAndClose() {
-        val finalConfig = session.commit()
+        val raw = session.commit()
+        val finalConfig = if (raw.general.quickSetupShown) {
+            raw
+        } else {
+            raw.copy(general = raw.general.copy(quickSetupShown = true))
+        }
         onCommit(finalConfig)
         onClose()
     }
@@ -2237,6 +2259,9 @@ class ModernSettingsScreen(
                 scrollOffset = 0
                 lastScrollOffset = 0
                 McGuiCompat.playClickSound()
+                if (activeCategory == SettingCategory.GENERAL) {
+                    refreshPreviewAnalysis()
+                }
                 rebuildRows()
                 return true
             }

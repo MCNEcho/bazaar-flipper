@@ -1,6 +1,7 @@
 package com.bazaarflipper.client
 
 import com.bazaarflipper.config.BazaarNavigationMode
+import com.bazaarflipper.config.FlipSpeed
 import com.bazaarflipper.engine.EssenceItems
 import com.bazaarflipper.engine.FlipCandidate
 import com.bazaarflipper.engine.UnstackableItems
@@ -63,6 +64,14 @@ object ServerSafetyDetector {
         "you were spawned in limbo",
         "an exception occurred in your connection",
         "sending to server",
+        "sending you to",
+        "warping...",
+        "a kick occurred in your connection",
+        "you were kicked while joining",
+        "cannot join skyblock",
+        "connection throttled",
+        "dynamic pool error",
+        "server closed",
     )
 
     private val CHANNEL_CHAT_REGEX = Regex(
@@ -119,6 +128,10 @@ class BazaarAutomationEngine(
     private val outbidRelistCooldownSecProvider: () -> Long = { 20L },
     private val thinkPauseEnabledProvider: () -> Boolean = { false },
     private val thinkPauseRangeMsProvider: () -> LongRange = { 2_000L..4_000L },
+    private val humanizedPacingEnabledProvider: () -> Boolean = { false },
+    private val flipSpeedProvider: () -> FlipSpeed = { FlipSpeed.NORMAL },
+    private val naturalBreaksEnabledProvider: () -> Boolean = { false },
+    private val humanizedPacer: HumanizedPacer = HumanizedPacer(),
     private val orderCancelMinutesPerMillionProvider: () -> Double = { 15.0 },
     private val cancelSuppressSecProvider: () -> Long = { 30L },
     private val marketTopPriceProvider: (side: String, itemName: String) -> Double? = { _, _ -> null },
@@ -309,6 +322,7 @@ class BazaarAutomationEngine(
     private var sellOffIgnoreStopLoss: Boolean = false
     private var dailyLimitAlertSentUtcDate: String? = null
     private var inventoryFullAlertSent: Boolean = false
+    private var nextActionDelayMs: Long = 0L
     private var consecutiveCooldownWarnings: Int = 0
     private var consecutiveConfirmSkips: Int = 0
     private var dailyLimitHitUtcDate: String? = null
@@ -672,6 +686,7 @@ class BazaarAutomationEngine(
         autoNextMode = AutomationMode.MANAGE_ORDERS
         step = Step.OPEN_MANAGE
         resetTransientState(now)
+        humanizedPacer.resetBreaks(now)
         lastMessage = "Auto-flip loop started"
     }
 
@@ -999,7 +1014,7 @@ class BazaarAutomationEngine(
             }
             orderTxnWaitUntilMs = 0L
         }
-        val minDelay = actionDelayMsProvider().coerceAtLeast(0L)
+        val minDelay = if (nextActionDelayMs > 0L) nextActionDelayMs else actionDelayMsProvider().coerceAtLeast(0L)
         if (lastActionAtMs != 0L && now - lastActionAtMs < minDelay) {
             return AutomationAction.None
         }
@@ -1103,6 +1118,7 @@ class BazaarAutomationEngine(
         activeSellPartialRightClick = false
         sellOffIgnoreStopLoss = false
         inventoryFullAlertSent = false
+        nextActionDelayMs = 0L
         consecutiveCooldownWarnings = 0
         consecutiveConfirmSkips = 0
         switchedFromMainCategory = false
@@ -1357,10 +1373,9 @@ class BazaarAutomationEngine(
             "$reason — skipping $targetItemName ($consecutiveConfirmSkips/$MAX_CONSECUTIVE_CONFIRM_SKIPS)",
         )
         if (consecutiveConfirmSkips >= MAX_CONSECUTIVE_CONFIRM_SKIPS) {
-            return stop(
-                "Stopped auto-flip after $consecutiveConfirmSkips consecutive confirm failures (last: $reason)",
-                closeScreen = true,
-            )
+            val stopReason = "Stopped auto-flip after $consecutiveConfirmSkips consecutive confirm failures (last: $reason)"
+            onNotification("ALERT", stopReason)
+            return stop(stopReason, closeScreen = true)
         }
         submitSent = false
         confirmClicked = false
@@ -3233,7 +3248,14 @@ class BazaarAutomationEngine(
                 tryStartNextBuyOrder(now, currentScreen)?.let { return it }
             }
 
-            // 5. Idle-only THINKING pause (no pending sells, claims, cancels, or queued orders).
+            // 5. Idle-only Natural AFK Break (optional) or THINKING pause (no pending sells, claims, cancels, or queued orders).
+            val naturalBreakMs = humanizedPacer.pollBreakDurationMs(now, naturalBreaksEnabledProvider())
+            if (naturalBreakMs > 0L) {
+                thinkUntilMs = now + naturalBreakMs
+                lastProgressAtMs = maxOf(lastProgressAtMs, thinkUntilMs)
+                lastMessage = "Natural break (${(naturalBreakMs + 999L) / 1_000L}s)"
+                return AutomationAction.None
+            }
             if (thinkPauseEnabledProvider()) {
                 val thinkMs = nextThinkPauseMs()
                 if (thinkMs > 0L) {
@@ -3336,6 +3358,11 @@ class BazaarAutomationEngine(
         advanceProgress: Boolean = true,
     ): AutomationAction {
         lastActionAtMs = now
+        nextActionDelayMs = humanizedPacer.jitteredDelayMs(
+            baseDelayMs = actionDelayMsProvider(),
+            flipSpeed = flipSpeedProvider(),
+            enabled = humanizedPacingEnabledProvider(),
+        )
         if (advanceProgress) {
             lastProgressAtMs = now
         }

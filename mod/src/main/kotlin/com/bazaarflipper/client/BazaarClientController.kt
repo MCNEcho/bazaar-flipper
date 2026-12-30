@@ -89,6 +89,9 @@ object BazaarClientController {
     @Volatile
     private var pendingCoflnetOutbidWake: Boolean = false
 
+    @Volatile
+    private var welcomeHintShownThisSession: Boolean = false
+
     private lateinit var toggleHudKey: KeyMapping
     private lateinit var emergencyStopKey: KeyMapping
     private lateinit var openSettingsKey: KeyMapping
@@ -137,6 +140,9 @@ object BazaarClientController {
             val s = BazaarFlipperClient.config.flipSpeed
             s.thinkPauseMinMs..s.thinkPauseMaxMs
         },
+        humanizedPacingEnabledProvider = { BazaarFlipperClient.config.humanizedPacingEnabled },
+        flipSpeedProvider = { BazaarFlipperClient.config.flipSpeed },
+        naturalBreaksEnabledProvider = { BazaarFlipperClient.config.naturalBreaksEnabled },
         orderCancelMinutesPerMillionProvider = { BazaarFlipperClient.config.orderCancelMinutesPerMillion },
         cancelSuppressSecProvider = { BazaarFlipperClient.config.cancelSuppressSec },
         marketTopPriceProvider = { side, itemName ->
@@ -1335,6 +1341,12 @@ object BazaarClientController {
         BazaarFlipperClient.consumePendingConfigNotice()?.let { notice ->
             ModTelemetry.info("config", notice)
             player.sendSystemMessage(Component.literal("[BazaarFlipper] $notice"))
+        }
+        if (!welcomeHintShownThisSession && !BazaarFlipperClient.appConfig.general.quickSetupShown) {
+            welcomeHintShownThisSession = true
+            player.sendSystemMessage(
+                Component.literal("[BazaarFlipper] Quick Setup: press [B] to pick your Profit Preset, Tax Tier & Flip Speed, then press [G] to start!"),
+            )
         }
 
         if (pendingPauseAlertSound) {
