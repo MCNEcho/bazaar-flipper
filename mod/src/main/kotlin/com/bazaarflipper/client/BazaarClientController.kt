@@ -1401,7 +1401,7 @@ object BazaarClientController {
             val parsed = BazaarScreenClassifier.classify(dump)
             classified = parsed
             if (parsed.kind == BazaarScreenKind.MANAGE_ORDERS && parsed.isManageOrdersLoaded) {
-                automation.updateActiveOrdersCount(parsed.activeOrders.size)
+                automation.observeManageOrdersScreen(parsed)
             }
             if (parsed.kind != BazaarScreenKind.NON_BAZAAR) {
                 maybeIngestGuiScreen(dump, parsed)

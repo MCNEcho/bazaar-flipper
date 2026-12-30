@@ -418,7 +418,7 @@ class LiveFixesAndScoringTest {
         relistEngine.orderTracker.recordCancelled("BUY", "Enchanted Nether Quartz", nowMs = t, decision = CancelDecision.OUTBID)
         t += 35_000L
         relistEngine.orderTracker.recordOrderPlaced("BUY", "Enchanted Nether Quartz", 1_200.0, 160, t)
-        t += 25_000L
+        t += 45_000L // past 2x escalated outbid cooldown (40s)
         val outbidOrder = ActiveOrderEntry(19, "BUY", "Enchanted Nether Quartz", 160, 0, 1_200.0, false, "BUY Enchanted Nether Quartz", emptyList())
         relistEngine.startAutoFlipPortfolio { listOf(candidate("ENCHANTED_QUARTZ", "Enchanted Nether Quartz", 1_210.1, 1_400.0, 160)) }
         relistEngine.tick(null, false)

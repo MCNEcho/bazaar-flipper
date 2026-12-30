@@ -531,7 +531,15 @@ object FlipScorer {
                 1.0
             }
             val styleTimeCap = max(1.0, min(sideSellTimeCap, rtTimeCap))
-            min(min(min(budgetCap, volumeCap), styleTimeCap), maxOrderQtyLimit).toInt()
+            // Cap order size to <= 10 min of real sell-side flow in ACTIVE mode (30 min in PASSIVE)
+            // so slow/slot-hog items (e.g. Null Ovoid, Blaze Rod) can't tie up slots for 20+ minutes.
+            val maxSellFlowMin = if (config.flipStyle == com.bazaarflipper.config.FlipStyle.PASSIVE) 30.0 else 10.0
+            val sellFlowCap = if (sellVolumePerHour > 0.0) {
+                max(1.0, floor(sellVolumePerHour * (maxSellFlowMin / 60.0)))
+            } else {
+                volumeCap
+            }
+            min(min(min(min(budgetCap, volumeCap), styleTimeCap), sellFlowCap), maxOrderQtyLimit).toInt()
         } else {
             min(budgetCap, maxOrderQtyLimit).toInt()
         }
@@ -685,6 +693,37 @@ object FlipScorer {
         } else {
             1.0
         }
+        // Dense top-of-book wall penalty: penalize crowded sell books where many competing orders
+        // or heavy unit walls sit within 0.5% of the top sell offer (classic penny-war / slot-hog signal).
+        val topBookWallFactor = if (quote.sellOfferLevels.isNotEmpty() && sellOfferPrice > 0.0) {
+            var tightOrders = 0
+            var tightUnits = 0L
+            val tightCeiling = sellOfferPrice * 1.005
+            for (lvl in quote.sellOfferLevels) {
+                if (lvl.pricePerUnit <= tightCeiling) {
+                    tightOrders += lvl.orders.coerceAtLeast(0)
+                    tightUnits += lvl.amount.coerceAtLeast(0L)
+                }
+            }
+            val orderWallPenalty = if (tightOrders >= 4) {
+                (1.0 - (tightOrders - 3).toDouble() * 0.06).coerceIn(0.60, 1.0)
+            } else {
+                1.0
+            }
+            val tightWallMinutes = if (sellVolumePerHour != null && sellVolumePerHour > 0.0 && tightUnits > 0L) {
+                (tightUnits.toDouble() / sellVolumePerHour) * 60.0
+            } else {
+                0.0
+            }
+            val depthWallPenalty = if (tightWallMinutes >= 15.0) {
+                (1.0 - ((tightWallMinutes - 15.0) / 60.0) * 0.35).coerceIn(0.65, 1.0)
+            } else {
+                1.0
+            }
+            (orderWallPenalty * depthWallPenalty).coerceIn(0.45, 1.0)
+        } else {
+            1.0
+        }
         val realizedMultiplier = (
             realizedProfitMultipliers[quote.itemId]
                 ?: realizedProfitMultipliers[normDisplay]
@@ -729,7 +768,7 @@ object FlipScorer {
         } else {
             netProfitPerUnit
         }
-        val score = rawScore * sessionMultiplier * realizedMultiplier * pulseFactor * buyBaitFactor * purseTierFactor * pinnedBoost
+        val score = rawScore * sessionMultiplier * realizedMultiplier * pulseFactor * buyBaitFactor * topBookWallFactor * purseTierFactor * pinnedBoost
         val manipWarning = if (config.manipulationWarningEnabled) {
             ManipulationDetector.assess(
                 quote = quote,
@@ -744,6 +783,7 @@ object FlipScorer {
         val extraFactors = buildString {
             if (realizedMultiplier != 1.0) append(String.format(Locale.US, " × real=%.2f", realizedMultiplier))
             if (buyBaitFactor != 1.0) append(String.format(Locale.US, " × bait=%.2f", buyBaitFactor))
+            if (topBookWallFactor != 1.0) append(String.format(Locale.US, " × wall=%.2f", topBookWallFactor))
             if (purseTierFactor != 1.0) append(String.format(Locale.US, " × tier=%.2f", purseTierFactor))
         }
         val scoreFormulaSummary = if (estimatedProfitPerHour != null) {

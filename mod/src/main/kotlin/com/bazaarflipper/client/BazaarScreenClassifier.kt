@@ -72,6 +72,7 @@ data class ClassifiedBazaarScreen(
     val playerInventorySlots: List<CapturedSlot> = emptyList(),
     val isManageOrdersLoaded: Boolean = true,
     val createSellOfferUnavailable: Boolean = false,
+    val hasInsufficientCoins: Boolean = false,
 )
 
 object BazaarScreenClassifier {
@@ -237,6 +238,17 @@ object BazaarScreenClassifier {
         val hasCooldown = containerSlots.any { slot ->
             slot.lore.any { it.contains("Placing orders is on cooldown", ignoreCase = true) }
         }
+        val checkedCoinsSlot = when (kind) {
+            BazaarScreenKind.BUY_ORDER_PRICE -> bySlot[12]
+            BazaarScreenKind.CONFIRM_BUY_ORDER -> bySlot[13]
+            else -> null
+        }
+        val hasInsufficientCoins = checkedCoinsSlot?.lore?.any { line ->
+            line.contains("don't have enough coins", ignoreCase = true) ||
+                line.contains("not enough coins", ignoreCase = true) ||
+                line.contains("cannot afford", ignoreCase = true) ||
+                line.contains("can't afford", ignoreCase = true)
+        } ?: false
 
         var warningCountdown = false
         var warningReady = false
@@ -320,6 +332,7 @@ object BazaarScreenClassifier {
             playerInventorySlots = playerInvSlots,
             isManageOrdersLoaded = isManageOrdersLoaded,
             createSellOfferUnavailable = createSellOfferUnavailable,
+            hasInsufficientCoins = hasInsufficientCoins,
         )
     }
 
