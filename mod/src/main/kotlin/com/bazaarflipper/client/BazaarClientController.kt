@@ -502,7 +502,9 @@ object BazaarClientController {
 
     fun shutdown() {
         onDisconnect()
-        profitLedger.flushAndSaveSync(ledgerPath)
+        profitLedger.flushAndSaveSync(ledgerPath) { ex ->
+            ModTelemetry.warn("profit", "Failed to persist profit ledger on shutdown: ${ex.message}")
+        }
         automation.orderJournal.flushAndShutdown()
     }
 
@@ -1099,6 +1101,7 @@ object BazaarClientController {
 
     private fun cmdProfitClearPositions(source: FabricClientCommandSource): Int {
         val cleared = profitLedger.clearAllPositions()
+        automation.orderJournal.clearAllUnderwater(reason = "positions_cleared")
         saveLedgerQuietly()
         ModTelemetry.info("profit", "Cleared $cleared open positions from profit ledger")
         source.sendFeedback(Component.literal("[BazaarFlipper] Cleared $cleared open positions from profit ledger."))

@@ -95,50 +95,70 @@ class V030Phase1FoundationAndCapitalFixesTest {
         assertTrue(Files.exists(corruptBackup), "Corrupt ledger must be backed up before any future save")
         assertEquals("{ corrupt json !!!", Files.readString(corruptBackup, StandardCharsets.UTF_8))
 
-        // Async save + flush writes cleanly and reloads identically.
-        ledger.recordBuyFill("Fuming Potato Book", 4, 1_400_000.0, nowMs)
-        ledger.saveAsync(ledgerPath)
+        // Async save + concurrent overlapping sync save stress test (Finding 2): must NEVER corrupt JSON!
+        repeat(40) { i ->
+            ledger.recordBuyFill("Fuming Potato Book", 1, 1_400_000.0 + i, nowMs + i)
+            ledger.saveAsync(ledgerPath)
+            if (i % 5 == 0) {
+                ledger.save(ledgerPath)
+            }
+        }
         ledger.flushAndSaveSync(ledgerPath)
 
         val reloaded = RealizedProfitLedger(clockMs = { nowMs })
         reloaded.load(ledgerPath)
         assertNull(reloaded.lastLoadWarning)
-        assertEquals(5_600_000.0, reloaded.heldPositionCosts()["FUMING_POTATO_BOOK"]!!, 0.01)
+        assertEquals(40L, reloaded.positionFor("Fuming Potato Book")?.quantity)
     }
 
     @Test
-    fun `2 OrderJournal persists lifecycle events, tracks lastProgressAtMs, and preserves underwaterSinceMs across reload`() {
+    fun `2 OrderJournal handles partial claims, rotation replay, deduped stop-loss logs, and persisted underwater clear`() {
         val journalPath = tempDir.resolve("order_journal.jsonl")
         var nowMs = 10_000L
-        val journal = OrderJournal(clockMs = { nowMs })
+        // Small maxFileBytes to force a single rotation into `.1`!
+        val journal = OrderJournal(clockMs = { nowMs }, maxFileBytes = 750L)
         journal.attach(journalPath)
 
-        journal.recordPlaced("BUY", "Fuming Potato Book", 10, 1_400_000.0, nowMs)
+        journal.recordPlaced("BUY", "Fuming Potato Book", 100, 1_400_000.0, nowMs)
         assertEquals(10_000L, journal.activeOrderProgress("BUY", "Fuming Potato Book")?.lastProgressAtMs)
 
-        // Progress to 4/10 updates lastProgressAtMs; repeated 4/10 does NOT emit duplicate progress event!
+        // Progress to 60/100 -> partial claim of 60 MUST keep the order open with 40 remaining (Finding 3)!
         nowMs = 40_000L
-        assertNotNull(journal.recordProgress("BUY", "Fuming Potato Book", 10, 4, 1_400_000.0, nowMs))
-        assertEquals(40_000L, journal.activeOrderProgress("BUY", "Fuming Potato Book")?.lastProgressAtMs)
+        assertNotNull(journal.recordProgress("BUY", "Fuming Potato Book", 100, 60, 1_400_000.0, nowMs))
         nowMs = 50_000L
-        assertNull(journal.recordProgress("BUY", "Fuming Potato Book", 10, 4, 1_400_000.0, nowMs))
-        assertEquals(40_000L, journal.activeOrderProgress("BUY", "Fuming Potato Book")?.lastProgressAtMs)
+        journal.recordClaimed("BUY", "Fuming Potato Book", 60, 84_000_000.0, 1_400_000.0, nowMs)
+        val afterPartial = journal.activeOrderProgress("BUY", "Fuming Potato Book")
+        assertNotNull(afterPartial, "Claiming 60 of 100 must NOT drop the still-open order")
+        assertEquals(60, afterPartial!!.claimedQuantity)
+        assertEquals(60, afterPartial.filledQuantity)
+        // Re-scanning cumulative 60/100 must NOT emit false progress or reset lastProgressAtMs!
+        nowMs = 55_000L
+        assertNull(journal.recordProgress("BUY", "Fuming Potato Book", 100, 60, 1_400_000.0, nowMs))
+        assertEquals(50_000L, journal.activeOrderProgress("BUY", "Fuming Potato Book")?.lastProgressAtMs)
 
-        // Stop-loss hold persists underwaterSinceMs!
+        // Deduped stop-loss logging (Finding 4): repeated scans within 120s emit ONLY 1 journal line!
         nowMs = 60_000L
-        journal.recordStopLossHeld("Null Ovoid", 130_000.0, "Stop-loss held", nowMs)
-        nowMs = 90_000L
-        journal.recordStopLossHeld("Null Ovoid", 128_000.0, "Still held", nowMs)
-        assertEquals(60_000L, journal.underwaterSinceMs("Null Ovoid"), "First underwater timestamp must be preserved")
+        assertNotNull(journal.recordStopLossHeld("Null Ovoid", 130_000.0, "Stop-loss held", nowMs))
+        repeat(10) { i ->
+            assertNull(journal.recordStopLossHeld("Null Ovoid", 129_000.0, "Repeated scan", nowMs + (i + 1) * 5_000L))
+        }
+        assertEquals(60_000L, journal.underwaterSinceMs("Null Ovoid"))
+
+        // Trigger rotation with extra events, then verify reload replays `.1` + current without losing state (Finding 5)!
+        nowMs = 200_000L
+        journal.recordPlaced("SELL", "Hydra Heart", 5, 900_000.0, nowMs)
+        journal.recordStopLossHeld("Hydra Heart", 700_000.0, "Underwater", nowMs)
+        journal.clearUnderwater("Hydra Heart", nowMs + 1_000L, "price_recovered") // Finding 6 persisted clear!
         journal.flushAndShutdown()
 
-        // Reload in a fresh OrderJournal -> active progress and underwaterSinceMs survive restart!
+        assertTrue(Files.exists(tempDir.resolve("order_journal.jsonl.1")), "Expected rotation file .1 to be created")
+
         val reloaded = OrderJournal(clockMs = { nowMs })
         reloaded.attach(journalPath)
-        assertEquals(4, reloaded.activeOrderProgress("BUY", "Fuming Potato Book")?.filledQuantity)
-        assertEquals(40_000L, reloaded.activeOrderProgress("BUY", "Fuming Potato Book")?.lastProgressAtMs)
-        assertEquals(60_000L, reloaded.underwaterSinceMs("Null Ovoid"))
-        assertTrue(reloaded.recentEventsSnapshot().any { it.type == OrderJournalEventType.STOP_LOSS_HELD })
+        assertEquals(60, reloaded.activeOrderProgress("BUY", "Fuming Potato Book")?.claimedQuantity)
+        assertEquals(60_000L, reloaded.underwaterSinceMs("Null Ovoid"), "Underwater timestamp from .1 must survive rotation!")
+        assertNull(reloaded.underwaterSinceMs("Hydra Heart"), "Persisted UNDERWATER_CLEARED must survive restart!")
+        assertTrue(reloaded.recentEventsSnapshot().any { it.type == OrderJournalEventType.UNDERWATER_CLEARED })
         reloaded.flushAndShutdown()
     }
 
@@ -179,6 +199,43 @@ class V030Phase1FoundationAndCapitalFixesTest {
         // Must NOT click slot 19 to cancel the resting SELL offer into an un-relistable stop-loss trap!
         assertEquals(AutomationAction.None, action, "Resting SELL must NOT be cancelled when relist breaches stop-loss")
         assertNotNull(engine.orderJournal.underwaterSinceMs("Null Ovoid"), "Journal should record underwater timestamp")
+
+        // Finding 8: STALE cancel on an underwater SELL (or with stale market data!) must ALSO be guarded!
+        // Use a fresh engine with an already-25m-old resting SELL so we test the STALE branch directly without idle-refresh!
+        val staleUnderwaterEngine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            outbidRelistCooldownSecProvider = { 45L },
+            maxRelistLossPercentProvider = { 5.0 },
+            taxRateProvider = { 0.01 },
+            itemCostBasisProvider = { 150_000.0 },
+            marketQuoteProvider = { crashingQuote },
+            marketTopPriceProvider = { side, _ -> if (side == "SELL") 120_000.0 else 110_000.0 },
+        )
+        staleUnderwaterEngine.orderTracker.recordOrderPlaced("SELL", "Null Ovoid", 160_000.0, 10, nowMs - 25L * 60_000L)
+        staleUnderwaterEngine.startAutoFlipPortfolio { emptyList() }
+        staleUnderwaterEngine.tick(null, false)
+        nowMs += 100L
+        val staleUnderwaterAction = staleUnderwaterEngine.tick(ordersBase.copy(activeOrders = listOf(restingSell)), false)
+        assertEquals(AutomationAction.None, staleUnderwaterAction, "STALE SELL below stop-loss must NOT be cancelled")
+
+        // With stale market data (no fresh quote/top price), STALE must NOT blindly cancel a resting SELL!
+        val staleDataEngine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            marketDataStaleProvider = { true },
+            marketQuoteProvider = { null },
+            marketTopPriceProvider = { _, _ -> null },
+        )
+        staleDataEngine.orderTracker.recordOrderPlaced("SELL", "Null Ovoid", 160_000.0, 10, nowMs - 25L * 60_000L)
+        staleDataEngine.startAutoFlipPortfolio { emptyList() }
+        staleDataEngine.tick(null, false)
+        nowMs += 100L
+        assertEquals(
+            AutomationAction.None,
+            staleDataEngine.tick(ordersBase.copy(activeOrders = listOf(restingSell)), false),
+            "STALE SELL must not be cancelled when market data is stale/unavailable",
+        )
     }
 
     @Test
@@ -314,6 +371,7 @@ class V030Phase1FoundationAndCapitalFixesTest {
         )
         val manualErr = engine.startBuyOrder("Fuming Potato Book", 6, customUnitPrice = 1_000_000.0) // 6M > 5M spendable!
         assertNotNull(manualErr, "Manual buy must respect Purse Floor Reserve")
+        assertTrue(manualErr!!.contains("Purse Floor Reserve", ignoreCase = true), "Expected clear reserve message, got: $manualErr")
         assertNull(engine.startBuyOrder("Fuming Potato Book", 4, customUnitPrice = 1_000_000.0))
 
         // (c) Schema v10 -> v11 migration creates .v10.bak and defaults purseFloorReserveCoins = 0.0

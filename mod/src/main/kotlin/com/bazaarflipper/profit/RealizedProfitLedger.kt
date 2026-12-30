@@ -95,6 +95,10 @@ class RealizedProfitLedger(
     var lastLoadWarning: String? = null
         private set
 
+    @Volatile
+    private var corruptWriteProtectedPath: Path? = null
+
+    private val fileWriteLock = Any()
     private val pendingAsyncSave = AtomicReference<Pair<Path, PersistedProfitLedger>?>(null)
     private val asyncSaveExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "bazaar-profit-ledger-writer").apply { isDaemon = true }
@@ -553,23 +557,28 @@ class RealizedProfitLedger(
         )
 
     private fun writePayloadAtomically(path: Path, payload: PersistedProfitLedger) {
-        val encoded = JSON.encodeToString(payload)
-        path.parent?.let { Files.createDirectories(it) }
-        val tmp = path.resolveSibling("${path.fileName}.tmp")
-        Files.writeString(tmp, encoded, StandardCharsets.UTF_8)
-        try {
-            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
-        } catch (_: IOException) {
-            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
+        synchronized(fileWriteLock) {
+            if (corruptWriteProtectedPath != null && corruptWriteProtectedPath == path) {
+                throw IOException("Refusing to overwrite unbacked-up corrupt profit ledger at $path")
+            }
+            val encoded = JSON.encodeToString(payload)
+            path.parent?.let { Files.createDirectories(it) }
+            val tmp = path.resolveSibling("${path.fileName}.tmp")
+            Files.writeString(tmp, encoded, StandardCharsets.UTF_8)
+            try {
+                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: IOException) {
+                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
+            }
         }
     }
 
-    @Synchronized
     fun save(path: Path) {
         pendingAsyncSave.set(null)
-        writePayloadAtomically(path, capturePersistedPayload())
+        val payload = capturePersistedPayload()
+        writePayloadAtomically(path, payload)
     }
 
     /**
@@ -589,30 +598,37 @@ class RealizedProfitLedger(
         }
     }
 
-    fun flushAndSaveSync(path: Path?, timeoutMs: Long = 2_000L) {
-        if (path != null) {
-            runCatching { save(path) }
-        }
+    fun flushAndSaveSync(path: Path?, timeoutMs: Long = 2_000L, onFailure: (Throwable) -> Unit = {}) {
+        // Drain any queued/in-flight async writes FIRST so an older background write can never
+        // overtake or race the final shutdown save on the shared `.tmp` file.
+        pendingAsyncSave.set(null)
         asyncSaveExecutor.shutdown()
         runCatching { asyncSaveExecutor.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS) }
+            .onFailure(onFailure)
+        if (path != null) {
+            runCatching { save(path) }.onFailure(onFailure)
+        }
     }
 
     @Synchronized
     fun load(path: Path) {
         lastLoadWarning = null
+        corruptWriteProtectedPath = null
         if (!Files.exists(path)) return
         val raw = try {
             Files.readString(path, StandardCharsets.UTF_8)
         } catch (ex: Exception) {
             val backup = backupCorruptLedger(path)
-            lastLoadWarning = "Failed to read profit ledger (${ex.message}); backed up to ${backup?.fileName ?: "none"}"
+            if (backup == null) corruptWriteProtectedPath = path
+            lastLoadWarning = "Failed to read profit ledger (${ex.message}); backed up to ${backup?.fileName ?: "FAILED (writes paused)"}"
             return
         }
         val parsed = try {
             JSON.decodeFromString<PersistedProfitLedger>(raw)
         } catch (ex: Exception) {
             val backup = backupCorruptLedger(path)
-            lastLoadWarning = "Corrupt profit ledger detected (${ex.message}); backed up to ${backup?.fileName ?: "none"}"
+            if (backup == null) corruptWriteProtectedPath = path
+            lastLoadWarning = "Corrupt profit ledger detected (${ex.message}); backed up to ${backup?.fileName ?: "FAILED (writes paused)"}"
             return
         }
         positions.clear()

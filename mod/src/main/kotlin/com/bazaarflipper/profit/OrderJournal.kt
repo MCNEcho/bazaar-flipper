@@ -21,6 +21,7 @@ enum class OrderJournalEventType {
     CLAIMED,
     CANCELLED,
     STOP_LOSS_HELD,
+    UNDERWATER_CLEARED,
 }
 
 @Serializable
@@ -47,6 +48,7 @@ data class ActiveOrderProgress(
     val lastProgressAtMs: Long,
     val orderedQuantity: Int,
     val filledQuantity: Int,
+    val claimedQuantity: Int = 0,
     val unitPrice: Double,
 )
 
@@ -63,6 +65,7 @@ class OrderJournal(
     private val nextOrderId = AtomicLong(1L)
     private val activeByKey = LinkedHashMap<String, ActiveOrderProgress>()
     private val underwaterSinceByItem = LinkedHashMap<String, Long>()
+    private val lastStopLossLoggedAtMsByItem = LinkedHashMap<String, Long>()
     private val recentEvents = ArrayDeque<OrderJournalEvent>()
 
     @Volatile
@@ -75,6 +78,7 @@ class OrderJournal(
     companion object {
         const val DEFAULT_MAX_FILE_BYTES = 2L * 1024L * 1024L
         const val MAX_RECENT_EVENTS = 500
+        const val STOP_LOSS_LOG_DEDUP_MS = 120_000L
         private val JSON = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
@@ -90,15 +94,20 @@ class OrderJournal(
     @Synchronized
     fun attach(path: Path) {
         journalPath = path
-        if (!Files.exists(path)) return
-        val lines = runCatching { Files.readAllLines(path, StandardCharsets.UTF_8) }.getOrNull() ?: return
         var maxId = 0L
-        for (line in lines) {
-            val trimmed = line.trim()
-            if (trimmed.isEmpty()) continue
-            val ev = runCatching { JSON.decodeFromString<OrderJournalEvent>(trimmed) }.getOrNull() ?: continue
-            if (ev.orderId > maxId) maxId = ev.orderId
-            applyEventInMemory(ev)
+        // Replay rotated `.1` file BEFORE current file so live orders, order IDs, and underwater
+        // timestamps survive file rotation + restart without losing state.
+        val rotated = path.resolveSibling("${path.fileName}.1")
+        for (source in listOf(rotated, path)) {
+            if (!Files.exists(source)) continue
+            val lines = runCatching { Files.readAllLines(source, StandardCharsets.UTF_8) }.getOrNull() ?: continue
+            for (line in lines) {
+                val trimmed = line.trim()
+                if (trimmed.isEmpty()) continue
+                val ev = runCatching { JSON.decodeFromString<OrderJournalEvent>(trimmed) }.getOrNull() ?: continue
+                if (ev.orderId > maxId) maxId = ev.orderId
+                applyEventInMemory(ev)
+            }
         }
         nextOrderId.set(maxId + 1L)
     }
@@ -232,8 +241,18 @@ class OrderJournal(
         sellPrice: Double,
         reason: String,
         nowMs: Long = clockMs(),
-    ): OrderJournalEvent {
+    ): OrderJournalEvent? {
         val itemId = GuiBazaarMarketSource.normalizeItemId(itemName)
+        if (itemId.isEmpty()) return null
+        val lastLogged = lastStopLossLoggedAtMsByItem[itemId]
+        if (lastLogged != null && nowMs - lastLogged < STOP_LOSS_LOG_DEDUP_MS) {
+            // Avoid spamming the journal on every Manage Orders scan while already underwater.
+            if (itemId !in underwaterSinceByItem) {
+                underwaterSinceByItem[itemId] = nowMs
+            }
+            return null
+        }
+        lastStopLossLoggedAtMsByItem[itemId] = nowMs
         val ev = OrderJournalEvent(
             orderId = nextOrderId.getAndIncrement(),
             timestampMs = nowMs,
@@ -263,10 +282,29 @@ class OrderJournal(
     }
 
     @Synchronized
-    fun clearUnderwater(itemName: String) {
+    fun clearUnderwater(itemName: String, nowMs: Long = clockMs(), reason: String = "recovered"): OrderJournalEvent? {
         val itemId = GuiBazaarMarketSource.normalizeItemId(itemName)
-        if (itemId.isNotEmpty()) {
-            underwaterSinceByItem.remove(itemId)
+        if (itemId.isEmpty()) return null
+        lastStopLossLoggedAtMsByItem.remove(itemId)
+        if (itemId !in underwaterSinceByItem) return null
+        val ev = OrderJournalEvent(
+            orderId = nextOrderId.getAndIncrement(),
+            timestampMs = nowMs,
+            type = OrderJournalEventType.UNDERWATER_CLEARED,
+            side = "SELL",
+            itemId = itemId,
+            itemName = itemName.trim(),
+            reason = reason,
+        )
+        recordAndPersist(ev)
+        return ev
+    }
+
+    @Synchronized
+    fun clearAllUnderwater(nowMs: Long = clockMs(), reason: String = "positions_cleared") {
+        val keys = underwaterSinceByItem.keys.toList()
+        for (itemId in keys) {
+            clearUnderwater(itemId, nowMs, reason)
         }
     }
 
@@ -306,6 +344,7 @@ class OrderJournal(
                     lastProgressAtMs = ev.timestampMs,
                     orderedQuantity = ev.quantity,
                     filledQuantity = 0,
+                    claimedQuantity = 0,
                     unitPrice = ev.unitPrice,
                 )
             }
@@ -320,22 +359,33 @@ class OrderJournal(
                     lastProgressAtMs = ev.timestampMs,
                     orderedQuantity = maxOf(prev?.orderedQuantity ?: 0, ev.quantity),
                     filledQuantity = maxOf(prev?.filledQuantity ?: 0, ev.filledQuantity),
+                    claimedQuantity = prev?.claimedQuantity ?: 0,
                     unitPrice = if (ev.unitPrice > 0.0) ev.unitPrice else (prev?.unitPrice ?: 0.0),
                 )
             }
             OrderJournalEventType.CLAIMED -> {
                 val prev = activeByKey[key]
-                if (prev == null || ev.quantity >= (prev.orderedQuantity - prev.filledQuantity).coerceAtLeast(1) || ev.quantity >= prev.orderedQuantity) {
-                    activeByKey.remove(key)
+                if (prev == null) {
+                    if (ev.side == "SELL") {
+                        underwaterSinceByItem.remove(ev.itemId)
+                        lastStopLossLoggedAtMsByItem.remove(ev.itemId)
+                    }
                 } else {
-                    activeByKey[key] = prev.copy(
-                        lastProgressAtMs = ev.timestampMs,
-                        orderedQuantity = (prev.orderedQuantity - ev.quantity).coerceAtLeast(1),
-                        filledQuantity = (prev.filledQuantity - ev.quantity).coerceAtLeast(0),
-                    )
-                }
-                if (ev.side == "SELL") {
-                    underwaterSinceByItem.remove(ev.itemId)
+                    val newClaimed = prev.claimedQuantity + ev.quantity.coerceAtLeast(0)
+                    val newFilled = maxOf(prev.filledQuantity, newClaimed)
+                    if (prev.orderedQuantity <= 0 || newClaimed >= prev.orderedQuantity) {
+                        activeByKey.remove(key)
+                        if (ev.side == "SELL") {
+                            underwaterSinceByItem.remove(ev.itemId)
+                            lastStopLossLoggedAtMsByItem.remove(ev.itemId)
+                        }
+                    } else {
+                        activeByKey[key] = prev.copy(
+                            lastProgressAtMs = ev.timestampMs,
+                            filledQuantity = newFilled,
+                            claimedQuantity = newClaimed,
+                        )
+                    }
                 }
             }
             OrderJournalEventType.CANCELLED -> {
@@ -344,6 +394,18 @@ class OrderJournal(
             OrderJournalEventType.STOP_LOSS_HELD -> {
                 if (ev.itemId.isNotEmpty() && ev.itemId !in underwaterSinceByItem) {
                     underwaterSinceByItem[ev.itemId] = ev.timestampMs
+                }
+                if (ev.itemId.isNotEmpty()) {
+                    lastStopLossLoggedAtMsByItem[ev.itemId] = maxOf(
+                        lastStopLossLoggedAtMsByItem[ev.itemId] ?: 0L,
+                        ev.timestampMs,
+                    )
+                }
+            }
+            OrderJournalEventType.UNDERWATER_CLEARED -> {
+                if (ev.itemId.isNotEmpty()) {
+                    underwaterSinceByItem.remove(ev.itemId)
+                    lastStopLossLoggedAtMsByItem.remove(ev.itemId)
                 }
             }
         }

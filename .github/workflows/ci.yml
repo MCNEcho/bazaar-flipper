@@ -35,4 +35,6 @@ jobs:
 
       - name: Run mod tests and build
         working-directory: mod
-        run: ./gradlew test build --console=plain
+        run: |
+          chmod +x gradlew
+          ./gradlew test build --console=plain

@@ -714,7 +714,13 @@ class BazaarAutomationEngine(
             }
             val totalCost = estimatedUnitPrice * cappedQty
             if (totalCost > effectiveBudget) {
-                return "Order cost $totalCost exceeds maxOrderBudgetCoins ($effectiveBudget)"
+                val rawBudget = livePurse?.let { min(maxOrderBudgetProvider(), it) } ?: maxOrderBudgetProvider()
+                val reason = if (totalCost <= rawBudget && purseFloorReserveCoinsProvider() > 0.0) {
+                    "Order cost $totalCost exceeds spendable purse above Purse Floor Reserve ($effectiveBudget)"
+                } else {
+                    "Order cost $totalCost exceeds maxOrderBudgetCoins ($effectiveBudget)"
+                }
+                return reason
             }
             if (totalCost > remainingDaily) {
                 lastMessage = "Daily Bazaar limit reached"
@@ -983,6 +989,7 @@ class BazaarAutomationEngine(
                     finalizeCancel(pending.order, pending.decision, now)
                 } else {
                     orderTracker.recordCancelled("SELL", event.itemName, cancelSuppressSecProvider(), now, null)
+                    orderJournal.recordCancelled("SELL", event.itemName, event.quantity, 0, 0.0, "MANUAL_CANCEL", now)
                 }
                 val cleanName = TextSanitizer.vanillaChatText(event.itemName)
                 if ((mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) &&
@@ -1007,6 +1014,7 @@ class BazaarAutomationEngine(
                 val slug = GuiBazaarMarketSource.normalizeItemId(event.itemName)
                 if (EssenceItems.isEssenceItem(event.itemName) || !inventoryHasItem(event.itemName)) {
                     pendingSellItems.removeAll { GuiBazaarMarketSource.normalizeItemId(it.itemName) == slug }
+                    orderJournal.clearUnderwater(event.itemName, now, "instant_sold")
                 }
                 return
             }
@@ -1522,6 +1530,7 @@ class BazaarAutomationEngine(
             }
         }
         orderTracker.restoreOrRemoveOrder(rb.side, rb.itemName, rb.previousTrackedOrder)
+        orderJournal.recordCancelled(rb.side, rb.itemName, rb.quantity, 0, rb.unitPrice, "ROLLBACK", now)
         if (rb.side == "BUY") {
             val idx = recentBuyPurseReservations.indexOfLast { it.slug == rb.slug }
             if (idx >= 0) recentBuyPurseReservations.removeAt(idx)
@@ -1561,6 +1570,7 @@ class BazaarAutomationEngine(
             recordedVolumeCoins = restoreVol,
             recordedVolumeUtcDate = utcDateString(now),
         )
+        orderJournal.recordPlaced(rb.side, rb.itemName, qty, unitPrice, now)
         activeOrdersCount++
         activeOrderItemIds.add(rb.slug)
         if (rb.side == "BUY") activeBuyItemIds.add(rb.slug) else activeSellItemIds.add(rb.slug)
@@ -1917,7 +1927,13 @@ class BazaarAutomationEngine(
                 val effectiveBudget = availablePurse?.let { min(maxOrderBudgetProvider(), it) } ?: maxOrderBudgetProvider()
                 val totalCost = confirmPrice * targetQuantity.toDouble()
                 if (totalCost > effectiveBudget) {
-                    return handleConfirmFailure("BUY", "Confirm buy failsafe: order cost $totalCost exceeds maxOrderBudgetCoins ($effectiveBudget)", now)
+                    val rawBudget = livePurse?.let { min(maxOrderBudgetProvider(), it) } ?: maxOrderBudgetProvider()
+                    val budgetMsg = if (totalCost <= rawBudget && purseFloorReserveCoinsProvider() > 0.0) {
+                        "Confirm buy failsafe: order cost $totalCost exceeds spendable purse above Purse Floor Reserve ($effectiveBudget)"
+                    } else {
+                        "Confirm buy failsafe: order cost $totalCost exceeds maxOrderBudgetCoins ($effectiveBudget)"
+                    }
+                    return handleConfirmFailure("BUY", budgetMsg, now)
                 }
                 val remainingDaily = dailyLimitRemainingProvider()
                 if (totalCost > remainingDaily) {
@@ -2113,6 +2129,7 @@ class BazaarAutomationEngine(
                     // Rely strictly on the live Manage Orders activeSellItemIds scan (never stale tracker records)
                     // so partial sell claims cannot block clearing an empty Essence position.
                     if (targetSlug !in activeSellItemIds) {
+                        orderJournal.clearUnderwater(targetItemName, now, "position_cleared")
                         onPositionCleared?.invoke(targetItemName)
                     }
                     return completeSubFlow("No $targetItemName available to sell", screen)
@@ -2751,20 +2768,28 @@ class BazaarAutomationEngine(
                         staleCancelMinutes = flipStyleProvider().staleCancelMinutes,
                     )
                     if (decision != null) {
-                        // SELL cancel stop-loss guard: never pull a resting SELL offer for an outbid
-                        // if relisting at the current market price would breach stop-loss and trap the stock!
-                        if (decision == CancelDecision.OUTBID && entry.side.equals("SELL", ignoreCase = true)) {
+                        // SELL cancel stop-loss guard (covers BOTH OUTBID and STALE):
+                        // 1) Never cancel a resting SELL for STALE when market data is stale/unavailable.
+                        // 2) Never pull a resting SELL if relisting at current market price would breach stop-loss!
+                        if (entry.side.equals("SELL", ignoreCase = true)) {
                             val projectedSell = (outbidStatus?.bestCompetitorPrice ?: topPrice)
                                 ?.takeIf { it.isFinite() && it > 0.0 }
                                 ?.let { (it - 0.1).coerceAtLeast(0.1) }
-                            if (projectedSell != null && isBelowStopLossFloor(entry.itemName, projectedSell)) {
-                                orderJournal.recordStopLossHeld(
-                                    itemName = entry.itemName,
-                                    sellPrice = projectedSell,
-                                    reason = "Kept resting SELL offer above stop-loss floor",
-                                    nowMs = now,
-                                )
+                            if (decision == CancelDecision.STALE && projectedSell == null) {
                                 continue
+                            }
+                            if (projectedSell != null) {
+                                if (isBelowStopLossFloor(entry.itemName, projectedSell)) {
+                                    orderJournal.recordStopLossHeld(
+                                        itemName = entry.itemName,
+                                        sellPrice = projectedSell,
+                                        reason = "Kept resting SELL offer above stop-loss floor ($decision)",
+                                        nowMs = now,
+                                    )
+                                    continue
+                                } else if (orderJournal.underwaterSinceMs(entry.itemName) != null) {
+                                    orderJournal.clearUnderwater(entry.itemName, now, "price_recovered")
+                                }
                             }
                         }
                         if (entry.hasClaimable) {
@@ -2981,7 +3006,12 @@ class BazaarAutomationEngine(
     }
 
     private fun checkStopLoss(itemName: String, sellPrice: Double, now: Long): Boolean {
-        if (!isBelowStopLossFloor(itemName, sellPrice)) return true
+        if (!isBelowStopLossFloor(itemName, sellPrice)) {
+            if (orderJournal.underwaterSinceMs(itemName) != null) {
+                orderJournal.clearUnderwater(itemName, now, "price_recovered")
+            }
+            return true
+        }
         val costBasis = itemCostBasisProvider(itemName) ?: return true
         val maxLossPct = maxRelistLossPercentProvider().coerceIn(0.0, 50.0)
         val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
@@ -2999,6 +3029,13 @@ class BazaarAutomationEngine(
         val value = map[slug] ?: map[slug.uppercase(Locale.ROOT)] ?: return 0.0
         return if (value.isFinite() && value > 0.0) value else 0.0
     }
+
+    /**
+     * Unlisted held ledger coins for `slug` (subtracts active SELL offer coins already counted in
+     * `activeOrderCoinsByItem` so active SELL stock is never double-counted in exposure caps).
+     */
+    private fun unlistedHeldCoinsFor(slug: String): Double =
+        (heldPositionCoinsFor(slug) - (activeSellCoinsByItem[slug] ?: 0.0)).coerceAtLeast(0.0)
 
     /**
      * Prevents averaging down into held ledger positions (e.g. underwater items still in inventory
@@ -3080,7 +3117,7 @@ class BazaarAutomationEngine(
         if (exposureCapBase != null && newOrderCost > 0.0) {
             val maxPct = maxSingleItemPursePercentProvider().coerceIn(5.0, 100.0)
             val maxCoins = exposureCapBase * (maxPct / 100.0)
-            val existingCoins = (activeOrderCoinsByItem[slug] ?: 0.0) + heldPositionCoinsFor(slug)
+            val existingCoins = (activeOrderCoinsByItem[slug] ?: 0.0) + unlistedHeldCoinsFor(slug)
             if (existingCoins + newOrderCost > maxCoins) {
                 return "Single-item exposure cap: ${itemName} exceeds ${maxPct}% of portfolio"
             }
@@ -3211,56 +3248,58 @@ class BazaarAutomationEngine(
             val alreadySelling = heldSlug in activeSellItemIds
             val heldByStopLoss = isStopLossHeld(heldItem, now)
             val suppressedSell = isConfirmSellSuppressed(heldItem, now)
-            val safeSellPrice = if (staleData) null else computeSafeSellCustomPrice(marketQuoteProvider(heldItem), itemCostBasisProvider(heldItem))
-            val topSell = if (staleData) null else marketTopPriceProvider("SELL", heldItem)?.takeIf { it > 0.0 }
-            val effectiveTargetSell = safeSellPrice ?: topSell?.let { (it - 0.1).coerceAtLeast(0.1) }
-            val allowedByStopLoss = effectiveTargetSell == null || checkStopLoss(heldItem, effectiveTargetSell, now)
-            if (!alreadySelling && !heldByStopLoss && !suppressedSell && allowedByStopLoss) {
-                targetItemName = TextSanitizer.vanillaChatText(heldItem)
-                targetQuantity = 0
-                targetCustomPrice = safeSellPrice
-                customSellPriceSubmitted = false
-                customSellPriceAttempts = 0
-                customSellPriceClicks = 0
-                customSellPriceFirstClickAtMs = 0L
-                customSellPriceLastClickAtMs = 0L
-                expectedReferencePrice = effectiveTargetSell
-                activeSellPartialRightClick = false
-                prepareNavigation()
-                autoNextMode = AutomationMode.SELL_OFFER
-                lastMessage = if (mode == AutomationMode.SELL_THEM_OFF) {
-                    "Sell-off selling: $targetItemName"
-                } else {
-                    "Inventory-first sell: $targetItemName"
-                }
-                if (currentScreen != null) {
-                    BazaarScreenClassifier.findPlayerInventorySlot(currentScreen, targetItemName)?.let { invSlot ->
-                        step = Step.ITEM_OPEN_SELL
-                        return recordAction(
-                            now,
-                            AutomationAction.ClickSlot(
-                                currentScreen.containerId,
-                                invSlot.slotIndex,
-                                button = 0,
-                                reason = "Click $targetItemName in inventory to sell",
-                            ),
-                        )
+            if (!alreadySelling && !heldByStopLoss && !suppressedSell) {
+                val safeSellPrice = if (staleData) null else computeSafeSellCustomPrice(marketQuoteProvider(heldItem), itemCostBasisProvider(heldItem))
+                val topSell = if (staleData) null else marketTopPriceProvider("SELL", heldItem)?.takeIf { it > 0.0 }
+                val effectiveTargetSell = safeSellPrice ?: topSell?.let { (it - 0.1).coerceAtLeast(0.1) }
+                val allowedByStopLoss = effectiveTargetSell == null || checkStopLoss(heldItem, effectiveTargetSell, now)
+                if (allowedByStopLoss) {
+                    targetItemName = TextSanitizer.vanillaChatText(heldItem)
+                    targetQuantity = 0
+                    targetCustomPrice = safeSellPrice
+                    customSellPriceSubmitted = false
+                    customSellPriceAttempts = 0
+                    customSellPriceClicks = 0
+                    customSellPriceFirstClickAtMs = 0L
+                    customSellPriceLastClickAtMs = 0L
+                    expectedReferencePrice = effectiveTargetSell
+                    activeSellPartialRightClick = false
+                    prepareNavigation()
+                    autoNextMode = AutomationMode.SELL_OFFER
+                    lastMessage = if (mode == AutomationMode.SELL_THEM_OFF) {
+                        "Sell-off selling: $targetItemName"
+                    } else {
+                        "Inventory-first sell: $targetItemName"
                     }
-                    if (currentScreen.kind == BazaarScreenKind.MANAGE_ORDERS && currentScreen.goBackSlot != null) {
-                        step = Step.ITEM_OPEN_SELL
-                        return recordAction(
-                            now,
-                            AutomationAction.ClickSlot(
-                                currentScreen.containerId,
-                                currentScreen.goBackSlot,
-                                button = 0,
-                                reason = "Go back to Bazaar to sell $targetItemName",
-                            ),
-                        )
+                    if (currentScreen != null) {
+                        BazaarScreenClassifier.findPlayerInventorySlot(currentScreen, targetItemName)?.let { invSlot ->
+                            step = Step.ITEM_OPEN_SELL
+                            return recordAction(
+                                now,
+                                AutomationAction.ClickSlot(
+                                    currentScreen.containerId,
+                                    invSlot.slotIndex,
+                                    button = 0,
+                                    reason = "Click $targetItemName in inventory to sell",
+                                ),
+                            )
+                        }
+                        if (currentScreen.kind == BazaarScreenKind.MANAGE_ORDERS && currentScreen.goBackSlot != null) {
+                            step = Step.ITEM_OPEN_SELL
+                            return recordAction(
+                                now,
+                                AutomationAction.ClickSlot(
+                                    currentScreen.containerId,
+                                    currentScreen.goBackSlot,
+                                    button = 0,
+                                    reason = "Go back to Bazaar to sell $targetItemName",
+                                ),
+                            )
+                        }
+                        return AutomationAction.CloseScreen
                     }
-                    return AutomationAction.CloseScreen
+                    return tickNavigationOpen(now)
                 }
-                return tickNavigationOpen(now)
             }
         }
         return null
@@ -3301,7 +3340,7 @@ class BazaarAutomationEngine(
             val candMaxQtyLimit = maxOrderQtyForItem(candidate.displayName, candidate.itemId)
             val candCapCoins = if (exposureCapital != null) {
                 val maxPct = maxSingleItemPursePercentProvider().coerceIn(5.0, 100.0)
-                val existingCoins = (activeOrderCoinsByItem[slug] ?: 0.0) + heldPositionCoinsFor(slug)
+                val existingCoins = (activeOrderCoinsByItem[slug] ?: 0.0) + unlistedHeldCoinsFor(slug)
                 minOf(effectiveBudget, remainingDaily, (exposureCapital * (maxPct / 100.0) - existingCoins).coerceAtLeast(0.0))
             } else {
                 min(effectiveBudget, remainingDaily)
@@ -3335,7 +3374,7 @@ class BazaarAutomationEngine(
         val exposureHeadroomQty = if (exposureCapital != null) {
             val maxPct = maxSingleItemPursePercentProvider().coerceIn(5.0, 100.0)
             val slug = GuiBazaarMarketSource.normalizeItemId(next.displayName)
-            val existingCoins = (activeOrderCoinsByItem[slug] ?: 0.0) + heldPositionCoinsFor(slug)
+            val existingCoins = (activeOrderCoinsByItem[slug] ?: 0.0) + unlistedHeldCoinsFor(slug)
             val remainingExposure = (exposureCapital * (maxPct / 100.0) - existingCoins).coerceAtLeast(0.0)
             sizedQtyWithHeadroom(invCappedQty, next.entryBuyPrice, remainingExposure)
         } else {
@@ -3485,7 +3524,7 @@ class BazaarAutomationEngine(
                                     val exposureCapBase = effectiveExposureCapital(livePurse)
                                     val exposureCap = if (exposureCapBase != null) {
                                         val maxPct = maxSingleItemPursePercentProvider().coerceIn(5.0, 100.0)
-                                        val existingCoins = (activeOrderCoinsByItem[reqSlug] ?: 0.0) + heldPositionCoinsFor(reqSlug)
+                                        val existingCoins = (activeOrderCoinsByItem[reqSlug] ?: 0.0) + unlistedHeldCoinsFor(reqSlug)
                                         val remainingExposure = (exposureCapBase * (maxPct / 100.0) - existingCoins).coerceAtLeast(0.0)
                                         sizedQtyWithHeadroom(invCap, effectiveEntryBuy, remainingExposure)
                                     } else {
