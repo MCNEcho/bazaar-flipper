@@ -62,6 +62,22 @@ class SettingRegistryTest {
             "dataSource.apiKey",
             "dataSource.bazaarApiPollIntervalSec",
             "orders.maxActiveOrders",
+            "orders.dynamicSlotScalingEnabled",
+            "orders.earlyPartialBuyHarvestEnabled",
+            "orders.partialHarvestMinCoins",
+            "orders.timedStopLossEscapeMinutes",
+            "orders.maxSessionStopLossCoins",
+            "orders.sessionAutoUnwindMinutes",
+            "orders.sessionProfitTargetCoins",
+            "orders.sessionDailyLimitStopPercent",
+            "orders.autoRecoveryEnabled",
+            "orders.autoRecoveryDelaySec",
+            "orders.autoRecoveryMaxRetries",
+            "orders.discordWebhookAlertsEnabled",
+            "orders.discordHourlySummaryEnabled",
+            "general.updateCheckEnabled",
+            "filters.spikeRejectionEnabled",
+            "filters.maxSpikeAbove7dMedianPercent",
             "orders.backgroundRunAndUngrabMouse",
             "orders.requireLivePurseForAutoBuy",
             "orders.confirmPriceTolerancePercent",
@@ -70,6 +86,7 @@ class SettingRegistryTest {
             "orders.cancelSuppressSec",
             "orders.actionDelayMs",
             "hud.enabled",
+            "hud.showProfitSparkline",
             "hud.topFlips.offsetX",
             "hud.topFlips.offsetY",
             "advanced.debugLogging",
@@ -174,15 +191,27 @@ class SettingRegistryTest {
                 "general.bazaarFlipperUpgrade",
                 "general.flipSpeed",
                 "orders.maxActiveOrders",
+                "orders.dynamicSlotScalingEnabled",
                 "orders.backgroundRunAndUngrabMouse",
                 "orders.alertOnAutomationPause",
                 "orders.naturalBreaksEnabled",
+                "orders.purseFloorReserveCoins",
                 "general.developerMode",
             ),
             simpleGeneral,
         )
         assertTrue(simpleSession.visibleSpecs(SettingCategory.DATA).isEmpty())
-        assertTrue(simpleSession.visibleSpecs(SettingCategory.ORDERS_AND_PROFIT).isEmpty())
+        assertEquals(
+            listOf(
+                "orders.sessionAutoUnwindMinutes",
+                "orders.sessionProfitTargetCoins",
+                "orders.sessionDailyLimitStopPercent",
+                "orders.autoRecoveryEnabled",
+                "orders.discordWebhookAlertsEnabled",
+                "orders.discordHourlySummaryEnabled",
+            ),
+            simpleSession.visibleSpecs(SettingCategory.ORDERS_AND_PROFIT).map { it.id },
+        )
         assertTrue(simpleSession.visibleSpecs(SettingCategory.ADVANCED).isEmpty())
 
         // Enabling Developer Mode unlocks Orders & Profit, Data (including Coflnet), Advanced, and full Flip Finder controls

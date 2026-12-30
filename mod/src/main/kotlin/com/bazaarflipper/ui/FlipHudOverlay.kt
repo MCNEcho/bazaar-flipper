@@ -11,6 +11,7 @@ import com.bazaarflipper.ui.compat.CornerStyle
 import com.bazaarflipper.ui.compat.McGuiCompat
 import com.bazaarflipper.ui.hud.HudLayoutMath
 import com.bazaarflipper.ui.hud.HudRect
+import com.bazaarflipper.ui.hud.ProfitSparklineMath
 import com.bazaarflipper.ui.theme.ColorMath
 import com.bazaarflipper.ui.theme.ThemePalette
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement
@@ -35,10 +36,14 @@ data class HudBoxRenderData(
     val lines: List<Pair<String, Int>>,
     val config: HudElementConfig,
     val rect: HudRect,
+    val sparklineSeries: List<Double> = emptyList(),
 )
 
 object FlipHudOverlay {
     private const val PADDING = 5
+    private const val SPARKLINE_HEIGHT = 18
+    private const val SPARKLINE_GAP = 4
+    private val SAMPLE_SPARKLINE = listOf(0.0, 220_000.0, 180_000.0, 540_000.0, 890_000.0, 1_120_000.0, 1_650_000.0)
     private var registered = false
     private val failedElements = HashSet<HudBoxId>()
 
@@ -81,10 +86,18 @@ object FlipHudOverlay {
             val elCfg = elementConfig(layout, id)
             if (!includeHidden && !elCfg.visible) continue
             val lines = buildLines(id, palette, elCfg, samplePreview)
+            val sparklineSeries = if (id == HudBoxId.SESSION_PROFIT && layout.showProfitSparkline) {
+                val liveSeries = BazaarClientController.profitLedger.sessionProfitSeries(32)
+                if (liveSeries.size <= 1 && samplePreview) SAMPLE_SPARKLINE else liveSeries
+            } else {
+                emptyList()
+            }
+            val showSpark = sparklineSeries.isNotEmpty()
             val contentW = lines.maxOfOrNull { font.width(it.first) } ?: 64
-            val baseW = (contentW + PADDING * 2).coerceIn(96, 268)
+            val baseW = (contentW + PADDING * 2).coerceIn(if (showSpark) 120 else 96, 268)
             val lineStep = font.lineHeight + 2
-            val baseH = PADDING * 2 + lines.size * lineStep - 2
+            val sparkExtra = if (showSpark) SPARKLINE_HEIGHT + SPARKLINE_GAP else 0
+            val baseH = PADDING * 2 + lines.size * lineStep - 2 + sparkExtra
             val (scaledW, scaledH) = HudLayoutMath.scaledSize(baseW, baseH, elCfg.scale)
             val (x, y) = HudLayoutMath.resolvePosition(
                 anchor = elCfg.anchor,
@@ -103,6 +116,7 @@ object FlipHudOverlay {
                     lines = lines,
                     config = elCfg,
                     rect = HudRect(x, y, scaledW, scaledH),
+                    sparklineSeries = sparklineSeries,
                 ),
             )
         }
@@ -142,6 +156,59 @@ object FlipHudOverlay {
                 val clipped = McGuiCompat.ellipsize(font, text, box.baseWidth - PADDING * 2)
                 McGuiCompat.text(graphics, font, clipped, PADDING, textY, drawCol, shadow = false)
                 textY += lineStep
+            }
+            if (box.sparklineSeries.isNotEmpty()) {
+                val sparkX = PADDING
+                val sparkY = textY + SPARKLINE_GAP - 2
+                val sparkW = (box.baseWidth - PADDING * 2).coerceAtLeast(16)
+                val sparkH = SPARKLINE_HEIGHT
+                val sparkBg = ColorMath.multiplyAlpha(palette.raisedSurface, if (dimmed) 0.25 else 0.55)
+                graphics.fill(sparkX, sparkY, sparkX + sparkW, sparkY + sparkH, sparkBg)
+                val layout = ProfitSparklineMath.compute(box.sparklineSeries, sparkW, sparkH)
+                val baseCol = ColorMath.multiplyAlpha(palette.border, if (dimmed) 0.3 else 0.65)
+                graphics.fill(sparkX, sparkY + layout.baselineY, sparkX + sparkW, sparkY + layout.baselineY + 1, baseCol)
+                val upCol = if (dimmed) ColorMath.multiplyAlpha(palette.bazaarProfit, 0.5) else palette.bazaarProfit
+                val downCol = if (dimmed) ColorMath.multiplyAlpha(palette.error, 0.5) else palette.error
+                for (seg in layout.segments) {
+                    drawPixelLine(
+                        graphics = graphics,
+                        x0 = sparkX + seg.x0,
+                        y0 = sparkY + seg.y0,
+                        x1 = sparkX + seg.x1,
+                        y1 = sparkY + seg.y1,
+                        color = if (seg.isPositive) upCol else downCol,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun drawPixelLine(
+        graphics: GuiGraphicsExtractor,
+        x0: Int,
+        y0: Int,
+        x1: Int,
+        y1: Int,
+        color: Int,
+    ) {
+        var cx = x0
+        var cy = y0
+        val dx = kotlin.math.abs(x1 - x0)
+        val dy = kotlin.math.abs(y1 - y0)
+        val sx = if (x0 < x1) 1 else -1
+        val sy = if (y0 < y1) 1 else -1
+        var err = dx - dy
+        while (true) {
+            graphics.fill(cx, cy, cx + 1, cy + 1, color)
+            if (cx == x1 && cy == y1) break
+            val e2 = 2 * err
+            if (e2 > -dy) {
+                err -= dy
+                cx += sx
+            }
+            if (e2 < dx) {
+                err += dx
+                cy += sy
             }
         }
     }
@@ -221,14 +288,34 @@ object FlipHudOverlay {
                 lines
             }
             HudBoxId.ACTIVE_ORDERS -> {
-                val lines = ArrayList<Pair<String, Int>>(4)
-                lines.add("Orders: ${autoStatus.activeOrdersCount}/${cfg.maxActiveOrders} (${cfg.flipSpeed})" to palette.accent)
+                val lines = ArrayList<Pair<String, Int>>(5)
+                val (buyCnt, sellCnt) = BazaarClientController.automation.activeBuyAndSellCounts()
+                val quarCnt = BazaarClientController.automation.orderTracker.activeQuarantinedCount()
+                val slotCap = if (cfg.dynamicSlotScalingEnabled) {
+                    cfg.bazaarFlipperUpgrade.maxBazaarOrderSlots
+                } else {
+                    cfg.effectiveMaxActiveOrders
+                }
+                val ordersHeader = if (samplePreview && autoStatus.activeOrdersCount == 0) {
+                    "16/$slotCap slots · 9B · 7S · 2 quar"
+                } else {
+                    val quarPart = if (quarCnt > 0) " · $quarCnt quar" else ""
+                    "${autoStatus.activeOrdersCount}/$slotCap slots · ${buyCnt}B · ${sellCnt}S$quarPart"
+                }
+                lines.add(ordersHeader to palette.accent)
+                val remUnwindMin = BazaarClientController.autoUnwindGuard.remainingMinutes(cfg.sessionAutoUnwindMinutes)
                 when {
+                    BazaarClientController.autoRecovery.isActive() -> {
+                        val recWait = BazaarClientController.autoRecovery.remainingWaitSeconds()
+                        val recText = if (recWait > 0) "Auto-recovery in ${recWait}s" else "Auto-recovering (${BazaarClientController.autoRecovery.state.name.lowercase()})"
+                        lines.add(recText to palette.info)
+                    }
                     autoStatus.dailyLimitPaused -> lines.add("Daily limit reached" to palette.warning)
                     autoStatus.marketDataStale -> lines.add("Market data stale (buys paused)" to palette.staleData)
                     autoStatus.paused -> lines.add("Paused — orders kept open" to palette.warning)
                     autoStatus.cooldownRemainingSec > 0 -> lines.add("Cooldown: ${autoStatus.cooldownRemainingSec}s" to palette.warning)
                     autoStatus.thinkRemainingSec > 0 -> lines.add("Thinking: ${autoStatus.thinkRemainingSec}s" to palette.info)
+                    remUnwindMin != null -> lines.add("Auto-unwind in ${remUnwindMin}m · ${autoStatus.step}" to palette.primaryText)
                     else -> lines.add("Step: ${autoStatus.step}" to palette.primaryText)
                 }
                 val slots = BazaarClientController.freeInventorySlots()

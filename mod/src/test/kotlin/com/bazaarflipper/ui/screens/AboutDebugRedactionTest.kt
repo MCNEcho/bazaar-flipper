@@ -15,6 +15,7 @@ class AboutDebugRedactionTest {
         val secretHost = "play.private-clone.example:25565"
         val secretCoflnet = "coflnet-super-secret-sid-987654"
         val secretApiKey = "hypixel-api-key-abcdef123456"
+        val secretWebhook = "https://discord.com/api/webhooks/123456789012345678/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"
         val secretWinPath = """C:\Users\gavin\.minecraft\config\bazaar_flipper\config.json"""
         val secretUnixPath = "/home/gavin/.minecraft/config/bazaar_flipper/config.json"
 
@@ -34,7 +35,8 @@ class AboutDebugRedactionTest {
                 passingFlipCount = 118,
                 hasCoflnetToken = true,
                 hasApiKey = true,
-                sensitiveValues = listOf(secretUser, secretIp, secretHost, secretCoflnet, secretApiKey, secretWinPath, secretUnixPath),
+                hasDiscordWebhook = true,
+                sensitiveValues = listOf(secretUser, secretIp, secretHost, secretCoflnet, secretApiKey, secretWebhook, secretWinPath, secretUnixPath),
             ),
         )
 
@@ -43,17 +45,18 @@ class AboutDebugRedactionTest {
         assertTrue(report.contains("config_schema: 3"))
         assertTrue(report.contains("coflnet_token: configured"))
         assertTrue(report.contains("api_key: configured"))
+        assertTrue(report.contains("discord_webhook: configured"))
 
-        for (forbidden in listOf(secretUser, secretIp, secretHost, secretCoflnet, secretApiKey, secretWinPath, secretUnixPath)) {
+        for (forbidden in listOf(secretUser, secretIp, secretHost, secretCoflnet, secretApiKey, secretWebhook, secretWinPath, secretUnixPath)) {
             assertFalse(report.contains(forbidden, ignoreCase = true), "Leaked sensitive string: $forbidden")
         }
 
-        // Defense-in-depth sanitizer also strips leaked patterns directly.
+        // Defense-in-depth sanitizer also strips leaked patterns (including Discord webhook URLs) directly.
         val scrubbed = AboutDebugInfo.sanitize(
-            "user=$secretUser addr=$secretIp host=$secretHost token=$secretCoflnet path=$secretWinPath unix=$secretUnixPath",
+            "user=$secretUser addr=$secretIp host=$secretHost token=$secretCoflnet hook=$secretWebhook path=$secretWinPath unix=$secretUnixPath",
             sensitiveValues = listOf(secretUser, secretCoflnet),
         )
-        for (forbidden in listOf(secretUser, secretIp, secretHost, secretCoflnet, secretWinPath, secretUnixPath)) {
+        for (forbidden in listOf(secretUser, secretIp, secretHost, secretCoflnet, secretWebhook, secretWinPath, secretUnixPath)) {
             assertFalse(scrubbed.contains(forbidden, ignoreCase = true), "Sanitizer leaked: $forbidden")
         }
     }

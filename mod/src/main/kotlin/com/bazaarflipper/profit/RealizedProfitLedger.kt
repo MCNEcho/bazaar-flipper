@@ -12,6 +12,9 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
 import kotlin.math.min
 
@@ -39,12 +42,59 @@ data class RealizedTrade(
 )
 
 @Serializable
+data class DailyProfitSummary(
+    val utcDate: String,
+    val realizedProfitCoins: Double = 0.0,
+    val volumeCoins: Double = 0.0,
+    val tradeCount: Int = 0,
+    val winCount: Int = 0,
+    val lossCount: Int = 0,
+) {
+    val profitPer100MVolume: Double?
+        get() = if (volumeCoins >= 1_000_000.0 && realizedProfitCoins.isFinite()) {
+            realizedProfitCoins / (volumeCoins / 100_000_000.0)
+        } else {
+            null
+        }
+}
+
+@Serializable
 data class PersistedProfitLedger(
     val positions: Map<String, PositionCost> = emptyMap(),
     val trades: List<RealizedTrade> = emptyList(),
     val allTimeRealizedProfit: Double = 0.0,
     val dailyDateUtc: String = "",
     val dailyVolumeUsedCoins: Double = 0.0,
+    val dailyHistory: Map<String, DailyProfitSummary> = emptyMap(),
+)
+
+data class MultiDayProfitTotals(
+    val todayDateUtc: String,
+    val todayProfit: Double,
+    val todayVolume: Double,
+    val todayTrades: Int,
+    val last7dProfit: Double,
+    val last7dVolume: Double,
+    val last7dTrades: Int,
+    val allTimeProfit: Double,
+    val allTimeVolume: Double,
+    val allTimeTrades: Int,
+)
+
+data class ItemPnLStats(
+    val itemId: String,
+    val displayName: String,
+    val tradeCount: Int,
+    val winCount: Int,
+    val lossCount: Int,
+    val totalCostBasis: Double,
+    val totalNetProceeds: Double,
+    val totalVolumeCoins: Double,
+    val totalRealizedProfit: Double,
+    val averageProfitPerTrade: Double,
+    val profitPer100MVolume: Double?,
+    val winRatePercent: Double,
+    val lastTradeEpochMs: Long,
 )
 
 data class ItemRealizedPerformance(
@@ -70,6 +120,7 @@ data class ProfitSnapshot(
     val estimatedHoursToDailyLimit: Double?,
     val coinsTiedUp: Double,
     val tradeCount: Int,
+    val sessionVolumeCoins: Double = 0.0,
 )
 
 class RealizedProfitLedger(
@@ -77,10 +128,13 @@ class RealizedProfitLedger(
 ) {
     private val positions = LinkedHashMap<String, PositionCost>()
     private val trades = ArrayList<RealizedTrade>()
+    private val dailyHistory = LinkedHashMap<String, DailyProfitSummary>()
+    private val sessionProfitCurve = ArrayList<Double>().apply { add(0.0) }
 
     private var allTimeRealizedProfit: Double = 0.0
     private var sessionRealizedProfit: Double = 0.0
     private var sessionDailyVolumeCoins: Double = 0.0
+    private var sessionTotalVolumeCoins: Double = 0.0
     private var dailyDateUtc: String = utcDateString(clockMs())
     private var dailyVolumeUsedCoins: Double = 0.0
     private var openBuyOrderCoins: Double = 0.0
@@ -88,10 +142,26 @@ class RealizedProfitLedger(
     private var accumulatedActiveRunMs: Long = 0L
     private var activeRunStartedAtMs: Long? = null
 
+    @Volatile
+    var lastLoadWarning: String? = null
+        private set
+
+    @Volatile
+    private var corruptWriteProtectedPath: Path? = null
+
+    private val fileWriteLock = Any()
+    private val pendingAsyncSave = AtomicReference<Pair<Path, PersistedProfitLedger>?>(null)
+    private val asyncSaveExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "bazaar-profit-ledger-writer").apply { isDaemon = true }
+    }
+
     @Synchronized
     fun startNewSession(nowMs: Long = clockMs()) {
         sessionRealizedProfit = 0.0
         sessionDailyVolumeCoins = 0.0
+        sessionTotalVolumeCoins = 0.0
+        sessionProfitCurve.clear()
+        sessionProfitCurve.add(0.0)
         accumulatedActiveRunMs = 0L
         activeRunStartedAtMs = null
         rollDailyWindowIfNeeded(nowMs)
@@ -131,6 +201,8 @@ class RealizedProfitLedger(
         rollDailyWindowIfNeeded(nowMs)
         dailyVolumeUsedCoins += coins
         sessionDailyVolumeCoins += coins
+        sessionTotalVolumeCoins += coins
+        addDailyVolume(nowMs, coins)
     }
 
     @Synchronized
@@ -142,6 +214,8 @@ class RealizedProfitLedger(
         rollDailyWindowIfNeeded(nowMs)
         dailyVolumeUsedCoins = max(0.0, dailyVolumeUsedCoins - coins)
         sessionDailyVolumeCoins = max(0.0, sessionDailyVolumeCoins - coins)
+        sessionTotalVolumeCoins = max(0.0, sessionTotalVolumeCoins - coins)
+        addDailyVolume(nowMs, -coins)
     }
 
     @Synchronized
@@ -182,6 +256,8 @@ class RealizedProfitLedger(
         if (countDailyVolume) {
             dailyVolumeUsedCoins += totalCoins
             sessionDailyVolumeCoins += totalCoins
+            sessionTotalVolumeCoins += totalCoins
+            addDailyVolume(nowMs, totalCoins)
         }
     }
 
@@ -279,9 +355,13 @@ class RealizedProfitLedger(
         }
         sessionRealizedProfit += realized
         allTimeRealizedProfit += realized
+        appendSessionProfitPoint(sessionRealizedProfit)
+        recordDailyTrade(nowMs, realized)
         if (countDailyVolume) {
             dailyVolumeUsedCoins += grossProceeds
             sessionDailyVolumeCoins += grossProceeds
+            sessionTotalVolumeCoins += grossProceeds
+            addDailyVolume(nowMs, grossProceeds)
         }
         return trade
     }
@@ -306,6 +386,8 @@ class RealizedProfitLedger(
         if (countDailyVolume) {
             dailyVolumeUsedCoins += totalCoins
             sessionDailyVolumeCoins += totalCoins
+            sessionTotalVolumeCoins += totalCoins
+            addDailyVolume(nowMs, totalCoins)
         }
         val existing = positions[itemId]
         if (existing == null || existing.quantity <= 0L) {
@@ -341,6 +423,8 @@ class RealizedProfitLedger(
         }
         sessionRealizedProfit += realized
         allTimeRealizedProfit += realized
+        appendSessionProfitPoint(sessionRealizedProfit)
+        recordDailyTrade(nowMs, realized)
         return trade
     }
 
@@ -502,6 +586,18 @@ class RealizedProfitLedger(
     }
 
     @Synchronized
+    fun heldPositionCosts(): Map<String, Double> {
+        if (positions.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<String, Double>(positions.size)
+        for ((id, pos) in positions) {
+            if (pos.quantity > 0L && pos.totalCostCoins.isFinite() && pos.totalCostCoins > 0.0) {
+                out[id] = pos.totalCostCoins
+            }
+        }
+        return out
+    }
+
+    @Synchronized
     fun snapshot(dailyLimitCoins: Double = DEFAULT_DAILY_LIMIT_COINS, nowMs: Long = clockMs()): ProfitSnapshot {
         rollDailyWindowIfNeeded(nowMs)
         return ProfitSnapshot(
@@ -515,50 +611,299 @@ class RealizedProfitLedger(
             estimatedHoursToDailyLimit = estimatedHoursToDailyLimit(dailyLimitCoins, nowMs),
             coinsTiedUp = coinsTiedUp(),
             tradeCount = trades.size,
+            sessionVolumeCoins = sessionTotalVolumeCoins,
         )
     }
 
     @Synchronized
-    fun save(path: Path) {
-        val payload = PersistedProfitLedger(
+    fun allTradesSnapshot(): List<RealizedTrade> = trades.toList()
+
+    @Synchronized
+    fun sessionProfitSeries(maxPoints: Int = 32): List<Double> {
+        val cap = maxPoints.coerceAtLeast(2)
+        if (sessionProfitCurve.size <= cap) return sessionProfitCurve.toList()
+        val out = ArrayList<Double>(cap)
+        val lastIdx = sessionProfitCurve.size - 1
+        for (i in 0 until cap) {
+            val idx = ((i.toDouble() / (cap - 1).toDouble()) * lastIdx).toInt().coerceIn(0, lastIdx)
+            out.add(sessionProfitCurve[idx])
+        }
+        return out
+    }
+
+    @Synchronized
+    fun dailyHistorySnapshot(maxDays: Int = 30): List<DailyProfitSummary> =
+        dailyHistory.values
+            .sortedByDescending { it.utcDate }
+            .take(maxDays.coerceAtLeast(1))
+
+    @Synchronized
+    fun multiDayTotals(nowMs: Long = clockMs()): MultiDayProfitTotals {
+        rollDailyWindowIfNeeded(nowMs)
+        val today = utcDateString(nowMs)
+        val todayEntry = dailyHistory[today]
+        val cutoffDate = Instant.ofEpochMilli(nowMs)
+            .atZone(ZoneOffset.UTC)
+            .toLocalDate()
+            .minusDays(6L)
+            .toString()
+
+        var last7Profit = 0.0
+        var last7Vol = 0.0
+        var last7Trades = 0
+        var allVol = 0.0
+        var allTrades = 0
+        for (day in dailyHistory.values) {
+            if (day.volumeCoins.isFinite() && day.volumeCoins > 0.0) allVol += day.volumeCoins
+            allTrades += day.tradeCount
+            if (day.utcDate >= cutoffDate) {
+                if (day.realizedProfitCoins.isFinite()) last7Profit += day.realizedProfitCoins
+                if (day.volumeCoins.isFinite() && day.volumeCoins > 0.0) last7Vol += day.volumeCoins
+                last7Trades += day.tradeCount
+            }
+        }
+        return MultiDayProfitTotals(
+            todayDateUtc = today,
+            todayProfit = todayEntry?.realizedProfitCoins ?: 0.0,
+            todayVolume = max(dailyVolumeUsedCoins, todayEntry?.volumeCoins ?: 0.0),
+            todayTrades = todayEntry?.tradeCount ?: 0,
+            last7dProfit = last7Profit,
+            last7dVolume = last7Vol,
+            last7dTrades = last7Trades,
+            allTimeProfit = allTimeRealizedProfit,
+            allTimeVolume = allVol,
+            allTimeTrades = max(trades.size, allTrades),
+        )
+    }
+
+    @Synchronized
+    fun itemPnLReport(
+        nowMs: Long = clockMs(),
+        lookbackMs: Long? = null,
+    ): List<ItemPnLStats> {
+        if (trades.isEmpty()) return emptyList()
+        val cutoff = lookbackMs?.let { nowMs - it.coerceAtLeast(0L) } ?: Long.MIN_VALUE
+        data class Acc(
+            var displayName: String,
+            var tradeCount: Int = 0,
+            var winCount: Int = 0,
+            var lossCount: Int = 0,
+            var totalCostBasis: Double = 0.0,
+            var totalNetProceeds: Double = 0.0,
+            var totalProfit: Double = 0.0,
+            var lastTs: Long = 0L,
+        )
+        val byItem = LinkedHashMap<String, Acc>()
+        for (t in trades) {
+            if (t.timestampEpochMs < cutoff) continue
+            val acc = byItem.getOrPut(t.itemId) { Acc(t.displayName) }
+            if (acc.displayName.isBlank() && t.displayName.isNotBlank()) acc.displayName = t.displayName
+            acc.tradeCount++
+            if (t.realizedProfit > 0.0) acc.winCount++ else if (t.realizedProfit < 0.0) acc.lossCount++
+            acc.totalCostBasis += max(0.0, t.costBasis)
+            acc.totalNetProceeds += max(0.0, t.netProceeds)
+            acc.totalProfit += t.realizedProfit
+            if (t.timestampEpochMs > acc.lastTs) acc.lastTs = t.timestampEpochMs
+        }
+        return byItem.entries.map { (id, acc) ->
+            val totalVol = acc.totalCostBasis + acc.totalNetProceeds
+            val profitPer100M = if (totalVol >= 1_000_000.0) {
+                acc.totalProfit / (totalVol / 100_000_000.0)
+            } else {
+                null
+            }
+            val winRate = if (acc.tradeCount > 0) (acc.winCount.toDouble() / acc.tradeCount.toDouble()) * 100.0 else 0.0
+            ItemPnLStats(
+                itemId = id,
+                displayName = acc.displayName.ifBlank { id },
+                tradeCount = acc.tradeCount,
+                winCount = acc.winCount,
+                lossCount = acc.lossCount,
+                totalCostBasis = acc.totalCostBasis,
+                totalNetProceeds = acc.totalNetProceeds,
+                totalVolumeCoins = totalVol,
+                totalRealizedProfit = acc.totalProfit,
+                averageProfitPerTrade = if (acc.tradeCount > 0) acc.totalProfit / acc.tradeCount.toDouble() else 0.0,
+                profitPer100MVolume = profitPer100M,
+                winRatePercent = winRate,
+                lastTradeEpochMs = acc.lastTs,
+            )
+        }.sortedByDescending { it.totalRealizedProfit }
+    }
+
+    private fun appendSessionProfitPoint(cumulativeProfit: Double) {
+        if (!cumulativeProfit.isFinite()) return
+        sessionProfitCurve.add(cumulativeProfit)
+        if (sessionProfitCurve.size > MAX_SESSION_CURVE_POINTS) {
+            // Slide window cleanly instead of keeping a stale 0.0 anchor that creates an artificial cliff.
+            sessionProfitCurve.removeAt(0)
+        }
+    }
+
+    private fun recordDailyTrade(nowMs: Long, realizedProfit: Double) {
+        val date = utcDateString(nowMs)
+        val cur = dailyHistory[date] ?: DailyProfitSummary(utcDate = date)
+        dailyHistory[date] = cur.copy(
+            realizedProfitCoins = cur.realizedProfitCoins + if (realizedProfit.isFinite()) realizedProfit else 0.0,
+            tradeCount = cur.tradeCount + 1,
+            winCount = cur.winCount + if (realizedProfit > 0.0) 1 else 0,
+            lossCount = cur.lossCount + if (realizedProfit < 0.0) 1 else 0,
+        )
+        pruneDailyHistoryLocked()
+    }
+
+    private fun addDailyVolume(nowMs: Long, deltaCoins: Double) {
+        if (!deltaCoins.isFinite() || deltaCoins == 0.0) return
+        val date = utcDateString(nowMs)
+        val cur = dailyHistory[date] ?: DailyProfitSummary(utcDate = date)
+        dailyHistory[date] = cur.copy(volumeCoins = max(0.0, cur.volumeCoins + deltaCoins))
+        pruneDailyHistoryLocked()
+    }
+
+    private fun pruneDailyHistoryLocked() {
+        if (dailyHistory.size <= MAX_DAILY_HISTORY_DAYS) return
+        val dropKeys = dailyHistory.keys.sorted().take(dailyHistory.size - MAX_DAILY_HISTORY_DAYS)
+        for (k in dropKeys) {
+            dailyHistory.remove(k)
+        }
+    }
+
+    @Synchronized
+    private fun capturePersistedPayload(): PersistedProfitLedger =
+        PersistedProfitLedger(
             positions = LinkedHashMap(positions),
             trades = ArrayList(trades),
             allTimeRealizedProfit = allTimeRealizedProfit,
             dailyDateUtc = dailyDateUtc,
             dailyVolumeUsedCoins = dailyVolumeUsedCoins,
+            dailyHistory = LinkedHashMap(dailyHistory),
         )
-        val encoded = JSON.encodeToString(payload)
-        path.parent?.let { Files.createDirectories(it) }
-        val tmp = path.resolveSibling("${path.fileName}.tmp")
-        Files.writeString(tmp, encoded, StandardCharsets.UTF_8)
-        try {
-            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
-        } catch (_: IOException) {
-            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
+
+    private fun writePayloadAtomically(path: Path, payload: PersistedProfitLedger) {
+        synchronized(fileWriteLock) {
+            if (corruptWriteProtectedPath != null && corruptWriteProtectedPath == path) {
+                throw IOException("Refusing to overwrite unbacked-up corrupt profit ledger at $path")
+            }
+            val encoded = JSON.encodeToString(payload)
+            path.parent?.let { Files.createDirectories(it) }
+            val tmp = path.resolveSibling("${path.fileName}.tmp")
+            Files.writeString(tmp, encoded, StandardCharsets.UTF_8)
+            try {
+                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: IOException) {
+                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+    }
+
+    fun save(path: Path) {
+        pendingAsyncSave.set(null)
+        val payload = capturePersistedPayload()
+        writePayloadAtomically(path, payload)
+    }
+
+    /**
+     * Coalesces and writes the ledger off-thread so large trade histories never stall game ticks.
+     */
+    fun saveAsync(path: Path, onFailure: (Throwable) -> Unit = {}) {
+        val payload = capturePersistedPayload()
+        val wasEmpty = pendingAsyncSave.getAndSet(path to payload) == null
+        if (wasEmpty && !asyncSaveExecutor.isShutdown) {
+            asyncSaveExecutor.execute {
+                while (true) {
+                    val next = pendingAsyncSave.getAndSet(null) ?: break
+                    runCatching { writePayloadAtomically(next.first, next.second) }
+                        .onFailure(onFailure)
+                }
+            }
+        }
+    }
+
+    fun flushAndSaveSync(path: Path?, timeoutMs: Long = 2_000L, onFailure: (Throwable) -> Unit = {}) {
+        // Drain any queued/in-flight async writes FIRST so an older background write can never
+        // overtake or race the final shutdown save on the shared `.tmp` file.
+        pendingAsyncSave.set(null)
+        asyncSaveExecutor.shutdown()
+        runCatching { asyncSaveExecutor.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS) }
+            .onFailure(onFailure)
+        if (path != null) {
+            runCatching { save(path) }.onFailure(onFailure)
         }
     }
 
     @Synchronized
     fun load(path: Path) {
+        lastLoadWarning = null
+        corruptWriteProtectedPath = null
         if (!Files.exists(path)) return
-        val raw = runCatching { Files.readString(path, StandardCharsets.UTF_8) }.getOrNull() ?: return
-        val parsed = runCatching { JSON.decodeFromString<PersistedProfitLedger>(raw) }.getOrNull() ?: return
+        val raw = try {
+            Files.readString(path, StandardCharsets.UTF_8)
+        } catch (ex: Exception) {
+            val backup = backupCorruptLedger(path)
+            if (backup == null) corruptWriteProtectedPath = path
+            lastLoadWarning = "Failed to read profit ledger (${ex.message}); backed up to ${backup?.fileName ?: "FAILED (writes paused)"}"
+            return
+        }
+        val parsed = try {
+            JSON.decodeFromString<PersistedProfitLedger>(raw)
+        } catch (ex: Exception) {
+            val backup = backupCorruptLedger(path)
+            if (backup == null) corruptWriteProtectedPath = path
+            lastLoadWarning = "Corrupt profit ledger detected (${ex.message}); backed up to ${backup?.fileName ?: "FAILED (writes paused)"}"
+            return
+        }
         positions.clear()
         positions.putAll(parsed.positions)
         trades.clear()
         trades.addAll(parsed.trades.takeLast(MAX_STORED_TRADES))
         allTimeRealizedProfit = if (parsed.allTimeRealizedProfit.isFinite()) parsed.allTimeRealizedProfit else 0.0
+        dailyHistory.clear()
+        if (parsed.dailyHistory.isNotEmpty()) {
+            for ((date, summary) in parsed.dailyHistory) {
+                if (date.isNotBlank()) {
+                    dailyHistory[date] = summary.copy(
+                        utcDate = date,
+                        realizedProfitCoins = if (summary.realizedProfitCoins.isFinite()) summary.realizedProfitCoins else 0.0,
+                        volumeCoins = if (summary.volumeCoins.isFinite()) max(0.0, summary.volumeCoins) else 0.0,
+                    )
+                }
+            }
+        } else if (trades.isNotEmpty()) {
+            // Backfill daily rollups (profit, trade counts, and estimated volume from cost+proceeds)
+            // on upgrade from v0.2.0 so 7d profit/100M efficiency is never inflated by missing volume.
+            for (t in trades) {
+                recordDailyTrade(t.timestampEpochMs, t.realizedProfit)
+                val estVol = max(0.0, t.costBasis) + max(0.0, t.netProceeds)
+                if (estVol > 0.0) {
+                    addDailyVolume(t.timestampEpochMs, estVol)
+                }
+            }
+        }
         val today = utcDateString(clockMs())
         if (parsed.dailyDateUtc == today && parsed.dailyVolumeUsedCoins.isFinite()) {
             dailyDateUtc = today
             dailyVolumeUsedCoins = max(0.0, parsed.dailyVolumeUsedCoins)
+            val curToday = dailyHistory[today]
+            if (curToday == null || curToday.volumeCoins < dailyVolumeUsedCoins) {
+                dailyHistory[today] = (curToday ?: DailyProfitSummary(utcDate = today)).copy(
+                    volumeCoins = dailyVolumeUsedCoins,
+                )
+            }
         } else {
             dailyDateUtc = today
             dailyVolumeUsedCoins = 0.0
         }
+        pruneDailyHistoryLocked()
     }
+
+    private fun backupCorruptLedger(path: Path): Path? =
+        runCatching {
+            val backup = path.resolveSibling("${path.fileName}.corrupt.${clockMs()}")
+            Files.copy(path, backup, StandardCopyOption.REPLACE_EXISTING)
+            backup
+        }.getOrNull()
 
     private fun rollDailyWindowIfNeeded(nowMs: Long) {
         val today = utcDateString(nowMs)
@@ -574,6 +919,8 @@ class RealizedProfitLedger(
         private const val DAY_MS = 86_400_000L
         const val FEEDBACK_WINDOW_MS = 6L * 3_600_000L
         private const val MAX_STORED_TRADES = 10_000
+        private const val MAX_DAILY_HISTORY_DAYS = 365
+        private const val MAX_SESSION_CURVE_POINTS = 512
         private val JSON = Json {
             ignoreUnknownKeys = true
             prettyPrint = true
