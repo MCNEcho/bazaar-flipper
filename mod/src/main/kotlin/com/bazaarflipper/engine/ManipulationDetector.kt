@@ -45,17 +45,19 @@ object ManipulationDetector {
             reasons.add(String.format(Locale.US, "Low volume (%.1f/h < %.0f/h)", effectiveHourlyVolume, safeVol))
         }
 
+        // Sell offers are sorted ascending (cheapest first: sellOfferPrice <= secondSellOfferPrice).
         val secondSell = quote.secondSellOfferPrice
-        if (secondSell != null && secondSell.isFinite() && secondSell > 0.0 && quote.sellOfferPrice > secondSell * 1.10) {
-            val gapPct = ((quote.sellOfferPrice - secondSell) / secondSell) * 100.0
-            reasons.add(String.format(Locale.US, "Top sell +%.1f%% above level 2", gapPct))
+        if (secondSell != null && secondSell.isFinite() && secondSell > 0.0 && quote.sellOfferPrice < secondSell * 0.90) {
+            val gapPct = ((secondSell - quote.sellOfferPrice) / secondSell) * 100.0
+            reasons.add(String.format(Locale.US, "Top sell -%.1f%% below level 2", gapPct))
             if (gapPct >= 20.0) severe = true else medium = true
         }
 
+        // Buy orders are sorted descending (highest first: buyOrderPrice >= secondBuyOrderPrice).
         val secondBuy = quote.secondBuyOrderPrice
-        if (secondBuy != null && secondBuy.isFinite() && secondBuy > 0.0 && quote.buyOrderPrice < secondBuy * 0.90) {
-            val gapPct = ((secondBuy - quote.buyOrderPrice) / secondBuy) * 100.0
-            reasons.add(String.format(Locale.US, "Top buy -%.1f%% below level 2", gapPct))
+        if (secondBuy != null && secondBuy.isFinite() && secondBuy > 0.0 && quote.buyOrderPrice > secondBuy * 1.10) {
+            val gapPct = ((quote.buyOrderPrice - secondBuy) / secondBuy) * 100.0
+            reasons.add(String.format(Locale.US, "Top buy +%.1f%% above level 2", gapPct))
             if (gapPct >= 20.0) severe = true else medium = true
         }
 

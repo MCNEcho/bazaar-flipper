@@ -219,7 +219,7 @@ class LivePolishAndLimitsTest {
     @Test
     fun `showAdvancedSettings false hides advancedOnly specs while search still finds them`() {
         val simpleSession = SettingsSession(AppConfig())
-        assertTrue(simpleSession.currentConfig.general.fuckItWeBallMode)
+        assertFalse(simpleSession.currentConfig.general.fuckItWeBallMode)
         assertFalse(simpleSession.currentConfig.general.showAdvancedSettings)
 
         val flipVisible = simpleSession.visibleSpecs(SettingCategory.FLIP_FINDER).map { it.id }

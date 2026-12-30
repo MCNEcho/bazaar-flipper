@@ -49,9 +49,9 @@ class LiquidityAndPredictorTest {
         assertEquals(100.0, healed.filters.minMarginCoins, 1e-6)
         assertTrue(broken.validated().fixes.any { it.contains("minMarginCoins") })
 
-        // Fuck it We Ball greys out auto-managed filter settings
-        val fiwbOn = AppConfig()
-        val fiwbOff = AppConfig(general = AppConfig().general.copy(fuckItWeBallMode = false))
+        // Fuck it We Ball (opt-in) greys out auto-managed filter settings
+        val fiwbOff = AppConfig()
+        val fiwbOn = AppConfig(general = AppConfig().general.copy(fuckItWeBallMode = true))
         val minMarginSpec = SettingRegistry.byId("filters.minMarginCoins")!!
         assertFalse(minMarginSpec.enabledWhen(fiwbOn))
         assertTrue(minMarginSpec.enabledWhen(fiwbOff))
@@ -139,9 +139,9 @@ class LiquidityAndPredictorTest {
         assertNotNull(passiveRes)
         assertEquals(0.15, passiveRes!!.sellToBuyVolumeRatio!!, 1e-9)
 
-        // FlipSpeed and FlipStyle apply via PurseOptimizer
-        val legitOpt = PurseOptimizer.optimizeForPurse(ModConfig(flipSpeed = FlipSpeed.LEGIT, flipStyle = FlipStyle.PASSIVE), 50_000_000.0)
-        val machOpt = PurseOptimizer.optimizeForPurse(ModConfig(flipSpeed = FlipSpeed.MACH_FUCK, flipStyle = FlipStyle.ACTIVE), 50_000_000.0)
+        // FlipSpeed and FlipStyle apply via PurseOptimizer when fuckItWeBallMode is enabled
+        val legitOpt = PurseOptimizer.optimizeForPurse(ModConfig(fuckItWeBallMode = true, flipSpeed = FlipSpeed.LEGIT, flipStyle = FlipStyle.PASSIVE), 50_000_000.0)
+        val machOpt = PurseOptimizer.optimizeForPurse(ModConfig(fuckItWeBallMode = true, flipSpeed = FlipSpeed.MACH_FUCK, flipStyle = FlipStyle.ACTIVE), 50_000_000.0)
         assertEquals(540L, legitOpt.actionDelayMs)
         assertEquals(110L, machOpt.actionDelayMs)
         assertEquals(300L, legitOpt.outbidRelistCooldownSec)

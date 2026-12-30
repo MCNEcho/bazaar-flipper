@@ -67,6 +67,7 @@ Fixtures ingested: **309** files (**217** screens yielded ≥ 1 parsed quote).
 | `SLOW_SELL_LIQUIDITY` | Sell-offer liquidity too slow (Sell Trap) or exceeds FlipStyle fill-time/round-trip limit | 52 | 181 |
 | `BELOW_MIN_ESTIMATED_PROFIT_PER_HOUR` | Estimated profit/hr below minEstimatedProfitPerHour | 21 | 140 |
 | `EXCEEDS_MAX_SPREAD_RATIO` | Sell-offer / buy-order ratio exceeds maxSpreadRatio | 4 | 115 |
+| `EXCEEDS_MAX_PRICE_PER_ITEM` | Entry buy price exceeds maxPricePerItem | 0 | 0 |
 | `BELOW_MIN_ORDER_COUNT` | Active buy or sell order count below minOrderCount | 0 | 23 |
 | `ZERO_RECOMMENDED_QUANTITY` | Recommended order quantity <= 0 (budget too small) | 0 | 14 |
 | `MAX_RESULTS_TRUNCATION` | Passed all filters, ranked below top 20 | 57 | 57 |
@@ -353,6 +354,10 @@ Showing top 15 of 52 primary removals (highest-margin/notable first):
 | Beating Heart | 204.4 | 65,295.0 | 64,274.2 | 31429.93% | 319.45x | 51.2/hr | 255,218.2 | 129/670 | - |
 | Scorched Books | 6,016.2 | 174,400.0 | 166,203.6 | 2762.56% | 28.99x | 45.2/hr | 669,137.8 | 244/314 | - |
 | Spirit Leap | 56.0 | 998.7 | 930.0 | 1657.79% | 17.83x | 2,138.7/hr | 213,109.2 | 70/322 | - |
+
+### `EXCEEDS_MAX_PRICE_PER_ITEM` (0 primary, 0 total matching)
+
+_None._
 
 ### `BELOW_MIN_ORDER_COUNT` (0 primary, 23 total matching)
 

@@ -106,7 +106,7 @@ enum class FlipSpeed(
 
 data class ModConfig(
     val bazaarFlipperUpgrade: BazaarTaxTier = BazaarTaxTier.NONE,
-    val fuckItWeBallMode: Boolean = true,
+    val fuckItWeBallMode: Boolean = false,
     val showAdvancedSettings: Boolean = false,
     val flipStyle: FlipStyle = FlipStyle.ACTIVE,
     val flipSpeed: FlipSpeed = FlipSpeed.NORMAL,
@@ -124,6 +124,8 @@ data class ModConfig(
     val requireVerifiedBazaarCatalog: Boolean = true,
     val excludeGardenMutations: Boolean = true,
     val maxResults: Int = 20,
+    val maxPricePerItem: Double = 0.0,
+    val orderSizeLimit: Int = 71_680,
     val allowedCategories: Set<String> = emptySet(),
     val pinnedItems: Set<String> = emptySet(),
     val favoritesOnly: Boolean = false,
@@ -143,7 +145,7 @@ data class ModConfig(
     val apiBaseUrl: String = "https://api.hypixel.net",
     val apiKey: String = "",
     val bazaarApiPollIntervalSec: Int = 15,
-    val auctionApiEnabled: Boolean = true,
+    val auctionApiEnabled: Boolean = false,
     val auctionApiPollIntervalSec: Int = 60,
     val auctionMaxPagesPerPoll: Int = 50,
     val maxActiveOrders: Int = 14,
