@@ -73,10 +73,10 @@
   "bazaar_flipper.setting.general.flipStyle.name": "Flip Style",
   "bazaar_flipper.setting.general.flipStyle.desc": "Active targets fast short-term turnovers; Passive allows longer wider-margin holds.",
   "bazaar_flipper.setting.general.flipSpeed.name": "Flip Speed",
-  "bazaar_flipper.setting.general.flipSpeed.desc": "Execution pacing: Slow (Legit), Normal, or Blatant (Mach Fuck).",
+  "bazaar_flipper.setting.general.flipSpeed.desc": "Execution pacing: Slow (Legit, 540ms), Normal (410ms), or Blatant (110ms). Also syncs Action Delay when changed.",
 
   "bazaar_flipper.setting.filters.activePreset.name": "Profit Preset",
-  "bazaar_flipper.setting.filters.activePreset.desc": "Plug-and-play profit profile: Max Profit (balanced coins/hr), High-Ticket (big-margin items), Safe & Steady (high liquidity), or Fast Turnover.",
+  "bazaar_flipper.setting.filters.activePreset.desc": "Plug-and-play profit profile: Max Profit, High-Ticket, Safe & Steady, or Fast Turnover. Also updates Max Active Orders, Outbid Cooldown, and Flip Style.",
   "bazaar_flipper.setting.filters.minMarginCoins.name": "Min Profit / Item",
   "bazaar_flipper.setting.filters.minMarginCoins.desc": "Minimum net coins earned per unit after Bazaar tax.",
   "bazaar_flipper.setting.filters.minMarginPercent.name": "Min Margin %",

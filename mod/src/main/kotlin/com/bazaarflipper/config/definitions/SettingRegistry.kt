@@ -45,7 +45,12 @@ object SettingRegistry {
             defaultValue = defaults.general.flipSpeed,
             keywords = listOf("speed", "legit", "normal", "fast", "blatant", "mach"),
             getter = { it.general.flipSpeed },
-            setter = { c, v -> c.copy(general = c.general.copy(flipSpeed = v)) },
+            setter = { c, v ->
+                c.copy(
+                    general = c.general.copy(flipSpeed = v),
+                    orders = c.orders.copy(actionDelayMs = v.actionDelayMs),
+                )
+            },
         ),
         spec(
             id = "orders.maxActiveOrders",
@@ -55,7 +60,7 @@ object SettingRegistry {
             defaultValue = defaults.orders.maxActiveOrders,
             keywords = listOf("orders", "concurrent", "limit", "max", "slots", "upgrade"),
             getter = { it.orders.maxActiveOrders },
-            setter = { c, v -> c.copy(orders = c.orders.copy(maxActiveOrders = v)) },
+            setter = { c, v -> FlipPresets.syncActivePreset(c.copy(orders = c.orders.copy(maxActiveOrders = v))) },
         ),
         spec(
             id = "orders.backgroundRunAndUngrabMouse",
@@ -75,7 +80,16 @@ object SettingRegistry {
             defaultValue = defaults.general.developerMode,
             keywords = listOf("developer", "dev", "advanced", "simple", "expert", "tuning", "unlock"),
             getter = { it.general.developerMode },
-            setter = { c, v -> c.copy(general = c.general.copy(developerMode = v)) },
+            setter = { c, v ->
+                if (v && !c.general.developerMode) {
+                    c.copy(
+                        general = c.general.copy(developerMode = true),
+                        orders = c.orders.copy(actionDelayMs = c.general.flipSpeed.actionDelayMs),
+                    )
+                } else {
+                    c.copy(general = c.general.copy(developerMode = v))
+                }
+            },
         ),
         spec(
             id = "general.flipStyle",
@@ -86,7 +100,7 @@ object SettingRegistry {
             keywords = listOf("style", "active", "passive", "short", "long", "term"),
             advancedOnly = true,
             getter = { it.general.flipStyle },
-            setter = { c, v -> c.copy(general = c.general.copy(flipStyle = v)) },
+            setter = { c, v -> FlipPresets.syncActivePreset(c.copy(general = c.general.copy(flipStyle = v))) },
         ),
         spec(
             id = "general.compactNumbers",
@@ -163,7 +177,7 @@ object SettingRegistry {
             keywords = listOf("profit", "margin", "coins", "minimum"),
             advancedOnly = true,
             getter = { it.filters.minMarginCoins },
-            setter = { c, v -> c.copy(filters = c.filters.copy(minMarginCoins = v)) },
+            setter = { c, v -> FlipPresets.syncActivePreset(c.copy(filters = c.filters.copy(minMarginCoins = v))) },
         ),
         spec(
             id = "filters.minMarginPercent",
@@ -174,7 +188,7 @@ object SettingRegistry {
             keywords = listOf("roi", "percent", "margin"),
             advancedOnly = true,
             getter = { it.filters.minMarginPercent },
-            setter = { c, v -> c.copy(filters = c.filters.copy(minMarginPercent = v)) },
+            setter = { c, v -> FlipPresets.syncActivePreset(c.copy(filters = c.filters.copy(minMarginPercent = v))) },
         ),
         spec(
             id = "filters.minHourlyVolume",
@@ -185,7 +199,7 @@ object SettingRegistry {
             keywords = listOf("volume", "liquidity", "hourly", "demand"),
             advancedOnly = true,
             getter = { it.filters.minHourlyVolume },
-            setter = { c, v -> c.copy(filters = c.filters.copy(minHourlyVolume = v)) },
+            setter = { c, v -> FlipPresets.syncActivePreset(c.copy(filters = c.filters.copy(minHourlyVolume = v))) },
         ),
         spec(
             id = "filters.preferKnownVolume",
@@ -207,7 +221,7 @@ object SettingRegistry {
             keywords = listOf("fill", "share", "estimate", "profit/hr"),
             advancedOnly = true,
             getter = { it.filters.estimatedFillShare },
-            setter = { c, v -> c.copy(filters = c.filters.copy(estimatedFillShare = v)) },
+            setter = { c, v -> FlipPresets.syncActivePreset(c.copy(filters = c.filters.copy(estimatedFillShare = v))) },
         ),
         spec(
             id = "filters.minEstimatedProfitPerHour",
@@ -218,7 +232,7 @@ object SettingRegistry {
             keywords = listOf("profit", "hour", "est", "rate"),
             advancedOnly = true,
             getter = { it.filters.minEstimatedProfitPerHour },
-            setter = { c, v -> c.copy(filters = c.filters.copy(minEstimatedProfitPerHour = v)) },
+            setter = { c, v -> FlipPresets.syncActivePreset(c.copy(filters = c.filters.copy(minEstimatedProfitPerHour = v))) },
         ),
         spec(
             id = "filters.minEstimatedTotalProfitCoins",
@@ -262,7 +276,7 @@ object SettingRegistry {
             keywords = listOf("purse", "fraction", "budget", "sizing", "percent"),
             advancedOnly = true,
             getter = { it.filters.budgetFractionOfPurse },
-            setter = { c, v -> c.copy(filters = c.filters.copy(budgetFractionOfPurse = v)) },
+            setter = { c, v -> FlipPresets.syncActivePreset(c.copy(filters = c.filters.copy(budgetFractionOfPurse = v))) },
         ),
         spec(
             id = "filters.maxPricePerItem",
@@ -295,7 +309,7 @@ object SettingRegistry {
             keywords = listOf("spread", "ratio", "manipulation", "guard"),
             advancedOnly = true,
             getter = { it.filters.maxSpreadRatio },
-            setter = { c, v -> c.copy(filters = c.filters.copy(maxSpreadRatio = v)) },
+            setter = { c, v -> FlipPresets.syncActivePreset(c.copy(filters = c.filters.copy(maxSpreadRatio = v))) },
         ),
         spec(
             id = "filters.minOrderCount",
@@ -389,7 +403,7 @@ object SettingRegistry {
             advancedOnly = true,
             enabledWhen = { it.filters.manipulationWarningEnabled },
             getter = { it.filters.excludeManipulatedFlips },
-            setter = { c, v -> c.copy(filters = c.filters.copy(excludeManipulatedFlips = v)) },
+            setter = { c, v -> FlipPresets.syncActivePreset(c.copy(filters = c.filters.copy(excludeManipulatedFlips = v))) },
         ),
 
         // --- ORDERS & PROFIT (Developer Mode tab) ---
@@ -512,7 +526,7 @@ object SettingRegistry {
             keywords = listOf("outbid", "relist", "cancel", "cooldown", "fast"),
             advancedOnly = true,
             getter = { it.orders.outbidRelistCooldownSec },
-            setter = { c, v -> c.copy(orders = c.orders.copy(outbidRelistCooldownSec = v)) },
+            setter = { c, v -> FlipPresets.syncActivePreset(c.copy(orders = c.orders.copy(outbidRelistCooldownSec = v))) },
         ),
         spec(
             id = "orders.orderCancelMinutesPerMillion",

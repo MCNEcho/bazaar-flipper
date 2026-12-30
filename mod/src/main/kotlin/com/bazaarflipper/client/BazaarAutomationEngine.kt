@@ -1765,6 +1765,7 @@ class BazaarAutomationEngine(
                 Step.SELL_PRICE_SIGN -> {
                     val price = targetCustomPrice ?: return stop("Missing custom sell unit price")
                     customSellPriceSubmitted = true
+                    customSellPriceAttempts++
                     step = Step.SELL_CONFIRM
                     recordAction(now, cleanSign(formatPriceForSign(price), "Enter sell unit price"))
                 }
@@ -1912,8 +1913,7 @@ class BazaarAutomationEngine(
                 AutomationAction.None
             }
             BazaarScreenKind.SELL_OFFER_PRICE -> {
-                if (targetCustomPrice != null && !customSellPriceSubmitted && customSellPriceAttempts < 1) {
-                    customSellPriceAttempts++
+                if (targetCustomPrice != null && !customSellPriceSubmitted) {
                     step = Step.SELL_PRICE_SIGN
                     recordAction(now, AutomationAction.ClickSlot(screen.containerId, 16, reason = "Custom Price"))
                 } else if (customSellPriceSubmitted && targetCustomPrice != null) {

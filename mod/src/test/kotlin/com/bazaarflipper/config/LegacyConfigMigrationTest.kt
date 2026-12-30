@@ -175,4 +175,86 @@ class LegacyConfigMigrationTest {
         assertTrue(written.contains("\"developerMode\": true"))
         store.close()
     }
+
+    @Test
+    fun `v7 to v8 migration refreshes unmodified v7 presets, preserves hand-edited presets, and never speeds up leftover MACH_FUCK`() {
+        val path = ConfigStore.defaultPath(tempDir.resolve("v7_presets_speed"))
+        Files.createDirectories(path.parent)
+        val v7Json = """
+            {
+              "schemaVersion": 7,
+              "general": {
+                "bazaarFlipperUpgrade": "TIER_2",
+                "fuckItWeBallMode": false,
+                "showAdvancedSettings": false,
+                "flipSpeed": "MACH_FUCK"
+              },
+              "orders": {
+                "actionDelayMs": 1000
+              },
+              "filters": {
+                "activePreset": "BALANCED",
+                "presets": {
+                  "BALANCED": {
+                    "minMarginCoins": 100.0,
+                    "minMarginPercent": 0.8,
+                    "minHourlyVolume": 30.0,
+                    "minEstimatedProfitPerHour": 250000.0,
+                    "estimatedFillShare": 0.15,
+                    "maxSpreadRatio": 1.35,
+                    "excludeManipulatedFlips": true
+                  },
+                  "HIGH_MARGIN": {
+                    "minMarginCoins": 500.0,
+                    "minMarginPercent": 2.5,
+                    "minHourlyVolume": 15.0,
+                    "minEstimatedProfitPerHour": 300000.0,
+                    "estimatedFillShare": 0.12,
+                    "maxSpreadRatio": 1.60,
+                    "excludeManipulatedFlips": true
+                  },
+                  "SAFE": {
+                    "minMarginCoins": 9999.0,
+                    "minMarginPercent": 4.0,
+                    "minHourlyVolume": 200.0,
+                    "minEstimatedProfitPerHour": 500000.0,
+                    "estimatedFillShare": 0.12,
+                    "maxSpreadRatio": 1.20,
+                    "excludeManipulatedFlips": true
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        Files.writeString(path, v7Json, StandardCharsets.UTF_8)
+
+        val store = ConfigStore(path)
+        val loaded = store.load()
+        assertEquals(8, loaded.schemaVersion)
+        // Finding #3: leftover MACH_FUCK + saved actionDelayMs=1000 -> downgraded safely to LEGIT (540ms), never 110ms!
+        assertEquals(FlipSpeed.LEGIT, loaded.general.flipSpeed)
+        assertEquals(FlipSpeed.LEGIT.actionDelayMs, loaded.effectiveActionDelayMs)
+        val notice = store.consumePendingNotice()
+        assertNotNull(notice)
+        assertTrue(notice!!.contains("MACH_FUCK->LEGIT"), "Expected migration notice to report flipSpeed downgrade, got: $notice")
+
+        // Finding #2: unmodified v7 BALANCED & HIGH_MARGIN presets refreshed to v8 values!
+        val bal = loaded.filters.presets.getValue("BALANCED")
+        assertEquals(0.5, bal.minMarginPercent, 1e-9)
+        assertEquals(15.0, bal.minHourlyVolume, 1e-9)
+        assertEquals(100_000.0, bal.minEstimatedProfitPerHour, 1e-9)
+        assertEquals(8, bal.maxActiveOrders)
+
+        val hiM = loaded.filters.presets.getValue("HIGH_MARGIN")
+        assertEquals(5_000.0, hiM.minMarginCoins, 1e-9)
+        assertEquals(2.0, hiM.minMarginPercent, 1e-9)
+        assertEquals(1.50, hiM.maxSpreadRatio, 1e-9)
+        assertEquals(6, hiM.maxActiveOrders)
+
+        // Hand-edited SAFE preset preserves user's custom filter numbers while backfilling v8 order fields
+        val customSafe = loaded.filters.presets.getValue("SAFE")
+        assertEquals(9_999.0, customSafe.minMarginCoins, 1e-9)
+        assertEquals(6, customSafe.maxActiveOrders)
+        store.close()
+    }
 }

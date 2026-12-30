@@ -76,7 +76,7 @@ data class TableColumnConfig(
 data class FilterConfig(
     val minMarginCoins: Double = 100.0,
     val minMarginPercent: Double = 0.5,
-    val minHourlyVolume: Double = 5.0,
+    val minHourlyVolume: Double = 15.0,
     val preferKnownVolume: Boolean = true,
     val estimatedFillShare: Double = 0.15,
     val minEstimatedProfitPerHour: Double = 100_000.0,
@@ -115,7 +115,7 @@ data class OrdersAndAutomationConfig(
     val outbidRelistCooldownSec: Long = 45L,
     val orderCancelMinutesPerMillion: Double = 15.0,
     val cancelSuppressSec: Long = 30L,
-    val actionDelayMs: Long = 350L,
+    val actionDelayMs: Long = FlipSpeed.NORMAL.actionDelayMs,
     val thinkPauseEnabled: Boolean = true,
     val backgroundRunAndUngrabMouse: Boolean = true,
     val dailyBazaarLimitCoins: Double = 15_000_000_000.0,

@@ -500,6 +500,22 @@ class ModernSettingsScreen(
         val baseRowH = rowHeightForDensity()
         var cursorY = 4
 
+        // Finding #5: Surface a clear hint in Simple Mode when hidden Developer Mode filter overrides are active
+        if (!searching && activeCategory == SettingCategory.GENERAL && !session.currentConfig.general.developerMode) {
+            val hiddenOverrides = countHiddenDeveloperOverrides(session.currentConfig)
+            if (hiddenOverrides > 0) {
+                listRows.add(
+                    ListRow.InfoLineRow(
+                        "Note: $hiddenOverrides custom Developer Mode setting(s) active (enable Developer Mode to inspect).",
+                        listTop + cursorY,
+                        18,
+                    ),
+                )
+                rowRelativeY.add(cursorY)
+                cursorY += 20
+            }
+        }
+
         // Quick "Edit HUD Layout..." action inside HUD category
         if (!searching && activeCategory == SettingCategory.HUD) {
             val hudBtn = ActionButtonWidget(
@@ -1044,6 +1060,22 @@ class ModernSettingsScreen(
         refreshPreviewAnalysis()
         rebuildRows()
         syncChromeEnabled()
+    }
+
+    private fun countHiddenDeveloperOverrides(cfg: AppConfig): Int {
+        val hiddenNonPresetIds = setOf(
+            "filters.maxOrderBudgetCoins",
+            "filters.minEstimatedTotalProfitCoins",
+            "filters.minOrderCount",
+            "filters.maxPricePerItem",
+            "filters.orderSizeLimit",
+            "filters.applyUndercut",
+            "filters.requireVerifiedBazaarCatalog",
+            "filters.preferKnownVolume",
+        )
+        return hiddenNonPresetIds.count { id ->
+            SettingRegistry.byId(id)?.isModified(cfg) == true
+        }
     }
 
     private fun refreshPreviewAnalysis() {

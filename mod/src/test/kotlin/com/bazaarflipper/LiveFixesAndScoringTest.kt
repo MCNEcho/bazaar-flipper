@@ -1235,11 +1235,15 @@ class LiveFixesAndScoringTest {
         val createSell = engine.tick(itemDetail, false) as AutomationAction.ClickSlot
         assertEquals(16, createSell.slotIndex)
         nowMs += 100L
-        // SELL_OFFER_PRICE -> clicks Custom Price (16) and increments customSellPriceAttempts to 1
+        // SELL_OFFER_PRICE -> clicks Custom Price (16)
         val customBtn = engine.tick(sellPrice, false) as AutomationAction.ClickSlot
         assertEquals(16, customBtn.slotIndex)
         nowMs += 100L
-        // Submit custom price on sign
+        // Finding #1 regression: slow sign opening (price screen still open on 2nd tick) MUST click slot 16 again, NOT slot 12!
+        val retryCustomBtn = engine.tick(sellPrice, false) as AutomationAction.ClickSlot
+        assertEquals(16, retryCustomBtn.slotIndex, "Slow sign must re-click Custom Price (16), never fall through to Best Offer -0.1 (12)")
+        nowMs += 100L
+        // Submit custom price on sign (now increments customSellPriceAttempts to 1)
         val signAct = engine.tick(null, true)
         assertTrue(signAct is AutomationAction.TypeSignAndSubmit)
         nowMs += 100L

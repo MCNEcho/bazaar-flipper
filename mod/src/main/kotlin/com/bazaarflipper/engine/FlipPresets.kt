@@ -115,6 +115,36 @@ object FlipPresets {
         )
     }
 
+    fun matchesPreset(config: AppConfig, preset: FilterPreset): Boolean {
+        if (preset == FilterPreset.CUSTOM) return false
+        val v = valuesFor(config, preset)
+        val f = config.filters
+        val o = config.orders
+        val maxTierSlots = config.general.bazaarFlipperUpgrade.maxBazaarOrderSlots
+        fun close(a: Double, b: Double): Boolean = kotlin.math.abs(a - b) < 1e-6
+        return close(f.minMarginCoins, v.minMarginCoins) &&
+            close(f.minMarginPercent, v.minMarginPercent) &&
+            close(f.minHourlyVolume, v.minHourlyVolume) &&
+            close(f.minEstimatedProfitPerHour, v.minEstimatedProfitPerHour) &&
+            close(f.estimatedFillShare, v.estimatedFillShare) &&
+            close(f.maxSpreadRatio, v.maxSpreadRatio) &&
+            f.excludeManipulatedFlips == v.excludeManipulatedFlips &&
+            close(f.budgetFractionOfPurse, v.budgetFractionOfPurse) &&
+            o.maxActiveOrders == v.maxActiveOrders.coerceIn(1, maxTierSlots) &&
+            o.outbidRelistCooldownSec == v.outbidRelistCooldownSec &&
+            config.general.flipStyle == v.flipStyle
+    }
+
+    fun syncActivePreset(config: AppConfig): AppConfig {
+        val current = config.filters.activePreset
+        if (current != FilterPreset.CUSTOM && matchesPreset(config, current)) {
+            return config
+        }
+        val matched = EDITABLE_PRESETS.firstOrNull { matchesPreset(config, it) }
+        val next = matched ?: FilterPreset.CUSTOM
+        return if (next == current) config else config.copy(filters = config.filters.copy(activePreset = next))
+    }
+
     fun saveCurrentToPreset(config: AppConfig, preset: FilterPreset): AppConfig {
         if (preset == FilterPreset.CUSTOM) return config
         val f = config.filters

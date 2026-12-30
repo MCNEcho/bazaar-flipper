@@ -229,6 +229,6 @@ class LivePolishAndLimitsTest {
         assertTrue("filters.minMarginPercent" in devSession.visibleSpecs(SettingCategory.FLIP_FINDER).map { it.id })
         assertTrue(SettingRegistry.byId("general.developerMode") != null)
         assertEquals(FlipSpeed.NORMAL.actionDelayMs, simpleSession.currentConfig.effectiveActionDelayMs)
-        assertEquals(350L, devSession.currentConfig.effectiveActionDelayMs)
+        assertEquals(FlipSpeed.NORMAL.actionDelayMs, devSession.currentConfig.effectiveActionDelayMs)
     }
 }

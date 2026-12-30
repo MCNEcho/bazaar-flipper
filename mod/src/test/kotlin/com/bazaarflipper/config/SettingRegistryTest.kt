@@ -138,6 +138,9 @@ class SettingRegistryTest {
         val resetCats = SettingRegistry.resetCategory(edited, SettingCategory.FLIP_FINDER)
         assertEquals(defaults.filters.minMarginCoins, resetCats.filters.minMarginCoins, 1e-9)
 
+        // Finding #4: fresh AppConfig() already matches BALANCED (Max Profit) preset with zero drift!
+        assertEquals(defaults, com.bazaarflipper.engine.FlipPresets.applyPreset(defaults, FilterPreset.BALANCED))
+
         // Changing Profit Preset via SettingRegistry applies full preset values (filters + orders)
         val presetSpec = SettingRegistry.byId("filters.activePreset") as SettingSpec<FilterPreset>
         val highTicket = presetSpec.setter(defaults, FilterPreset.HIGH_MARGIN)
@@ -146,6 +149,21 @@ class SettingRegistryTest {
         assertEquals(2.0, highTicket.filters.minMarginPercent, 1e-9)
         assertEquals(6, highTicket.orders.maxActiveOrders)
         assertEquals(60L, highTicket.orders.outbidRelistCooldownSec)
+
+        // Finding #5: editing any preset-controlled field flips activePreset to CUSTOM, and resetting restores it
+        val maxOrdersSpec = SettingRegistry.byId("orders.maxActiveOrders") as SettingSpec<Int>
+        val customOrders = maxOrdersSpec.setter(highTicket, 10)
+        assertEquals(FilterPreset.CUSTOM, customOrders.filters.activePreset)
+        val backToHighTicket = maxOrdersSpec.setter(customOrders, 6)
+        assertEquals(FilterPreset.HIGH_MARGIN, backToHighTicket.filters.activePreset)
+
+        // Finding #6: FlipSpeed syncs actionDelayMs and enabling Developer Mode keeps current FlipSpeed's delay
+        val speedSpec = SettingRegistry.byId("general.flipSpeed") as SettingSpec<FlipSpeed>
+        val devSpec = SettingRegistry.byId("general.developerMode") as SettingSpec<Boolean>
+        val slowSimple = speedSpec.setter(defaults, FlipSpeed.LEGIT)
+        assertEquals(FlipSpeed.LEGIT.actionDelayMs, slowSimple.orders.actionDelayMs)
+        val slowDev = devSpec.setter(slowSimple, true)
+        assertEquals(FlipSpeed.LEGIT.actionDelayMs, slowDev.effectiveActionDelayMs)
 
         // Simple mode (developerMode = false) shows only minimal Quick Start settings & hides Coflnet/advanced tuning
         val simpleSession = SettingsSession(AppConfig())
