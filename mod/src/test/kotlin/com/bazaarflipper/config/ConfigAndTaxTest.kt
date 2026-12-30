@@ -44,7 +44,6 @@ class ConfigAndTaxTest {
         assertEquals(15, cfg.bazaarApiPollIntervalSec)
         assertEquals(14, cfg.maxActiveOrders)
         assertEquals(20L, cfg.outbidRelistCooldownSec)
-        assertFalse(cfg.useFlipOrderOnFullFill)
         assertFalse(cfg.fuckItWeBallMode)
         assertFalse(cfg.auctionApiEnabled)
         assertEquals(0.0, cfg.maxPricePerItem, 1e-12)

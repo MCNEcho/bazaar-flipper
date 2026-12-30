@@ -172,6 +172,7 @@ class EndToEndLifecycleTest {
         val buyPrice = confirmBuy.confirmUnitPrice!!
         assertNull(engine.startBuyOrder("Wheat", 10, buyPrice))
         assertEquals(13, (engine.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
+        engine.onChatMessage("[Bazaar] Buy Order Setup! 10x Wheat for ${buyPrice * 10} coins.")
         nowMs += 200L
         assertTrue(engine.tick(null, false) is AutomationAction.Completed)
 
@@ -181,6 +182,7 @@ class EndToEndLifecycleTest {
         nowMs += 200L
         assertNull(engine.startSellOffer("Enchanted Carrot", sellPrice))
         assertEquals(13, (engine.tick(confirmSell, false) as AutomationAction.ClickSlot).slotIndex)
+        engine.onChatMessage("[Bazaar] Sell Offer Setup! 10x Enchanted Carrot for ${sellPrice * 10} coins.")
         nowMs += 200L
         assertTrue(engine.tick(null, false) is AutomationAction.Completed)
 

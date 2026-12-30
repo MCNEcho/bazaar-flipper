@@ -425,17 +425,6 @@ object SettingRegistry {
             setter = { c, v -> c.copy(orders = c.orders.copy(thinkPauseEnabled = v)) },
         ),
         spec(
-            id = "orders.useFlipOrderOnFullFill",
-            category = SettingCategory.ORDERS_AND_PROFIT,
-            group = "automation",
-            type = SettingType.BoolType,
-            defaultValue = defaults.orders.useFlipOrderOnFullFill,
-            keywords = listOf("flip", "order", "chain", "sell", "full fill"),
-            advancedOnly = true,
-            getter = { it.orders.useFlipOrderOnFullFill },
-            setter = { c, v -> c.copy(orders = c.orders.copy(useFlipOrderOnFullFill = v)) },
-        ),
-        spec(
             id = "orders.requireLivePurseForAutoBuy",
             category = SettingCategory.ORDERS_AND_PROFIT,
             group = "safety",

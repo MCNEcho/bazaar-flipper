@@ -156,6 +156,7 @@ class BazaarAutomationEngineTest {
         nowMs += 200L
         val confirm = engine.tick(confirmBuy.copy(confirmUnitPrice = 435.3), false) as AutomationAction.ClickSlot
         assertEquals(13, confirm.slotIndex)
+        engine.onChatMessage("[Bazaar] Buy Order Setup! 10x Enchanted Wheat for 4,353 coins.")
 
         nowMs += 200L
         val done = engine.tick(null, false)
@@ -211,6 +212,7 @@ class BazaarAutomationEngineTest {
         nowMs += 500L
         val clickConfirm = engine.tick(warnReady, false) as AutomationAction.ClickSlot
         assertEquals(13, clickConfirm.slotIndex)
+        engine.onChatMessage("[Bazaar] Sell Offer Setup! 10x Enchanted Wheat for 6,800 coins.")
 
         nowMs += 200L
         assertTrue(engine.tick(null, false) is AutomationAction.Completed)
@@ -244,16 +246,11 @@ class BazaarAutomationEngineTest {
         val done = engine.tick(remainingOnly, false)
         assertTrue(done is AutomationAction.Completed)
 
-        // Short click-throttle backoff via chat (~2s) — use distinct item because Wheat BUY is still active in fixture
+        // Non-[Bazaar] lines are ignored (anti-spoofing), while real [Bazaar] 1-minute cooldown backs off cleanly
         assertEquals(null, engine.startBuyOrder("Carrot", 10, null))
         engine.onChatMessage("Slow down! Please wait a moment.")
-        assertEquals(AutomationAction.None, engine.tick(null, false))
-        nowMs += 2_100L
-        assertTrue(engine.tick(null, false) is AutomationAction.SendCommand)
-
-        // 1-minute "on cooldown" backoff via chat (62s) and clean resume
-        assertEquals(null, engine.startBuyOrder("Carrot", 10, null))
-        engine.onChatMessage("Placing orders is on cooldown! Please wait a moment.")
+        assertEquals(0, engine.status().cooldownRemainingSec)
+        engine.onChatMessage("[Bazaar] Placing orders is on cooldown for up to 1 minute!")
         assertTrue(engine.status().cooldownRemainingSec >= 60)
         assertEquals(AutomationAction.None, engine.tick(null, false))
         nowMs += 62_100L

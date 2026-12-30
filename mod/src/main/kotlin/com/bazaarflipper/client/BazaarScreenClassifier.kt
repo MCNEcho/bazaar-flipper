@@ -60,6 +60,7 @@ data class ClassifiedBazaarScreen(
     val claimAllCoinsSlot: Int?,
     val claimAllCoinsHasCoins: Boolean,
     val confirmUnitPrice: Double?,
+    val confirmQuantity: Int? = null,
     val orderOptionCollectSlot: Int?,
     val orderOptionCancelSlot: Int?,
     val hasCooldownWarning: Boolean,
@@ -69,6 +70,7 @@ data class ClassifiedBazaarScreen(
     val itemName: String?,
     val slots: List<CapturedSlot>,
     val playerInventorySlots: List<CapturedSlot> = emptyList(),
+    val isManageOrdersLoaded: Boolean = true,
 )
 
 object BazaarScreenClassifier {
@@ -87,7 +89,9 @@ object BazaarScreenClassifier {
     private val ORDER_AMOUNT_REGEX = Regex("""^(?:Order|Offer)\s+amount:\s*([0-9,]+)x$""", RegexOption.IGNORE_CASE)
     private val FILLED_REGEX = Regex("""^Filled:\s*([0-9,]+)\s*/\s*([0-9,]+).*""", RegexOption.IGNORE_CASE)
     private val PRICE_PER_UNIT_REGEX = Regex("""^Price per unit:\s*([0-9,]+(?:\.[0-9]+)?)\s+coins$""", RegexOption.IGNORE_CASE)
+    private val CONFIRM_QTY_REGEX = Regex("""^(?:Order|Selling):\s*([0-9,]+)x\b""", RegexOption.IGNORE_CASE)
     private val CLAIM_ITEMS_COUNT_REGEX = Regex("""You have\s+([0-9,]+)\s+items?\s+to claim""", RegexOption.IGNORE_CASE)
+    private val CLAIM_COINS_AMOUNT_REGEX = Regex("""You have\s+([0-9,]+(?:\.[0-9]+)?)\s+coins?\s+to claim""", RegexOption.IGNORE_CASE)
     private val WARNING_COUNTDOWN_REGEX = Regex("""^Can\s+\w+\s+in\s+\d+s$""", RegexOption.IGNORE_CASE)
     private val ZERO_COINS_REGEX = Regex("""\b0(?:\.0+)?\s*coins?\b""", RegexOption.IGNORE_CASE)
     private val POSITIVE_COINS_REGEX = Regex("""(?:\b[1-9][0-9,]*(?:\.[0-9]+)?|\b0\.[0-9]*[1-9][0-9]*)\s*coins?\b""", RegexOption.IGNORE_CASE)
@@ -203,6 +207,11 @@ object BazaarScreenClassifier {
         } else {
             null
         }
+        val confirmQuantity = if (kind == BazaarScreenKind.CONFIRM_BUY_ORDER || kind == BazaarScreenKind.CONFIRM_SELL_OFFER) {
+            bySlot[13]?.let { parseConfirmQuantity(it.lore) }
+        } else {
+            null
+        }
 
         var collectSlot: Int? = null
         var cancelSlot: Int? = null
@@ -251,6 +260,15 @@ object BazaarScreenClassifier {
             emptyList()
         }
 
+        val hasCloseControl = containerSlots.any { it.displayName.trim().equals("Close", ignoreCase = true) }
+        val hasLoadingMarker = containerSlots.any { slot ->
+            slot.displayName.trim().equals("Loading...", ignoreCase = true) ||
+                slot.lore.any { it.trim().equals("Loading...", ignoreCase = true) }
+        }
+        val isManageOrdersLoaded = kind != BazaarScreenKind.MANAGE_ORDERS || (
+            !hasLoadingMarker && (goBackSlot != null || claimAllSlotObj != null || hasCloseControl)
+        )
+
         val itemName = if (kind == BazaarScreenKind.ITEM_DETAIL) {
             val center = bySlot[13]?.displayName?.trim().orEmpty()
             center.ifEmpty {
@@ -275,6 +293,7 @@ object BazaarScreenClassifier {
             claimAllCoinsSlot = claimAllSlotObj?.slotIndex,
             claimAllCoinsHasCoins = claimAllHasCoins,
             confirmUnitPrice = confirmUnitPrice,
+            confirmQuantity = confirmQuantity,
             orderOptionCollectSlot = collectSlot,
             orderOptionCancelSlot = cancelSlot,
             hasCooldownWarning = hasCooldown,
@@ -284,6 +303,7 @@ object BazaarScreenClassifier {
             itemName = itemName,
             slots = containerSlots,
             playerInventorySlots = playerInvSlots,
+            isManageOrdersLoaded = isManageOrdersLoaded,
         )
     }
 
@@ -357,6 +377,7 @@ object BazaarScreenClassifier {
             var hasClaimText = false
             var has100Percent = false
             var claimItemsCount: Int? = null
+            var claimCoinsAmount: Double? = null
 
             for (raw in slot.lore) {
                 val line = raw.trim()
@@ -377,15 +398,23 @@ object BazaarScreenClassifier {
                     has100Percent = true
                     hasClaimText = true
                 }
+                var lineParsedZeroClaim = false
                 CLAIM_ITEMS_COUNT_REGEX.find(line)?.let { m ->
                     claimItemsCount = GuiBazaarMarketSource.parseCompactNumber(m.groupValues[1])?.roundToInt()
+                    if (claimItemsCount == 0) lineParsedZeroClaim = true
+                }
+                CLAIM_COINS_AMOUNT_REGEX.find(line)?.let { m ->
+                    claimCoinsAmount = GuiBazaarMarketSource.parseCompactNumber(m.groupValues[1])
+                    if ((claimCoinsAmount ?: 0.0) <= 0.0) lineParsedZeroClaim = true
                 }
                 PRICE_PER_UNIT_REGEX.matchEntire(line)?.let { m ->
                     pricePerUnit = GuiBazaarMarketSource.parseCompactNumber(m.groupValues[1])
                 }
-                if (line.contains("to claim", ignoreCase = true) ||
-                    line.contains("Left-click to claim", ignoreCase = true) ||
-                    line.contains("Click to claim", ignoreCase = true)
+                if (!lineParsedZeroClaim && (
+                        line.contains("to claim", ignoreCase = true) ||
+                            line.contains("Left-click to claim", ignoreCase = true) ||
+                            line.contains("Click to claim", ignoreCase = true)
+                    )
                 ) {
                     hasClaimText = true
                 }
@@ -396,18 +425,21 @@ object BazaarScreenClassifier {
             val isFilled: Boolean
             val isPartiallyFilled: Boolean
             val hasClaimable: Boolean
+            val hasPositiveClaim = hasClaimText ||
+                (claimItemsCount != null && claimItemsCount > 0) ||
+                (claimCoinsAmount != null && claimCoinsAmount > 0.0)
             if (ordAmt != null && ordAmt > 0 && fillAmt != null) {
                 isFilled = fillAmt >= ordAmt
                 isPartiallyFilled = fillAmt in 1 until ordAmt
-                hasClaimable = hasClaimText || fillAmt > 0
-            } else if (ordAmt != null && ordAmt > 0 && claimItemsCount != null && claimItemsCount!! < ordAmt) {
+                hasClaimable = hasPositiveClaim
+            } else if (ordAmt != null && ordAmt > 0 && claimItemsCount != null && claimItemsCount < ordAmt) {
                 isFilled = false
-                isPartiallyFilled = claimItemsCount!! > 0
-                hasClaimable = true
+                isPartiallyFilled = claimItemsCount > 0
+                hasClaimable = claimItemsCount > 0
             } else {
-                isFilled = has100Percent || hasClaimText
+                isFilled = has100Percent || hasPositiveClaim
                 isPartiallyFilled = false
-                hasClaimable = hasClaimText
+                hasClaimable = hasPositiveClaim
             }
             orders.add(
                 ActiveOrderEntry(
@@ -426,6 +458,14 @@ object BazaarScreenClassifier {
             )
         }
         return orders
+    }
+
+    private fun parseConfirmQuantity(lore: List<String>): Int? {
+        for (rawLine in lore) {
+            val match = CONFIRM_QTY_REGEX.find(rawLine.trim()) ?: continue
+            return GuiBazaarMarketSource.parseCompactNumber(match.groupValues[1])?.roundToInt()?.takeIf { it > 0 }
+        }
+        return null
     }
 
     private fun parsePricePerUnit(lore: List<String>): Double? {

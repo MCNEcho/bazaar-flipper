@@ -164,6 +164,7 @@ class HudAndControlFlowTest {
             nowMs += speed.actionDelayMs + 50L
             // Confirm Buy Order -> slot 13
             assertEquals(13, (engine.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
+            engine.onChatMessage("[Bazaar] Buy Order Setup! 10x Wheat for ${unitPrice * 10} coins.")
             nowMs += speed.actionDelayMs + 50L
             // Closing screen completes BUY_ORDER sub-flow -> NO forced think pause between consecutive orders!
             assertEquals(AutomationAction.None, engine.tick(null, false))

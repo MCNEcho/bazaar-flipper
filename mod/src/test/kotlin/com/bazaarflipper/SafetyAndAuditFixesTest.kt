@@ -8,6 +8,7 @@ import com.bazaarflipper.client.BazaarScreenClassifier
 import com.bazaarflipper.client.ClassifiedBazaarScreen
 import com.bazaarflipper.client.ScreenCaptureCodec
 import com.bazaarflipper.client.ServerSafetyDetector
+import com.bazaarflipper.config.MarketSourceMode
 import com.bazaarflipper.config.ModConfig
 import com.bazaarflipper.config.model.AppConfig
 import com.bazaarflipper.config.model.FilterConfig
@@ -18,7 +19,9 @@ import com.bazaarflipper.engine.ManipulationDetector
 import com.bazaarflipper.engine.ManipulationSeverity
 import com.bazaarflipper.engine.PurseOptimizer
 import com.bazaarflipper.market.BazaarQuote
+import com.bazaarflipper.market.HybridMarketSource
 import com.bazaarflipper.market.MarketSnapshot
+import com.bazaarflipper.market.MarketSource
 import com.bazaarflipper.profit.RealizedProfitLedger
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -171,8 +174,8 @@ class SafetyAndAuditFixesTest {
         nowMs += 1_200L
         val relistAction = engine.tick(ordersBase.copy(activeOrders = emptyList()), false)
         assertEquals(AutomationAction.CloseScreen, relistAction)
-        // floor(2_100_000 / 3_000.1) = 699 (strictly within 2.1M budget, NOT 1,000!)
-        assertTrue(engine.lastMessage.contains("Relisting outbid BUY: 699x Wheat"), "Got: ${engine.lastMessage}")
+        // floor(2_100_000 * 0.98 / 3_000.1) = 685 (strictly within 2.1M budget with 2% headroom, NOT 1,000!)
+        assertTrue(engine.lastMessage.contains("Relisting outbid BUY: 685x Wheat"), "Got: ${engine.lastMessage}")
     }
 
     @Test
@@ -328,7 +331,7 @@ class SafetyAndAuditFixesTest {
         assertNull(engine.startBuyOrder("Wheat", 10, 100.0))
 
         // And stop() also clears any active daily-limit chat latch cleanly
-        engine.onChatMessage("You reached your daily Bazaar limit!")
+        engine.onChatMessage("[Bazaar] You reached your daily Bazaar limit!")
         assertTrue(engine.status().dailyLimitPaused)
         engine.stop("Manual restart")
         assertFalse(engine.status().dailyLimitPaused)
@@ -346,7 +349,13 @@ class SafetyAndAuditFixesTest {
             pricePerUnit = 500.0,
             isFilled = true,
             rawTitle = "SELL Enchanted Wheat",
-            lore = listOf("Filled: 100/100 100%!"),
+            lore = listOf(
+                "Offer amount: 100x",
+                "Filled: 100/100 100%!",
+                "Price per unit: 500.0 coins",
+                "You have 49,375.0 coins to claim!",
+                "Click to claim!",
+            ),
             hasClaimable = true,
         )
 
@@ -358,10 +367,11 @@ class SafetyAndAuditFixesTest {
         val engine = BazaarAutomationEngine(
             clockMs = { nowMs },
             actionDelayMsProvider = { 50L },
-            onOrderFilledOrFlipped = { side, name, qty, price ->
+            taxRateProvider = { 0.0125 },
+            onOrderClaimed = { side, name, qty, totalCoins, unitPrice ->
                 if (side == "SELL") {
                     recordedQtyTotal += qty
-                    ledger.recordSellFill(name, qty, price, 0.0125, nowMs)
+                    ledger.recordSellFillNetProceeds(name, qty, totalCoins, unitPrice, 0.0125, nowMs)
                 }
             },
         )
@@ -370,32 +380,56 @@ class SafetyAndAuditFixesTest {
         engine.tick(null, false)
 
         // Simulate 3 lagged ticks where the exact same 100-item filled SELL order stays on screen!
+        // Because claims are recorded ONLY from [Bazaar] Claimed chat, lag clicks record 0!
         repeat(3) {
             nowMs += 1_200L
             val click = engine.tick(ordersBase.copy(activeOrders = listOf(filledSell)), false) as AutomationAction.ClickSlot
             assertEquals(19, click.slotIndex)
         }
+        assertEquals(0, recordedQtyTotal)
 
-        // MUST record 100 items ONCE, NOT 300!
-        assertEquals(100, recordedQtyTotal)
-        assertEquals(1, ledger.snapshot().tradeCount)
-        assertEquals(200L, ledger.positionFor("Enchanted Wheat")!!.quantity)
-
-        // Once menu updates (order disappears) and a NEW 100-item SELL fills later, it records normally!
+        // Server processes claim and sends ONE [Bazaar] Claimed chat line -> records 100 ONCE, NOT 300!
+        engine.onChatMessage("[Bazaar] Claimed 49,375.0 coins from selling 100x Enchanted Wheat at 500.0 each!")
         nowMs += 1_200L
         engine.tick(ordersBase.copy(activeOrders = emptyList()), false)
-        nowMs += 3_500L
-        val secondClick = engine.tick(ordersBase.copy(activeOrders = listOf(filledSell)), false) as AutomationAction.ClickSlot
-        assertEquals(19, secondClick.slotIndex)
-        assertEquals(200, recordedQtyTotal)
-        assertEquals(2, ledger.snapshot().tradeCount)
+        assertEquals(100, recordedQtyTotal)
+        assertEquals(1, ledger.snapshot().tradeCount)
+        assertEquals(9_375.0, ledger.snapshot().sessionRealizedProfit, 1e-4)
+        assertEquals(200L, ledger.positionFor("Enchanted Wheat")!!.quantity)
     }
 
     @Test
-    fun `7 stale market data pauses AUTO_FLIP new buys and outbid cancels until fresh data arrives`() {
+    fun `7 stale market data via real HybridMarketSource pauses AUTO_FLIP new buys and outbid cancels until API recovers`() {
         val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
-        var nowMs = 1_000L
-        var stale = true
+        var nowMs = 1_735_200_000_000L
+        var apiTimestamp = nowMs - 3_600_000L // API dead for 60 minutes!
+
+        val apiSource = object : MarketSource {
+            override val sourceId = "hypixel_bazaar_api"
+            override fun latestSnapshot() = MarketSnapshot(
+                sourceId = sourceId,
+                capturedAtEpochMs = apiTimestamp,
+                apiLastUpdatedEpochMs = apiTimestamp,
+                quotes = mapOf(
+                    "WHEAT" to BazaarQuote("WHEAT", "Wheat", 999.0, 1_100.0, 500.0, 500.0, 10, 10, capturedAtEpochMs = apiTimestamp),
+                    "CARROT_ITEM" to BazaarQuote("CARROT_ITEM", "Carrot", 100.0, 150.0, 500.0, 500.0, 10, 10, capturedAtEpochMs = apiTimestamp),
+                ),
+            )
+            override fun requestRefresh() = Unit
+        }
+        // Even with a fresh GUI browse of Enchanted Potato 5s ago, dead API must stay stale!
+        val guiSource = object : MarketSource {
+            override val sourceId = "gui_bazaar"
+            override fun latestSnapshot() = MarketSnapshot(
+                sourceId = sourceId,
+                capturedAtEpochMs = nowMs - 5_000L,
+                quotes = mapOf(
+                    "ENCHANTED_POTATO" to BazaarQuote("ENCHANTED_POTATO", "Enchanted Potato", 500.0, 600.0, null, null, 1, 1, capturedAtEpochMs = nowMs - 5_000L),
+                ),
+            )
+            override fun requestRefresh() = Unit
+        }
+        val hybrid = HybridMarketSource(apiSource, guiSource, modeProvider = { MarketSourceMode.HYBRID })
 
         val openBuy = ActiveOrderEntry(
             slotIndex = 19,
@@ -413,8 +447,12 @@ class SafetyAndAuditFixesTest {
             actionDelayMsProvider = { 50L },
             livePurseProvider = { 50_000_000.0 },
             outbidRelistCooldownSecProvider = { 20L },
-            marketDataStaleProvider = { stale },
-            marketTopPriceProvider = { side, _ -> if (side == "BUY") 999.0 else null },
+            marketDataStaleProvider = { hybrid.isMarketDataStale(nowMs, 120) },
+            marketTopPriceProvider = { side, name ->
+                hybrid.latestFreshQuote(name, nowMs, 120)?.let { q ->
+                    if (side == "BUY") q.buyOrderPrice else q.sellOfferPrice
+                }
+            },
         )
         engine.orderTracker.recordOrderPlaced("BUY", "Wheat", 10.0, 100, nowMs)
         nowMs += 25_000L
@@ -423,14 +461,14 @@ class SafetyAndAuditFixesTest {
         engine.tick(null, false)
         nowMs += 100L
 
-        // While stale: must NOT outbid-cancel openBuy using stale 999.0 price AND must NOT place new BUY for Carrot!
+        // While API is dead (even with fresh GUI browse): must NOT outbid-cancel openBuy AND must NOT place new BUY for Carrot!
         assertTrue(engine.status().marketDataStale)
         val staleAction = engine.tick(ordersBase.copy(activeOrders = listOf(openBuy)), false)
         assertEquals(AutomationAction.None, staleAction)
         assertTrue(engine.lastMessage.contains("stale", ignoreCase = true))
 
         // API recovers -> stale becomes false -> resumes trading!
-        stale = false
+        apiTimestamp = nowMs - 5_000L
         nowMs += 3_500L
         assertFalse(engine.status().marketDataStale)
         val resumedAction = engine.tick(ordersBase.copy(activeOrders = emptyList()), false)

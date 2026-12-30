@@ -147,8 +147,6 @@
   "bazaar_flipper.setting.orders.actionDelayMs.desc": "Minimum pacing delay between automated clicks, signs, and commands.",
   "bazaar_flipper.setting.orders.thinkPauseEnabled.name": "Think / Sync Pause",
   "bazaar_flipper.setting.orders.thinkPauseEnabled.desc": "Adds a FlipSpeed-scaled pause between order cycles so market data refreshes cleanly.",
-  "bazaar_flipper.setting.orders.useFlipOrderOnFullFill.name": "Flip Order on Full Fill",
-  "bazaar_flipper.setting.orders.useFlipOrderOnFullFill.desc": "Right-clicks filled buy orders and uses Flip Order (slot 15) when available.",
   "bazaar_flipper.setting.orders.requireLivePurseForAutoBuy.name": "Require Live Purse",
   "bazaar_flipper.setting.orders.requireLivePurseForAutoBuy.desc": "Pauses auto-buy if the scoreboard purse cannot be read safely.",
   "bazaar_flipper.setting.orders.dailyBazaarLimitCoins.name": "Daily Bazaar Coin Limit",
