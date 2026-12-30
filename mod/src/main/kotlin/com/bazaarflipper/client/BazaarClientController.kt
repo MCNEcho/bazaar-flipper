@@ -2,19 +2,16 @@ package com.bazaarflipper.client
 
 import com.bazaarflipper.BazaarFlipperClient
 import com.bazaarflipper.config.BazaarNavigationMode
-import com.bazaarflipper.config.ConfigManager
 import com.bazaarflipper.config.MarketSourceMode
 import com.bazaarflipper.engine.EssenceItems
 import com.bazaarflipper.engine.FlipAnalysis
 import com.bazaarflipper.engine.FlipScorer
 import com.bazaarflipper.engine.HourlyProfitPrediction
 import com.bazaarflipper.engine.ProfitEstimator
-import com.bazaarflipper.engine.PurseOptimizer
 import com.bazaarflipper.engine.UnstackableItems
 import com.bazaarflipper.market.CoflnetBazaarSource
 import com.bazaarflipper.market.GuiBazaarMarketSource
 import com.bazaarflipper.market.HybridMarketSource
-import com.bazaarflipper.market.HypixelAuctionApiSource
 import com.bazaarflipper.market.HypixelBazaarApiSource
 import com.bazaarflipper.market.MarketPulseTracker
 import com.bazaarflipper.profit.RealizedProfitLedger
@@ -64,7 +61,6 @@ object BazaarClientController {
     private var themeManager: ThemeManager = ThemeManager()
     private lateinit var guiSource: GuiBazaarMarketSource
     private lateinit var bazaarApiSource: HypixelBazaarApiSource
-    private lateinit var auctionApiSource: HypixelAuctionApiSource
     private var coflnetSource: CoflnetBazaarSource? = null
     private lateinit var hybridSource: HybridMarketSource
 
@@ -86,9 +82,7 @@ object BazaarClientController {
     private lateinit var openSettingsKey: KeyMapping
     private lateinit var toggleFlippingKey: KeyMapping
     private lateinit var pauseFlippingKey: KeyMapping
-    private lateinit var openFlipTableKey: KeyMapping
     private lateinit var openHudEditorKey: KeyMapping
-    private lateinit var openGraphsKey: KeyMapping
 
     private var registered = false
 
@@ -113,8 +107,8 @@ object BazaarClientController {
     private var settleTicks = 0
 
     val automation = BazaarAutomationEngine(
-        actionDelayMsProvider = { PurseOptimizer.effectiveActionDelayMs(BazaarFlipperClient.config) },
-        maxOrderBudgetProvider = { PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, cachedLivePurse).maxOrderBudgetCoins },
+        actionDelayMsProvider = { BazaarFlipperClient.config.effectiveActionDelayMs },
+        maxOrderBudgetProvider = { BazaarFlipperClient.config.maxOrderBudgetCoins },
         maxActiveOrdersProvider = { BazaarFlipperClient.config.effectiveMaxActiveOrders },
         navigationModeProvider = { BazaarFlipperClient.config.bazaarNavigationMode },
         livePurseProvider = { cachedLivePurse },
@@ -124,14 +118,14 @@ object BazaarClientController {
         excludeGardenMutationsProvider = { BazaarFlipperClient.config.excludeGardenMutations },
         freeInventorySlotsProvider = { cachedFreeSlots },
         confirmTolerancePercentProvider = { BazaarFlipperClient.config.confirmPriceTolerancePercent },
-        minOrderAgeBeforeCancelSecProvider = { PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, cachedLivePurse).minOrderAgeBeforeCancelSec },
-        outbidRelistCooldownSecProvider = { PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, cachedLivePurse).outbidRelistCooldownSec },
+        minOrderAgeBeforeCancelSecProvider = { BazaarFlipperClient.config.minOrderAgeBeforeCancelSec },
+        outbidRelistCooldownSecProvider = { BazaarFlipperClient.config.outbidRelistCooldownSec },
         thinkPauseEnabledProvider = { BazaarFlipperClient.config.thinkPauseEnabled },
         thinkPauseRangeMsProvider = {
             val s = BazaarFlipperClient.config.flipSpeed
             s.thinkPauseMinMs..s.thinkPauseMaxMs
         },
-        orderCancelMinutesPerMillionProvider = { PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, cachedLivePurse).orderCancelMinutesPerMillion },
+        orderCancelMinutesPerMillionProvider = { BazaarFlipperClient.config.orderCancelMinutesPerMillion },
         cancelSuppressSecProvider = { BazaarFlipperClient.config.cancelSuppressSec },
         marketTopPriceProvider = { side, itemName ->
             val staleThreshold = BazaarFlipperClient.appConfig.dataSource.staleDataThresholdSec
@@ -230,7 +224,7 @@ object BazaarClientController {
     fun latestAnalysis(): FlipAnalysis? = analysisRef.get()
 
     fun latestPrediction(): HourlyProfitPrediction {
-        val cfg = PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, cachedLivePurse)
+        val cfg = BazaarFlipperClient.config
         val candidates = analysisRef.get()?.passingCandidates.orEmpty()
         return ProfitEstimator.predict(
             candidates = candidates,
@@ -383,9 +377,6 @@ object BazaarClientController {
         return purse + openOrders
     }
 
-    fun auctionCount(): Int =
-        if (::auctionApiSource.isInitialized) auctionApiSource.latestSnapshot()?.listings?.size ?: 0 else 0
-
     fun bazaarCount(): Int =
         if (::hybridSource.isInitialized) hybridSource.latestSnapshot()?.quotes?.size ?: 0 else 0
 
@@ -428,7 +419,6 @@ object BazaarClientController {
         configPath: Path,
         guiSource: GuiBazaarMarketSource,
         bazaarApiSource: HypixelBazaarApiSource,
-        auctionApiSource: HypixelAuctionApiSource,
         hybridSource: HybridMarketSource,
         coflnetSource: CoflnetBazaarSource? = null,
         profitLedgerPath: Path? = null,
@@ -440,7 +430,6 @@ object BazaarClientController {
         this.themeManager = ThemeManager(ThemeEditorScreen.loadCustomThemes(customThemesPath))
         this.guiSource = guiSource
         this.bazaarApiSource = bazaarApiSource
-        this.auctionApiSource = auctionApiSource
         this.coflnetSource = coflnetSource
         this.hybridSource = hybridSource
 
@@ -487,25 +476,9 @@ object BazaarClientController {
                 KeyMapping.Category.MISC,
             )
         )
-        openFlipTableKey = KeyMappingHelper.registerKeyMapping(
-            KeyMapping(
-                "key.bazaar_flipper.open_flip_table",
-                InputConstants.Type.KEYBOARD,
-                InputConstants.UNKNOWN.value,
-                KeyMapping.Category.MISC,
-            )
-        )
         openHudEditorKey = KeyMappingHelper.registerKeyMapping(
             KeyMapping(
                 "key.bazaar_flipper.open_hud_editor",
-                InputConstants.Type.KEYBOARD,
-                InputConstants.UNKNOWN.value,
-                KeyMapping.Category.MISC,
-            )
-        )
-        openGraphsKey = KeyMappingHelper.registerKeyMapping(
-            KeyMapping(
-                "key.bazaar_flipper.open_graphs",
                 InputConstants.Type.KEYBOARD,
                 InputConstants.UNKNOWN.value,
                 KeyMapping.Category.MISC,
@@ -544,7 +517,7 @@ object BazaarClientController {
         } else if (apiTs == 0L) {
             marketPulseTracker.recordSnapshot(snapshot)
         }
-        val effectiveCfg = PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, totalPortfolioCapital() ?: cachedLivePurse)
+        val effectiveCfg = BazaarFlipperClient.config
         val sessionMultipliers = automation.orderTracker.sessionItemScoreMultipliers()
         val analysis = FlipScorer.analyzeFlips(
             snapshot,
@@ -789,7 +762,6 @@ object BazaarClientController {
                         .executes { ctx -> cmdOrderManage(ctx.source) }
                 )
         )
-        .then(ScreenCaptureController.captureCommandNode())
 
     private fun cmdStatus(source: FabricClientCommandSource): Int {
         val cfg = BazaarFlipperClient.config
@@ -806,7 +778,6 @@ object BazaarClientController {
             append(" | purse=").append(purseText)
             append(" | tax=").append(cfg.bazaarFlipperUpgrade).append(" (").append(cfg.bazaarFlipperUpgrade.taxPercent).append("%)")
             append(" | BZ=").append(bazaarCount())
-            if (cfg.auctionApiEnabled) append(" | AH=").append(auctionCount())
             append(" | flips=").append(analysis?.knownPassedCount ?: 0)
             append(" | needsVol=").append(analysis?.needsVolume?.size ?: 0)
             append(" | freeSlots=").append(cachedFreeSlots)
@@ -860,8 +831,7 @@ object BazaarClientController {
     }
 
     private fun cmdReload(source: FabricClientCommandSource): Int {
-        val loaded = ConfigManager.load(configPath)
-        BazaarFlipperClient.updateConfig(loaded)
+        val loaded = BazaarFlipperClient.reloadConfig()
         recomputeAnalysis()
         ModTelemetry.info("config", "Reloaded config.json (src=${loaded.marketSourceMode}, nav=${loaded.bazaarNavigationMode}, tax=${loaded.bazaarFlipperUpgrade})")
         source.sendFeedback(
@@ -872,8 +842,7 @@ object BazaarClientController {
 
     private fun cmdSetNav(source: FabricClientCommandSource, mode: BazaarNavigationMode): Int {
         val updated = BazaarFlipperClient.config.copy(bazaarNavigationMode = mode)
-        BazaarFlipperClient.updateConfig(updated)
-        ConfigManager.save(configPath, updated)
+        BazaarFlipperClient.onConfigUpdated(updated)
         ModTelemetry.info("config", "Navigation mode set to $mode")
         source.sendFeedback(Component.literal("[BazaarFlipper] Navigation mode -> $mode"))
         return Command.SINGLE_SUCCESS
@@ -881,15 +850,9 @@ object BazaarClientController {
 
     private fun cmdSetSource(source: FabricClientCommandSource, mode: MarketSourceMode): Int {
         val updated = BazaarFlipperClient.config.copy(marketSourceMode = mode)
-        BazaarFlipperClient.updateConfig(updated)
-        ConfigManager.save(configPath, updated)
+        BazaarFlipperClient.onConfigUpdated(updated)
         if (mode == MarketSourceMode.COFLNET) {
-            coflnetSource?.start()
             coflnetSource?.requestRefresh()
-        }
-        if (mode == MarketSourceMode.COFLNET || mode == MarketSourceMode.HYBRID || mode == MarketSourceMode.API) {
-            bazaarApiSource.start()
-            bazaarApiSource.requestRefresh()
         }
         recomputeAnalysis()
         ModTelemetry.info("config", "Market source mode set to $mode")
@@ -900,13 +863,8 @@ object BazaarClientController {
     private fun cmdApiRefresh(source: FabricClientCommandSource): Int {
         coflnetSource?.requestRefresh()
         bazaarApiSource.requestRefresh()
-        val ahEnabled = BazaarFlipperClient.config.auctionApiEnabled
-        if (ahEnabled) {
-            auctionApiSource.requestRefresh()
-        }
-        val label = if (ahEnabled) "Coflnet + Bazaar + Auction House" else "Coflnet + Bazaar"
-        ModTelemetry.info("api", "Manual API refresh requested ($label)")
-        source.sendFeedback(Component.literal("[BazaarFlipper] Refreshing $label APIs..."))
+        ModTelemetry.info("api", "Manual API refresh requested (Coflnet + Bazaar)")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Refreshing Coflnet + Bazaar APIs..."))
         return Command.SINGLE_SUCCESS
     }
 
@@ -1090,7 +1048,6 @@ object BazaarClientController {
     }
 
     fun applyUpdatedConfig(newConfig: com.bazaarflipper.config.ModConfig) {
-        ConfigManager.save(configPath, newConfig)
         BazaarFlipperClient.onConfigUpdated(newConfig)
         recomputeAnalysis()
         ModTelemetry.info(
@@ -1107,9 +1064,7 @@ object BazaarClientController {
             pauseFlippingKey,
             emergencyStopKey,
             toggleHudKey,
-            openFlipTableKey,
             openHudEditorKey,
-            openGraphsKey,
         )
     }
 
@@ -1141,8 +1096,7 @@ object BazaarClientController {
 
     private fun toggleHud(): Boolean {
         val updated = BazaarFlipperClient.config.copy(hudEnabled = !BazaarFlipperClient.config.hudEnabled)
-        BazaarFlipperClient.updateConfig(updated)
-        ConfigManager.save(configPath, updated)
+        BazaarFlipperClient.onConfigUpdated(updated)
         return updated.hudEnabled
     }
 

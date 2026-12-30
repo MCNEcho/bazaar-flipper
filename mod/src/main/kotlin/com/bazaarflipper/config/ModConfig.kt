@@ -106,13 +106,12 @@ enum class FlipSpeed(
 
 data class ModConfig(
     val bazaarFlipperUpgrade: BazaarTaxTier = BazaarTaxTier.NONE,
-    val fuckItWeBallMode: Boolean = false,
-    val showAdvancedSettings: Boolean = false,
+    val developerMode: Boolean = false,
     val flipStyle: FlipStyle = FlipStyle.ACTIVE,
     val flipSpeed: FlipSpeed = FlipSpeed.NORMAL,
     val minMarginCoins: Double = 100.0,
     val minMarginPercent: Double = 0.5,
-    val minHourlyVolume: Double = 5.0,
+    val minHourlyVolume: Double = 15.0,
     val preferKnownVolume: Boolean = true,
     val estimatedFillShare: Double = 0.15,
     val minEstimatedProfitPerHour: Double = 100_000.0,
@@ -147,9 +146,6 @@ data class ModConfig(
     val apiBaseUrl: String = "https://api.hypixel.net",
     val apiKey: String = "",
     val bazaarApiPollIntervalSec: Int = 15,
-    val auctionApiEnabled: Boolean = false,
-    val auctionApiPollIntervalSec: Int = 60,
-    val auctionMaxPagesPerPoll: Int = 50,
     val maxActiveOrders: Int = 8,
     val requireLivePurseForAutoBuy: Boolean = true,
     val confirmPriceTolerancePercent: Double = 10.0,
@@ -157,7 +153,7 @@ data class ModConfig(
     val outbidRelistCooldownSec: Long = 45L,
     val orderCancelMinutesPerMillion: Double = 15.0,
     val cancelSuppressSec: Long = 30L,
-    val actionDelayMs: Long = 350L,
+    val actionDelayMs: Long = FlipSpeed.NORMAL.actionDelayMs,
     val thinkPauseEnabled: Boolean = true,
     val backgroundRunAndUngrabMouse: Boolean = true,
     val dailyBazaarLimitCoins: Double = 15_000_000_000.0,
@@ -174,4 +170,7 @@ data class ModConfig(
 
     val effectiveMaxActiveOrders: Int
         get() = maxActiveOrders.coerceIn(1, bazaarFlipperUpgrade.maxBazaarOrderSlots)
+
+    val effectiveActionDelayMs: Long
+        get() = if (developerMode) actionDelayMs else flipSpeed.actionDelayMs
 }

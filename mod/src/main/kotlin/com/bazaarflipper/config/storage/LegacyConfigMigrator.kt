@@ -2,8 +2,10 @@ package com.bazaarflipper.config.storage
 
 import com.bazaarflipper.config.BazaarNavigationMode
 import com.bazaarflipper.config.BazaarTaxTier
+import com.bazaarflipper.config.FlipSpeed
 import com.bazaarflipper.config.MarketSourceMode
 import com.bazaarflipper.config.model.AppConfig
+import com.bazaarflipper.config.model.FilterPresetValues
 import com.bazaarflipper.config.model.HudAnchor
 import com.bazaarflipper.engine.FlipPresets
 import kotlinx.serialization.json.Json
@@ -57,6 +59,7 @@ object LegacyConfigMigrator {
         V4ToV5MigrationStep,
         V5ToV6MigrationStep,
         V6ToV7MigrationStep,
+        V7ToV8MigrationStep,
     )
 
     fun detectVersion(root: JsonObject): Int {
@@ -542,6 +545,293 @@ object LegacyConfigMigrator {
                 json = JsonObject(merged),
                 migratedKeys = migratedKeys,
                 warnings = listOf("Migrated config schema v6->v7 ($detail)"),
+            )
+        }
+    }
+
+    private object V7ToV8MigrationStep : MigrationStep {
+        override val fromVersion: Int = 7
+        override val toVersion: Int = 8
+
+        private val OLD_V7_PRESETS: Map<String, FilterPresetValues> = mapOf(
+            "SAFE" to FilterPresetValues(
+                minMarginCoins = 250.0,
+                minMarginPercent = 1.5,
+                minHourlyVolume = 80.0,
+                minEstimatedProfitPerHour = 300_000.0,
+                estimatedFillShare = 0.12,
+                maxSpreadRatio = 1.25,
+                excludeManipulatedFlips = true,
+            ),
+            "BALANCED" to FilterPresetValues(
+                minMarginCoins = 100.0,
+                minMarginPercent = 0.8,
+                minHourlyVolume = 30.0,
+                minEstimatedProfitPerHour = 250_000.0,
+                estimatedFillShare = 0.15,
+                maxSpreadRatio = 1.35,
+                excludeManipulatedFlips = true,
+            ),
+            "HIGH_MARGIN" to FilterPresetValues(
+                minMarginCoins = 500.0,
+                minMarginPercent = 2.5,
+                minHourlyVolume = 15.0,
+                minEstimatedProfitPerHour = 300_000.0,
+                estimatedFillShare = 0.12,
+                maxSpreadRatio = 1.60,
+                excludeManipulatedFlips = true,
+            ),
+            "HIGH_VOLUME" to FilterPresetValues(
+                minMarginCoins = 50.0,
+                minMarginPercent = 0.5,
+                minHourlyVolume = 150.0,
+                minEstimatedProfitPerHour = 250_000.0,
+                estimatedFillShare = 0.20,
+                maxSpreadRatio = 1.30,
+                excludeManipulatedFlips = true,
+            ),
+        )
+
+        private val OLD_V7_DEFAULT_FILTERS = FilterPresetValues(
+            minMarginCoins = 100.0,
+            minMarginPercent = 0.5,
+            minHourlyVolume = 5.0,
+            minEstimatedProfitPerHour = 100_000.0,
+            estimatedFillShare = 0.15,
+            maxSpreadRatio = 1.35,
+            excludeManipulatedFlips = true,
+            maxActiveOrders = 8,
+            outbidRelistCooldownSec = 45L,
+            budgetFractionOfPurse = 0.20,
+            flipStyle = com.bazaarflipper.config.FlipStyle.ACTIVE,
+        )
+
+        private fun matchesFilterPresetValues(obj: Map<String, JsonElement>, expected: FilterPresetValues, allowMissingDefaults: Boolean = false): Boolean {
+            fun num(key: String, defaultVal: Double): Double? {
+                val el = obj[key] ?: return if (allowMissingDefaults) defaultVal else null
+                return runCatching { el.jsonPrimitive.content.toDoubleOrNull() }.getOrNull()
+            }
+            fun boolVal(key: String, defaultVal: Boolean): Boolean? {
+                val el = obj[key] ?: return if (allowMissingDefaults) defaultVal else null
+                return runCatching { el.jsonPrimitive.content.toBooleanStrictOrNull() }.getOrNull()
+            }
+            fun close(a: Double?, b: Double): Boolean = a != null && kotlin.math.abs(a - b) < 1e-6
+            return close(num("minMarginCoins", expected.minMarginCoins), expected.minMarginCoins) &&
+                close(num("minMarginPercent", expected.minMarginPercent), expected.minMarginPercent) &&
+                close(num("minHourlyVolume", expected.minHourlyVolume), expected.minHourlyVolume) &&
+                close(num("minEstimatedProfitPerHour", expected.minEstimatedProfitPerHour), expected.minEstimatedProfitPerHour) &&
+                close(num("estimatedFillShare", expected.estimatedFillShare), expected.estimatedFillShare) &&
+                close(num("maxSpreadRatio", expected.maxSpreadRatio), expected.maxSpreadRatio) &&
+                boolVal("excludeManipulatedFlips", expected.excludeManipulatedFlips) == expected.excludeManipulatedFlips
+        }
+
+        private fun safeFlipSpeedForDelay(savedDelayMs: Long): FlipSpeed {
+            // Pick the fastest FlipSpeed whose actionDelayMs is at least savedDelayMs (never faster than before).
+            return FlipSpeed.entries
+                .sortedBy { it.actionDelayMs }
+                .firstOrNull { it.actionDelayMs >= savedDelayMs }
+                ?: FlipSpeed.LEGIT
+        }
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val droppedKeys = ArrayList<String>()
+            val changes = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(8)
+
+            // General: migrate showAdvancedSettings -> developerMode and drop removed dead fields
+            val existingGeneral = root["general"] as? JsonObject
+            val general = LinkedHashMap<String, JsonElement>(existingGeneral ?: emptyMap())
+            val prevFiwb = runCatching { general["fuckItWeBallMode"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() }.getOrNull() == true
+            val prevShowAdv = general.remove("showAdvancedSettings")
+            var developerModeEnabled = if (prevShowAdv != null) {
+                val enabled = runCatching { prevShowAdv.jsonPrimitive.content.toBooleanStrictOrNull() }.getOrNull() ?: false
+                if ("developerMode" !in general) {
+                    general["developerMode"] = JsonPrimitive(enabled)
+                    migratedKeys.add("general.developerMode")
+                    changes.add("showAdvancedSettings->developerMode=$enabled")
+                }
+                droppedKeys.add("general.showAdvancedSettings")
+                enabled
+            } else {
+                runCatching { general["developerMode"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() }.getOrNull() ?: false
+            }
+
+            val existingOrders = root["orders"] as? JsonObject
+            val orders = LinkedHashMap<String, JsonElement>(existingOrders ?: emptyMap())
+            val savedDelayMs = runCatching { orders["actionDelayMs"]?.jsonPrimitive?.content?.toLongOrNull() }.getOrNull()
+            val rawSpeed = runCatching { general["flipSpeed"]?.jsonPrimitive?.content?.trim() }.getOrNull()
+            val currentSpeed = FlipSpeed.entries.firstOrNull { it.name.equals(rawSpeed, ignoreCase = true) } ?: FlipSpeed.NORMAL
+
+            // Finding #3 (items 1 & 6): Never silently speed up an upgraded user's click delay!
+            if (!prevFiwb && !developerModeEnabled && savedDelayMs != null) {
+                if (savedDelayMs > FlipSpeed.LEGIT.actionDelayMs) {
+                    // Saved delay is slower than LEGIT (540ms): keep Developer Mode on so exact delay is preserved!
+                    general["developerMode"] = JsonPrimitive(true)
+                    developerModeEnabled = true
+                    migratedKeys.add("general.developerMode")
+                    if (currentSpeed != FlipSpeed.LEGIT) {
+                        general["flipSpeed"] = JsonPrimitive(FlipSpeed.LEGIT.name)
+                        migratedKeys.add("general.flipSpeed")
+                    }
+                    changes.add("enabled developerMode to preserve custom ${savedDelayMs}ms actionDelayMs")
+                } else if (currentSpeed.actionDelayMs < savedDelayMs) {
+                    val safeSpeed = safeFlipSpeedForDelay(savedDelayMs)
+                    general["flipSpeed"] = JsonPrimitive(safeSpeed.name)
+                    migratedKeys.add("general.flipSpeed")
+                    changes.add("flipSpeed ${currentSpeed.name}->${safeSpeed.name} (${safeSpeed.actionDelayMs}ms for saved ${savedDelayMs}ms delay)")
+                }
+            } else if (prevFiwb && developerModeEnabled && (savedDelayMs == null || savedDelayMs < currentSpeed.actionDelayMs)) {
+                // Rare FIWB + Developer Mode user with LEGIT/NORMAL speed: carry over effective FIWB speed into actionDelayMs.
+                orders["actionDelayMs"] = JsonPrimitive(currentSpeed.actionDelayMs)
+                migratedKeys.add("orders.actionDelayMs")
+                changes.add("actionDelayMs->${currentSpeed.actionDelayMs}ms (from FIWB ${currentSpeed.name})")
+            }
+
+            for (dead in listOf("fuckItWeBallMode", "onboardingCompleted", "activeProfileName")) {
+                if (general.remove(dead) != null) droppedKeys.add("general.$dead")
+            }
+
+            // Filters: drop unwired fields, refresh unmodified v7 built-in presets, and keep activePreset truthful
+            val existingFilters = root["filters"] as? JsonObject
+            if (existingFilters != null) {
+                val filters = LinkedHashMap<String, JsonElement>(existingFilters)
+                for (dead in listOf("sortMode", "excludedCategories", "watchlist")) {
+                    if (filters.remove(dead) != null) droppedKeys.add("filters.$dead")
+                }
+                val existingPresets = filters["presets"] as? JsonObject
+                if (existingPresets != null) {
+                    val updatedPresets = LinkedHashMap<String, JsonElement>(existingPresets)
+                    var presetsMigrated = false
+                    for ((presetName, def) in FlipPresets.DEFAULT_BUILT_IN_PRESETS) {
+                        val saved = existingPresets[presetName] as? JsonObject ?: continue
+                        val oldV7 = OLD_V7_PRESETS[presetName]
+                        if (oldV7 != null && matchesFilterPresetValues(saved, oldV7)) {
+                            updatedPresets[presetName] = buildJsonObject {
+                                put("minMarginCoins", def.minMarginCoins)
+                                put("minMarginPercent", def.minMarginPercent)
+                                put("minHourlyVolume", def.minHourlyVolume)
+                                put("minEstimatedProfitPerHour", def.minEstimatedProfitPerHour)
+                                put("estimatedFillShare", def.estimatedFillShare)
+                                put("maxSpreadRatio", def.maxSpreadRatio)
+                                put("excludeManipulatedFlips", def.excludeManipulatedFlips)
+                                put("maxActiveOrders", def.maxActiveOrders)
+                                put("outbidRelistCooldownSec", def.outbidRelistCooldownSec)
+                                put("budgetFractionOfPurse", def.budgetFractionOfPurse)
+                                put("flipStyle", def.flipStyle.name)
+                            }
+                            presetsMigrated = true
+                        } else if ("maxActiveOrders" !in saved) {
+                            val nextObj = LinkedHashMap<String, JsonElement>(saved)
+                            nextObj["maxActiveOrders"] = JsonPrimitive(def.maxActiveOrders)
+                            nextObj["outbidRelistCooldownSec"] = JsonPrimitive(def.outbidRelistCooldownSec)
+                            nextObj["budgetFractionOfPurse"] = JsonPrimitive(def.budgetFractionOfPurse)
+                            nextObj["flipStyle"] = JsonPrimitive(def.flipStyle.name)
+                            updatedPresets[presetName] = JsonObject(nextObj)
+                            presetsMigrated = true
+                        }
+                    }
+                    if (presetsMigrated) {
+                        filters["presets"] = JsonObject(updatedPresets)
+                        migratedKeys.add("filters.presets")
+                        changes.add("updated built-in presets to v8")
+                    }
+                }
+
+                // Re-review item #2: keep live filters & activePreset truthful on upgrade
+                val activePresetName = runCatching { filters["activePreset"]?.jsonPrimitive?.content?.trim()?.uppercase() }.getOrNull() ?: "BALANCED"
+                val newPresetDef = FlipPresets.DEFAULT_BUILT_IN_PRESETS[activePresetName]
+                val oldPresetDef = OLD_V7_PRESETS[activePresetName]
+                if (newPresetDef != null && oldPresetDef != null) {
+                    val liveMatchesOldPreset = matchesFilterPresetValues(filters, oldPresetDef, allowMissingDefaults = true)
+                    val liveMatchesOldDefaults = activePresetName == "BALANCED" &&
+                        matchesFilterPresetValues(filters, OLD_V7_DEFAULT_FILTERS, allowMissingDefaults = true)
+                    val liveAlreadyMatchesNew = matchesFilterPresetValues(filters, newPresetDef, allowMissingDefaults = true)
+                    val savedMaxOrders = runCatching { orders["maxActiveOrders"]?.jsonPrimitive?.content?.toIntOrNull() }.getOrNull()
+                    val savedCooldown = runCatching { orders["outbidRelistCooldownSec"]?.jsonPrimitive?.content?.toLongOrNull() }.getOrNull()
+                    val savedBudgetFrac = runCatching { filters["budgetFractionOfPurse"]?.jsonPrimitive?.content?.toDoubleOrNull() }.getOrNull()
+                    val savedFlipStyle = runCatching { general["flipStyle"]?.jsonPrimitive?.content?.trim()?.uppercase() }.getOrNull()
+                    val defaultOrderSettingsUntouched =
+                        (savedMaxOrders == null || savedMaxOrders == 8 || savedMaxOrders == newPresetDef.maxActiveOrders) &&
+                            (savedCooldown == null || savedCooldown == 45L || savedCooldown == newPresetDef.outbidRelistCooldownSec) &&
+                            (savedBudgetFrac == null || kotlin.math.abs(savedBudgetFrac - 0.20) < 1e-6 || kotlin.math.abs(savedBudgetFrac - newPresetDef.budgetFractionOfPurse) < 1e-6) &&
+                            (savedFlipStyle == null || savedFlipStyle == newPresetDef.flipStyle.name)
+
+                    if ((liveMatchesOldPreset || liveMatchesOldDefaults) && defaultOrderSettingsUntouched) {
+                        filters["minMarginCoins"] = JsonPrimitive(newPresetDef.minMarginCoins)
+                        filters["minMarginPercent"] = JsonPrimitive(newPresetDef.minMarginPercent)
+                        filters["minHourlyVolume"] = JsonPrimitive(newPresetDef.minHourlyVolume)
+                        filters["minEstimatedProfitPerHour"] = JsonPrimitive(newPresetDef.minEstimatedProfitPerHour)
+                        filters["estimatedFillShare"] = JsonPrimitive(newPresetDef.estimatedFillShare)
+                        filters["maxSpreadRatio"] = JsonPrimitive(newPresetDef.maxSpreadRatio)
+                        filters["excludeManipulatedFlips"] = JsonPrimitive(newPresetDef.excludeManipulatedFlips)
+                        filters["budgetFractionOfPurse"] = JsonPrimitive(newPresetDef.budgetFractionOfPurse)
+                        orders["maxActiveOrders"] = JsonPrimitive(newPresetDef.maxActiveOrders)
+                        orders["outbidRelistCooldownSec"] = JsonPrimitive(newPresetDef.outbidRelistCooldownSec)
+                        general["flipStyle"] = JsonPrimitive(newPresetDef.flipStyle.name)
+                        migratedKeys.add("filters.activePreset")
+                        changes.add("synced live $activePresetName settings to v8")
+                    } else if (!liveAlreadyMatchesNew || !defaultOrderSettingsUntouched) {
+                        filters["activePreset"] = JsonPrimitive("CUSTOM")
+                        migratedKeys.add("filters.activePreset")
+                        changes.add("marked custom filter config as CUSTOM preset")
+                    }
+                }
+                merged["filters"] = JsonObject(filters)
+            }
+
+            merged["general"] = JsonObject(general)
+            if (orders.isNotEmpty()) {
+                merged["orders"] = JsonObject(orders)
+            }
+
+            // DataSource: drop removed Auction House fields (keep Coflnet intact)
+            val existingDs = root["dataSource"] as? JsonObject
+            if (existingDs != null) {
+                val ds = LinkedHashMap<String, JsonElement>(existingDs)
+                for (dead in listOf("auctionApiEnabled", "auctionApiPollIntervalSec", "auctionMaxPagesPerPoll")) {
+                    if (ds.remove(dead) != null) droppedKeys.add("dataSource.$dead")
+                }
+                merged["dataSource"] = JsonObject(ds)
+            }
+
+            // HUD: drop removed unwired elements/flags
+            val existingHud = root["hud"] as? JsonObject
+            if (existingHud != null) {
+                val hud = LinkedHashMap<String, JsonElement>(existingHud)
+                for (dead in listOf("hideOutsideSkyBlock", "watchlist", "miniGraph")) {
+                    if (hud.remove(dead) != null) droppedKeys.add("hud.$dead")
+                }
+                merged["hud"] = JsonObject(hud)
+            }
+
+            // Appearance: drop unwired animationsEnabled
+            val existingAppearance = root["appearance"] as? JsonObject
+            if (existingAppearance != null) {
+                val appearance = LinkedHashMap<String, JsonElement>(existingAppearance)
+                if (appearance.remove("animationsEnabled") != null) droppedKeys.add("appearance.animationsEnabled")
+                merged["appearance"] = JsonObject(appearance)
+            }
+
+            // Advanced: drop unwired profileAutoSwitch
+            val existingAdv = root["advanced"] as? JsonObject
+            if (existingAdv != null) {
+                val adv = LinkedHashMap<String, JsonElement>(existingAdv)
+                if (adv.remove("profileAutoSwitch") != null) droppedKeys.add("advanced.profileAutoSwitch")
+                merged["advanced"] = JsonObject(adv)
+            }
+
+            // Top-level removed sections
+            if (merged.remove("graphs") != null) droppedKeys.add("graphs")
+            if (merged.remove("alerts") != null) droppedKeys.add("alerts")
+
+            val detail = if (changes.isNotEmpty()) changes.joinToString("; ") else "simplified UX + Developer Mode"
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                droppedKeys = droppedKeys,
+                warnings = listOf("Migrated config schema v7->v8 ($detail)"),
             )
         }
     }

@@ -1,9 +1,7 @@
 package com.bazaarflipper
 
 import com.bazaarflipper.client.BazaarClientController
-import com.bazaarflipper.client.ScreenCaptureController
 import com.bazaarflipper.client.TextSanitizer
-import com.bazaarflipper.config.ConfigManager
 import com.bazaarflipper.config.MarketSourceMode
 import com.bazaarflipper.config.ModConfig
 import com.bazaarflipper.config.model.AppConfig
@@ -13,7 +11,6 @@ import com.bazaarflipper.market.CoflnetWebSocketClient
 import com.bazaarflipper.market.CoflnetWsEvent
 import com.bazaarflipper.market.GuiBazaarMarketSource
 import com.bazaarflipper.market.HybridMarketSource
-import com.bazaarflipper.market.HypixelAuctionApiSource
 import com.bazaarflipper.market.HypixelBazaarApiSource
 import com.bazaarflipper.telemetry.ModTelemetry
 import com.bazaarflipper.ui.ContainerOverlayController
@@ -47,8 +44,17 @@ object BazaarFlipperClient : ClientModInitializer {
     private var coflnetSource: CoflnetBazaarSource? = null
     private var coflnetWsClient: CoflnetWebSocketClient? = null
     private var bazaarApiSource: HypixelBazaarApiSource? = null
-    private var auctionApiSource: HypixelAuctionApiSource? = null
     private val shutdownRan = AtomicBoolean(false)
+
+    fun reloadConfig(): ModConfig {
+        val store = configStore ?: ConfigStore(configPath).also { configStore = it }
+        val prev = config
+        val loaded = store.load()
+        appConfig = loaded
+        config = loaded.toLegacyModConfig()
+        reconfigureLiveServices(prev)
+        return config
+    }
 
     fun updateConfig(newConfig: ModConfig) {
         val updated = AppConfig.fromLegacyModConfig(newConfig, appConfig)
@@ -105,18 +111,9 @@ object BazaarFlipperClient : ClientModInitializer {
             bazaarApiSource?.stop()
         }
 
-        if (config.auctionApiEnabled) {
-            auctionApiSource?.start()
-            if (!prev.auctionApiEnabled || prev.apiBaseUrl != config.apiBaseUrl) {
-                auctionApiSource?.requestRefresh()
-            }
-        } else {
-            auctionApiSource?.stop()
-        }
-
         ModTelemetry.info(
             "config",
-            "Reconfigured live services (src=${config.marketSourceMode}, nav=${config.bazaarNavigationMode}, ah=${config.auctionApiEnabled}, ws=${config.coflnetSessionToken.isNotBlank()}, debug=${config.debugLogging})",
+            "Reconfigured live services (src=${config.marketSourceMode}, nav=${config.bazaarNavigationMode}, ws=${config.coflnetSessionToken.isNotBlank()}, debug=${config.debugLogging})",
         )
     }
 
@@ -135,7 +132,6 @@ object BazaarFlipperClient : ClientModInitializer {
         coflnetWsClient?.stop()
         coflnetSource?.stop()
         bazaarApiSource?.stop()
-        auctionApiSource?.stop()
         configStore?.close()
         ModTelemetry.info("shutdown", "Clean shutdown complete for $MOD_ID v$modVersion")
     }
@@ -147,8 +143,8 @@ object BazaarFlipperClient : ClientModInitializer {
             .orElse(FALLBACK_VERSION)
 
         val configDir = loader.configDir
-        configPath = ConfigManager.defaultPath(configDir)
-        val store = ConfigManager.store(configPath)
+        configPath = ConfigStore.defaultPath(configDir)
+        val store = ConfigStore(configPath)
         configStore = store
         appConfig = store.load()
         config = appConfig.toLegacyModConfig()
@@ -193,10 +189,6 @@ object BazaarFlipperClient : ClientModInitializer {
             onSnapshot = { BazaarClientController.recomputeAnalysis() },
             onLog = { level, msg -> logFromSource("bazaar-api", level, msg) },
         )
-        val ahApi = HypixelAuctionApiSource(
-            configProvider = { config },
-            onLog = { level, msg -> logFromSource("auction-api", level, msg) },
-        )
         val hybridSource = HybridMarketSource(
             apiSource = bzApi,
             guiSource = guiSource,
@@ -207,16 +199,12 @@ object BazaarFlipperClient : ClientModInitializer {
         coflnetSource = coflnet
         coflnetWsClient = wsClient
         bazaarApiSource = bzApi
-        auctionApiSource = ahApi
 
-        val capturesDir = configDir.resolve(MOD_ID).resolve("captures")
         val ledgerPath = com.bazaarflipper.profit.RealizedProfitLedger.defaultPath(configDir)
-        ScreenCaptureController.init(capturesDir)
         BazaarClientController.register(
             configPath = configPath,
             guiSource = guiSource,
             bazaarApiSource = bzApi,
-            auctionApiSource = ahApi,
             hybridSource = hybridSource,
             coflnetSource = coflnet,
             profitLedgerPath = ledgerPath,
@@ -242,9 +230,6 @@ object BazaarFlipperClient : ClientModInitializer {
         }
         if (config.marketSourceMode != MarketSourceMode.GUI) {
             bzApi.start()
-        }
-        if (config.auctionApiEnabled) {
-            ahApi.start()
         }
 
         ModTelemetry.info(

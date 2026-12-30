@@ -28,7 +28,6 @@ import com.bazaarflipper.engine.FilterRejectionReason
 import com.bazaarflipper.engine.FlipCandidate
 import com.bazaarflipper.engine.FlipScorer
 import com.bazaarflipper.engine.ItemStackLimits
-import com.bazaarflipper.engine.PurseOptimizer
 import com.bazaarflipper.market.BazaarQuote
 import com.bazaarflipper.market.MarketSnapshot
 import com.bazaarflipper.market.OrderBookLevel
@@ -262,8 +261,7 @@ class LiveFixesAndScoringTest {
         val store = ConfigStore(path)
         val loaded = store.load()
         assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, loaded.schemaVersion)
-        assertFalse(loaded.general.fuckItWeBallMode)
-        assertFalse(loaded.dataSource.auctionApiEnabled)
+        assertFalse(loaded.general.developerMode)
         assertTrue(loaded.orders.backgroundRunAndUngrabMouse)
         assertEquals(1.5, loaded.filters.pinnedItemScoreBoost, 1e-9)
         assertEquals(7, loaded.orders.maxActiveOrders)
@@ -366,11 +364,6 @@ class LiveFixesAndScoringTest {
         )
         val boosted = pinnedAnalysis.passingCandidates.first { it.itemId == "RECOMBOBULATOR_3000" }
         assertEquals(recombCand.score * 1.5, boosted.score, 1e-4)
-
-        // PurseOptimizer large purse tier allows low-volume high-margin items (minHourlyVolume <= 15)
-        val opt200m = PurseOptimizer.optimizeForPurse(cfg.copy(fuckItWeBallMode = true), 200_000_000.0)
-        assertTrue(opt200m.minHourlyVolume <= 15.0)
-        assertTrue(opt200m.maxOrderBudgetCoins >= 75_000_000.0)
 
         // Stronger slow/outbid item avoidance: escalating cooldowns + steeper penalties + recovery on fill
         var t = 1_000_000L
@@ -1195,5 +1188,71 @@ class LiveFixesAndScoringTest {
         val cancelStale = staleEngine.tick(ordersBase.copy(activeOrders = listOf(staleEntry)), false) as AutomationAction.ClickSlot
         assertEquals(19, cancelStale.slotIndex)
         assertTrue(cancelStale.reason.contains("STALE"), "Expected STALE cancel, got: ${cancelStale.reason}")
+    }
+
+    @Test
+    fun `custom sell price rejection bouncing back to ITEM_DETAIL caps attempts at 1 instead of looping`() {
+        val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
+        val itemDetail = loadClassified("session-20261225-055812/031-wheat-seeds-enchanted-wheat.json")
+        val sellPrice = loadClassified("session-20261225-055812/047-at-what-price-are-you-selling.json")
+
+        val baitQuote = BazaarQuote(
+            itemId = "ENCHANTED_WHEAT",
+            displayName = "Enchanted Wheat",
+            buyOrderPrice = 100_000.0,
+            sellOfferPrice = 110_000.0,
+            buyVolumePerHour = 200.0,
+            sellVolumePerHour = 200.0,
+            buyOrderCount = 10,
+            sellOrderCount = 10,
+            secondSellOfferPrice = 130_000.0,
+            topSellLevelUnits = 1L,
+            sellOfferLevels = listOf(
+                OrderBookLevel(110_000.0, 1L, 1), // thin bait level-1
+                OrderBookLevel(130_000.0, 50L, 4), // real level-2 price
+            ),
+        )
+
+        var nowMs = 1_000L
+        val engine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            livePurseProvider = { 50_000_000.0 },
+            heldSellItemProvider = { "Enchanted Wheat" },
+            inventoryItemCountProvider = { 10 },
+            marketQuoteProvider = { baitQuote },
+            marketTopPriceProvider = { side, _ -> if (side == "SELL") 110_000.0 else 100_000.0 },
+            itemCostBasisProvider = { 100_000.0 },
+        )
+
+        engine.startAutoFlipPortfolio { emptyList() }
+        engine.tick(null, false)
+        nowMs += 100L
+        // Empty Manage Orders triggers inventory-first sell for Enchanted Wheat using safe custom price (129,999.9)
+        engine.tick(ordersBase.copy(activeOrders = emptyList()), false)
+        nowMs += 100L
+        // 1st visit to ITEM_DETAIL -> clicks Create Sell Offer (16)
+        val createSell = engine.tick(itemDetail, false) as AutomationAction.ClickSlot
+        assertEquals(16, createSell.slotIndex)
+        nowMs += 100L
+        // SELL_OFFER_PRICE -> clicks Custom Price (16)
+        val customBtn = engine.tick(sellPrice, false) as AutomationAction.ClickSlot
+        assertEquals(16, customBtn.slotIndex)
+        nowMs += 100L
+        // Finding #1 regression: slow sign opening (price screen still open on 2nd tick) MUST click slot 16 again, NOT slot 12!
+        val retryCustomBtn = engine.tick(sellPrice, false) as AutomationAction.ClickSlot
+        assertEquals(16, retryCustomBtn.slotIndex, "Slow sign must re-click Custom Price (16), never fall through to Best Offer -0.1 (12)")
+        nowMs += 100L
+        // Submit custom price on sign (now increments customSellPriceAttempts to 1)
+        val signAct = engine.tick(null, true)
+        assertTrue(signAct is AutomationAction.TypeSignAndSubmit)
+        nowMs += 100L
+        // Suppose server rejects the custom price and bounces back to ITEM_DETAIL: must NOT loop back to slot 16!
+        val bounceAct = engine.tick(itemDetail, false)
+        assertFalse(
+            bounceAct is AutomationAction.ClickSlot && bounceAct.slotIndex == 16,
+            "Expected engine to hold/abort instead of looping back into Create Sell Offer on ITEM_DETAIL bounce, got: $bounceAct",
+        )
+        assertTrue(engine.lastMessage.contains("rejected back to item detail", ignoreCase = true))
     }
 }

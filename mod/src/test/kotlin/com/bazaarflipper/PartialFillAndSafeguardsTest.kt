@@ -19,7 +19,6 @@ import com.bazaarflipper.config.storage.ConfigStore
 import com.bazaarflipper.config.storage.LegacyConfigMigrator
 import com.bazaarflipper.engine.FlipCandidate
 import com.bazaarflipper.engine.ProfitEstimator
-import com.bazaarflipper.engine.PurseOptimizer
 import com.bazaarflipper.profit.RealizedProfitLedger
 import kotlinx.serialization.json.JsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -428,7 +427,7 @@ class PartialFillAndSafeguardsTest {
     }
 
     @Test
-    fun `BazaarTaxTier caps maxActiveOrders in AppConfig, PurseOptimizer, ProfitEstimator, and SettingRegistry stays user-managed`() {
+    fun `BazaarTaxTier caps maxActiveOrders in AppConfig, ModConfig, ProfitEstimator, and SettingRegistry stays user-managed`() {
         assertEquals(14, BazaarTaxTier.NONE.maxBazaarOrderSlots)
         assertEquals(21, BazaarTaxTier.TIER_1.maxBazaarOrderSlots)
         assertEquals(28, BazaarTaxTier.TIER_2.maxBazaarOrderSlots)
@@ -453,17 +452,8 @@ class PartialFillAndSafeguardsTest {
         ).sanitized()
         assertEquals(28, tier2Allowed.orders.maxActiveOrders)
 
-        // FIWB keeps user's maxActiveOrders untouched (still capped by upgrade tier)
-        val user10Tier2 = PurseOptimizer.optimizeForPurse(
-            ModConfig(bazaarFlipperUpgrade = BazaarTaxTier.TIER_2, fuckItWeBallMode = true, maxActiveOrders = 10),
-            500_000_000.0,
-        )
-        assertEquals(10, user10Tier2.maxActiveOrders)
-        val over25Tier1 = PurseOptimizer.optimizeForPurse(
-            ModConfig(bazaarFlipperUpgrade = BazaarTaxTier.TIER_1, fuckItWeBallMode = true, maxActiveOrders = 25),
-            500_000_000.0,
-        )
-        assertEquals(21, over25Tier1.maxActiveOrders)
+        assertEquals(10, ModConfig(bazaarFlipperUpgrade = BazaarTaxTier.TIER_2, maxActiveOrders = 10).effectiveMaxActiveOrders)
+        assertEquals(21, ModConfig(bazaarFlipperUpgrade = BazaarTaxTier.TIER_1, maxActiveOrders = 25).effectiveMaxActiveOrders)
 
         // ProfitEstimator caps active slots by upgrade tier
         val manyCandidates = (1..25).map { idx -> sampleCandidate("item_$idx", "Item $idx", 10_000.0, 10) }
@@ -471,10 +461,10 @@ class PartialFillAndSafeguardsTest {
         assertEquals(14, predNone.activeCandidateCount)
         assertTrue(predNone.limitingFactor.contains("14"))
 
-        // SettingRegistry keeps orders.maxActiveOrders enabled even when FIWB is ON
+        // SettingRegistry keeps orders.maxActiveOrders visible & enabled in Quick Start
         val maxOrdersSpec = SettingRegistry.byId("orders.maxActiveOrders")!!
         assertFalse(maxOrdersSpec.advancedOnly)
-        assertTrue(maxOrdersSpec.enabledWhen(AppConfig(general = GeneralConfig(fuckItWeBallMode = true))))
+        assertTrue(maxOrdersSpec.enabledWhen(AppConfig()))
         assertNull(maxOrdersSpec.disabledReasonKey)
     }
 

@@ -9,7 +9,6 @@ import com.bazaarflipper.engine.FilterRejectionReason
 import com.bazaarflipper.engine.FlipScorer
 import com.bazaarflipper.engine.ItemStackLimits
 import com.bazaarflipper.engine.ProfitEstimator
-import com.bazaarflipper.engine.PurseOptimizer
 import com.bazaarflipper.market.BazaarQuote
 import com.bazaarflipper.market.CoflnetBazaarSource
 import com.bazaarflipper.market.HypixelBazaarApiSource
@@ -49,13 +48,11 @@ class LiquidityAndPredictorTest {
         assertEquals(100.0, healed.filters.minMarginCoins, 1e-6)
         assertTrue(broken.validated().fixes.any { it.contains("minMarginCoins") })
 
-        // Fuck it We Ball (opt-in) greys out auto-managed filter settings
-        val fiwbOff = AppConfig()
-        val fiwbOn = AppConfig(general = AppConfig().general.copy(fuckItWeBallMode = true))
+        // minMarginCoins is unlocked in Developer Mode with no legacy FIWB disablement
         val minMarginSpec = SettingRegistry.byId("filters.minMarginCoins")!!
-        assertFalse(minMarginSpec.enabledWhen(fiwbOn))
-        assertTrue(minMarginSpec.enabledWhen(fiwbOff))
-        assertEquals("bazaar_flipper.disabled.managed_by_fiwb", minMarginSpec.disabledReasonKey)
+        assertTrue(minMarginSpec.advancedOnly)
+        assertTrue(minMarginSpec.enabledWhen(AppConfig()))
+        assertNull(minMarginSpec.disabledReasonKey)
     }
 
     @Test
@@ -139,13 +136,11 @@ class LiquidityAndPredictorTest {
         assertNotNull(passiveRes)
         assertEquals(0.15, passiveRes!!.sellToBuyVolumeRatio!!, 1e-9)
 
-        // FlipSpeed and FlipStyle apply via PurseOptimizer when fuckItWeBallMode is enabled
-        val legitOpt = PurseOptimizer.optimizeForPurse(ModConfig(fuckItWeBallMode = true, flipSpeed = FlipSpeed.LEGIT, flipStyle = FlipStyle.PASSIVE), 50_000_000.0)
-        val machOpt = PurseOptimizer.optimizeForPurse(ModConfig(fuckItWeBallMode = true, flipSpeed = FlipSpeed.MACH_FUCK, flipStyle = FlipStyle.ACTIVE), 50_000_000.0)
-        assertEquals(540L, legitOpt.actionDelayMs)
-        assertEquals(110L, machOpt.actionDelayMs)
-        assertEquals(300L, legitOpt.outbidRelistCooldownSec)
-        assertEquals(45L, machOpt.outbidRelistCooldownSec)
+        // FlipSpeed drives effectiveActionDelayMs directly in Simple Mode
+        assertEquals(540L, ModConfig(flipSpeed = FlipSpeed.LEGIT).effectiveActionDelayMs)
+        assertEquals(110L, ModConfig(flipSpeed = FlipSpeed.MACH_FUCK).effectiveActionDelayMs)
+        assertEquals(300L, FlipStyle.PASSIVE.outbidRelistCooldownSec)
+        assertEquals(45L, FlipStyle.ACTIVE.outbidRelistCooldownSec)
 
         // Session slow-item penalty deprioritizes stalled items
         val liquid = trap.copy(buyVolumePerHour = 500.0, sellVolumePerHour = 500.0)

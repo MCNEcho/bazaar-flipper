@@ -13,7 +13,6 @@ import com.bazaarflipper.config.storage.LegacyConfigMigrator
 import com.bazaarflipper.engine.FilterRejectionReason
 import com.bazaarflipper.engine.FlipScorer
 import com.bazaarflipper.engine.ProfitEstimator
-import com.bazaarflipper.engine.PurseOptimizer
 import com.bazaarflipper.market.BazaarQuote
 import com.bazaarflipper.market.HybridMarketSource
 import com.bazaarflipper.market.HypixelBazaarApiSource
@@ -47,7 +46,7 @@ class ScoringEngineV2Test {
         )
         val snap = MarketSnapshot("hypixel_bazaar_api", 10_000L, quotes.associateBy { it.itemId })
 
-        val activeCfg = PurseOptimizer.optimizeForPurse(ModConfig(flipStyle = FlipStyle.ACTIVE, fuckItWeBallMode = true), 100_000_000.0)
+        val activeCfg = ModConfig(flipStyle = FlipStyle.ACTIVE, minHourlyVolume = 30.0)
         assertTrue(activeCfg.minHourlyVolume >= 15.0, "ACTIVE minHourlyVolume should be >= 15/hr, got ${activeCfg.minHourlyVolume}")
         val activeAnalysis = FlipScorer.analyzeFlips(snap, activeCfg, livePurse = 100_000_000.0)
         val activeIds = activeAnalysis.passingCandidates.map { it.itemId }
@@ -62,7 +61,7 @@ class ScoringEngineV2Test {
         assertTrue(FilterRejectionReason.BELOW_MIN_HOURLY_VOLUME in peridotReasons)
 
         // PASSIVE mode admits wide-margin slow items cleanly
-        val passiveCfg = PurseOptimizer.optimizeForPurse(ModConfig(flipStyle = FlipStyle.PASSIVE, fuckItWeBallMode = true), 100_000_000.0)
+        val passiveCfg = ModConfig(flipStyle = FlipStyle.PASSIVE, minHourlyVolume = 5.0)
         assertTrue(passiveCfg.minHourlyVolume <= 8.0)
         val passiveAnalysis = FlipScorer.analyzeFlips(snap, passiveCfg, livePurse = 100_000_000.0)
         val passiveIds = passiveAnalysis.passingCandidates.map { it.itemId }
@@ -379,9 +378,14 @@ class ScoringEngineV2Test {
             ),
         )
         val snap = MarketSnapshot("hypixel_bazaar_api", 10_000L, quotes.associateBy { it.itemId })
-        val cfg = PurseOptimizer.optimizeForPurse(
-            ModConfig(bazaarFlipperUpgrade = BazaarTaxTier.TIER_2, fuckItWeBallMode = true, flipStyle = FlipStyle.ACTIVE, flipSpeed = FlipSpeed.NORMAL, maxActiveOrders = 24),
-            100_000_000.0,
+        val cfg = ModConfig(
+            bazaarFlipperUpgrade = BazaarTaxTier.TIER_2,
+            flipStyle = FlipStyle.ACTIVE,
+            flipSpeed = FlipSpeed.NORMAL,
+            minHourlyVolume = 15.0,
+            estimatedFillShare = 0.20,
+            budgetFractionOfPurse = 0.25,
+            maxActiveOrders = 24,
         )
         val analysis = FlipScorer.analyzeFlips(snap, cfg, livePurse = 100_000_000.0)
         val byId = analysis.passingCandidates.associateBy { it.itemId }

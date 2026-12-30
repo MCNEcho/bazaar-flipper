@@ -278,6 +278,7 @@ class BazaarAutomationEngine(
     private var recentSellCancelAtMs: Long = 0L
     private var recentSellCancelItemName: String? = null
     private var customSellPriceSubmitted: Boolean = false
+    private var customSellPriceAttempts: Int = 0
     private var awaitingClaimCheck: AwaitingClaimCheck? = null
     private var relistAfterCancel: RelistRequest? = null
     private val activeOrderItemIds = LinkedHashSet<String>()
@@ -683,6 +684,7 @@ class BazaarAutomationEngine(
         recentSellCancelAtMs = 0L
         recentSellCancelItemName = null
         customSellPriceSubmitted = false
+        customSellPriceAttempts = 0
         awaitingClaimCheck = null
         relistAfterCancel = null
         stopLossHeldUntilMs.clear()
@@ -1043,6 +1045,7 @@ class BazaarAutomationEngine(
         recentSellCancelAtMs = 0L
         recentSellCancelItemName = null
         customSellPriceSubmitted = false
+        customSellPriceAttempts = 0
         awaitingClaimCheck = null
         relistAfterCancel = null
         confirmSellSuppressedUntilMs.clear()
@@ -1762,6 +1765,7 @@ class BazaarAutomationEngine(
                 Step.SELL_PRICE_SIGN -> {
                     val price = targetCustomPrice ?: return stop("Missing custom sell unit price")
                     customSellPriceSubmitted = true
+                    customSellPriceAttempts++
                     step = Step.SELL_CONFIRM
                     recordAction(now, cleanSign(formatPriceForSign(price), "Enter sell unit price"))
                 }
@@ -1864,6 +1868,15 @@ class BazaarAutomationEngine(
                 }
                 // Intentional per owner: Essence sell offers list all Essence of this type in the player's pouch
                 // (players who wish to keep personal Essence can exclude it via the blacklist).
+                if (targetCustomPrice != null && customSellPriceAttempts >= 1) {
+                    val slug = GuiBazaarMarketSource.normalizeItemId(targetItemName)
+                    confirmSellSuppressedUntilMs[slug] = now + MISSING_ORDER_SUPPRESS_SEC * 1_000L
+                    customSellPriceSubmitted = false
+                    customSellPriceAttempts = 0
+                    targetCustomPrice = null
+                    expectedReferencePrice = null
+                    return completeSubFlow("Custom sell price rejected back to item detail for $targetItemName; holding", screen)
+                }
                 customSellPriceSubmitted = false
                 step = Step.SELL_PICK_PRICE
                 val button = if (activeSellPartialRightClick) 1 else 0
@@ -1985,6 +1998,7 @@ class BazaarAutomationEngine(
                 activeSellItemIds.add(sellSlug)
                 activeOrderCountsByItem[sellSlug] = (activeOrderCountsByItem[sellSlug] ?: 0) + 1
                 if (recordedVol > 0.0) {
+                    activeOrderCoinsByItem[sellSlug] = (activeOrderCoinsByItem[sellSlug] ?: 0.0) + recordedVol
                     activeSellCoinsByItem[sellSlug] = (activeSellCoinsByItem[sellSlug] ?: 0.0) + recordedVol
                 }
                 publishOpenOrderCoins()
@@ -2713,6 +2727,7 @@ class BazaarAutomationEngine(
             targetQuantity = pending.quantity
             targetCustomPrice = safeSellPrice
             customSellPriceSubmitted = false
+            customSellPriceAttempts = 0
             expectedReferencePrice = safeSellPrice ?: if (staleData) {
                 null
             } else {
@@ -2730,7 +2745,6 @@ class BazaarAutomationEngine(
             }
             if (currentScreen != null && !pending.usePartialRightClick) {
                 BazaarScreenClassifier.findPlayerInventorySlot(currentScreen, pending.itemName)?.let { invSlot ->
-                    openedBzCommandSent = true
                     step = Step.ITEM_OPEN_SELL
                     return recordAction(
                         now,
@@ -2773,6 +2787,7 @@ class BazaarAutomationEngine(
                 targetQuantity = 0
                 targetCustomPrice = safeSellPrice
                 customSellPriceSubmitted = false
+                customSellPriceAttempts = 0
                 expectedReferencePrice = effectiveTargetSell
                 activeSellPartialRightClick = false
                 prepareNavigation()
@@ -2784,7 +2799,6 @@ class BazaarAutomationEngine(
                 }
                 if (currentScreen != null) {
                     BazaarScreenClassifier.findPlayerInventorySlot(currentScreen, targetItemName)?.let { invSlot ->
-                        openedBzCommandSent = true
                         step = Step.ITEM_OPEN_SELL
                         return recordAction(
                             now,
@@ -2929,6 +2943,7 @@ class BazaarAutomationEngine(
         pendingCancelDecision = null
         activeSellPartialRightClick = false
         customSellPriceSubmitted = false
+        customSellPriceAttempts = 0
         expectedExitSellPrice = null
         lastMessage = summary
 
@@ -3107,6 +3122,7 @@ class BazaarAutomationEngine(
         recentSellCancelAtMs = 0L
         recentSellCancelItemName = null
         customSellPriceSubmitted = false
+        customSellPriceAttempts = 0
         awaitingClaimCheck = null
         relistAfterCancel = null
         confirmSellSuppressedUntilMs.clear()

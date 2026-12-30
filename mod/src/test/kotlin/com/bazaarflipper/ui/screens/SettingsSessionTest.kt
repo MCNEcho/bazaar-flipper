@@ -47,7 +47,7 @@ class SettingsSessionTest {
 
         session.setValue(maxOrders, 10)
         assertEquals(2, session.undoCount)
-        assertTrue(session.categoryHasChanges(SettingCategory.ORDERS_AND_PROFIT))
+        assertTrue(session.categoryHasChanges(SettingCategory.GENERAL))
 
         // Undo -> reverts maxOrders only, clears redo when new edit happens
         assertNotNull(session.undo())
@@ -63,10 +63,10 @@ class SettingsSessionTest {
         // Reset single setting
         session.resetSetting(minMargin)
         assertEquals(initial.filters.minMarginCoins, session.currentConfig.filters.minMarginCoins, 1e-9)
-        assertTrue(session.categoryHasChanges(SettingCategory.ORDERS_AND_PROFIT))
+        assertTrue(session.categoryHasChanges(SettingCategory.GENERAL))
 
         // Reset category
-        session.resetCategory(SettingCategory.ORDERS_AND_PROFIT)
+        session.resetCategory(SettingCategory.GENERAL)
         assertEquals(initial.orders.maxActiveOrders, session.currentConfig.orders.maxActiveOrders)
 
         // Reset all + cancel revert

@@ -268,8 +268,7 @@ object FlipHudOverlay {
                 val syncSec = BazaarClientController.secondsUntilNextApiSync()
                 val out = ArrayList<Pair<String, Int>>(3)
                 out.add("${cfg.marketSourceMode}/$navShort • ${cfg.bazaarFlipperUpgrade.taxPercent}%" to palette.accent)
-                val ahSegment = if (cfg.auctionApiEnabled) " AH:${BazaarClientController.auctionCount()}" else ""
-                out.add("BZ:${BazaarClientController.bazaarCount()}$ahSegment • $ageText" to if (stale) palette.staleData else palette.mutedText)
+                out.add("BZ:${BazaarClientController.bazaarCount()} • $ageText" to if (stale) palette.staleData else palette.mutedText)
                 if (syncSec > 0 || samplePreview) {
                     val s = if (syncSec > 0) syncSec else 11
                     out.add("Next API sync in ${s}s" to palette.info)
