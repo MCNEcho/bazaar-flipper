@@ -244,15 +244,15 @@ class BazaarAutomationEngineTest {
         val done = engine.tick(remainingOnly, false)
         assertTrue(done is AutomationAction.Completed)
 
-        // Short click-throttle backoff via chat (~2s)
-        engine.startBuyOrder("Wheat", 10, null)
+        // Short click-throttle backoff via chat (~2s) — use distinct item because Wheat BUY is still active in fixture
+        assertEquals(null, engine.startBuyOrder("Carrot", 10, null))
         engine.onChatMessage("Slow down! Please wait a moment.")
         assertEquals(AutomationAction.None, engine.tick(null, false))
         nowMs += 2_100L
         assertTrue(engine.tick(null, false) is AutomationAction.SendCommand)
 
         // 1-minute "on cooldown" backoff via chat (62s) and clean resume
-        engine.startBuyOrder("Wheat", 10, null)
+        assertEquals(null, engine.startBuyOrder("Carrot", 10, null))
         engine.onChatMessage("Placing orders is on cooldown! Please wait a moment.")
         assertTrue(engine.status().cooldownRemainingSec >= 60)
         assertEquals(AutomationAction.None, engine.tick(null, false))

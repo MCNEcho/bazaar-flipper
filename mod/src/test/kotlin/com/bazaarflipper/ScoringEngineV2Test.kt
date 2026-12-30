@@ -47,7 +47,7 @@ class ScoringEngineV2Test {
         )
         val snap = MarketSnapshot("hypixel_bazaar_api", 10_000L, quotes.associateBy { it.itemId })
 
-        val activeCfg = PurseOptimizer.optimizeForPurse(ModConfig(flipStyle = FlipStyle.ACTIVE), 100_000_000.0)
+        val activeCfg = PurseOptimizer.optimizeForPurse(ModConfig(flipStyle = FlipStyle.ACTIVE, fuckItWeBallMode = true), 100_000_000.0)
         assertTrue(activeCfg.minHourlyVolume >= 35.0, "ACTIVE minHourlyVolume should be >= 35/hr, got ${activeCfg.minHourlyVolume}")
         val activeAnalysis = FlipScorer.analyzeFlips(snap, activeCfg, livePurse = 100_000_000.0)
         val activeIds = activeAnalysis.passingCandidates.map { it.itemId }
@@ -62,7 +62,7 @@ class ScoringEngineV2Test {
         assertTrue(FilterRejectionReason.BELOW_MIN_HOURLY_VOLUME in peridotReasons)
 
         // PASSIVE mode admits wide-margin slow items cleanly
-        val passiveCfg = PurseOptimizer.optimizeForPurse(ModConfig(flipStyle = FlipStyle.PASSIVE), 100_000_000.0)
+        val passiveCfg = PurseOptimizer.optimizeForPurse(ModConfig(flipStyle = FlipStyle.PASSIVE, fuckItWeBallMode = true), 100_000_000.0)
         assertTrue(passiveCfg.minHourlyVolume <= 8.0)
         val passiveAnalysis = FlipScorer.analyzeFlips(snap, passiveCfg, livePurse = 100_000_000.0)
         val passiveIds = passiveAnalysis.passingCandidates.map { it.itemId }
@@ -86,8 +86,8 @@ class ScoringEngineV2Test {
                 "BOOSTER_COOKIE": {
                   "product_id": "BOOSTER_COOKIE",
                   "buy_summary": [
-                    { "amount": 1, "pricePerUnit": 500000.0, "orders": 1 },
-                    { "amount": 40, "pricePerUnit": 300000.0, "orders": 6 }
+                    { "amount": 1, "pricePerUnit": 300000.0, "orders": 1 },
+                    { "amount": 40, "pricePerUnit": 500000.0, "orders": 6 }
                   ],
                   "sell_summary": [
                     { "amount": 25, "pricePerUnit": 280000.0, "orders": 4 },
@@ -95,7 +95,7 @@ class ScoringEngineV2Test {
                   ],
                   "quick_status": {
                     "productId": "BOOSTER_COOKIE",
-                    "buyPrice": 500000.0,
+                    "buyPrice": 300000.0,
                     "sellPrice": 280000.0,
                     "buyVolume": 500,
                     "sellVolume": 600,
@@ -112,15 +112,15 @@ class ScoringEngineV2Test {
         val snap = HypixelBazaarApiSource.parseBazaarResponse(json)
         val q = snap.quotes.getValue("BOOSTER_COOKIE")
         assertEquals(1735200000000L, q.capturedAtEpochMs)
-        assertEquals(500_000.0, q.sellOfferPrice, 1e-6)
-        assertEquals(300_000.0, q.secondSellOfferPrice!!, 1e-6)
+        assertEquals(300_000.0, q.sellOfferPrice, 1e-6)
+        assertEquals(500_000.0, q.secondSellOfferPrice!!, 1e-6)
         assertEquals(1L, q.topSellLevelUnits)
         assertEquals(1, q.topSellLevelOrders)
         assertEquals(280_000.0, q.buyOrderPrice, 1e-6)
         assertEquals(279_000.0, q.secondBuyOrderPrice!!, 1e-6)
         assertEquals(25L, q.topBuyLevelUnits)
         assertEquals(4, q.topBuyLevelOrders)
-        // Near-top within 1%: sell_summary [0]=280k (25u,4o) & [1]=279k (60u,7o) -> 11o/85u; buy_summary [0]=500k only -> 1o/1u
+        // Near-top within 1%: sell_summary [0]=280k (25u,4o) & [1]=279k (60u,7o) -> 11o/85u; buy_summary [0]=300k only -> 1o/1u
         assertEquals(11, q.nearTopBuyOrders)
         assertEquals(85L, q.nearTopBuyUnits)
         assertEquals(1, q.nearTopSellOrders)
@@ -134,17 +134,18 @@ class ScoringEngineV2Test {
         val thick = q.copy(topSellLevelUnits = 100L)
         assertNotNull(FlipScorer.evaluateQuote(thick, cfg))
 
-        // Thin buy-order cliff below 0.85x level-2 price is also rejected
-        val buyCliff = q.copy(
+        // Thin buy-order spike >1.15x level-2 price (sorted descending) is also rejected
+        val buySpike = q.copy(
             sellOfferPrice = 305_000.0,
+            secondSellOfferPrice = 306_000.0,
             topSellLevelUnits = 50L,
-            buyOrderPrice = 200_000.0,
-            secondBuyOrderPrice = 280_000.0,
+            buyOrderPrice = 280_000.0,
+            secondBuyOrderPrice = 200_000.0,
             topBuyLevelUnits = 2L,
         )
-        val cliffRej = FlipScorer.analyzeFlips(MarketSnapshot("test", 1L, mapOf("BOOSTER_COOKIE" to buyCliff)), cfg)
+        val spikeRej = FlipScorer.analyzeFlips(MarketSnapshot("test", 1L, mapOf("BOOSTER_COOKIE" to buySpike)), cfg)
             .rejectedQuotes.single()
-        assertTrue(FilterRejectionReason.MANIPULATED_SPREAD in cliffRej.allReasons)
+        assertTrue(FilterRejectionReason.MANIPULATED_SPREAD in spikeRej.allReasons)
     }
 
     @Test
@@ -380,7 +381,7 @@ class ScoringEngineV2Test {
         )
         val snap = MarketSnapshot("hypixel_bazaar_api", 10_000L, quotes.associateBy { it.itemId })
         val cfg = PurseOptimizer.optimizeForPurse(
-            ModConfig(bazaarFlipperUpgrade = BazaarTaxTier.TIER_2, flipStyle = FlipStyle.ACTIVE, flipSpeed = FlipSpeed.NORMAL, maxActiveOrders = 24),
+            ModConfig(bazaarFlipperUpgrade = BazaarTaxTier.TIER_2, fuckItWeBallMode = true, flipStyle = FlipStyle.ACTIVE, flipSpeed = FlipSpeed.NORMAL, maxActiveOrders = 24),
             100_000_000.0,
         )
         val analysis = FlipScorer.analyzeFlips(snap, cfg, livePurse = 100_000_000.0)

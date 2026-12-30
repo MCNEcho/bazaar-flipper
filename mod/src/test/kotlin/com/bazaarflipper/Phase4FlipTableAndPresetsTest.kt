@@ -133,10 +133,14 @@ class Phase4FlipTableAndPresetsTest {
         val lowVolWarn = ManipulationDetector.assess(clean, null, 10.0, 12.0, 25.0)!!
         assertEquals(ManipulationSeverity.LOW, lowVolWarn.severity)
 
-        // Level-1/Level-2 gap >= 10% flags warning
-        val gapQuote = clean.copy(sellOfferPrice = 12_500.0, secondSellOfferPrice = 11_000.0) // +13.6%
-        val gapWarn = ManipulationDetector.assess(gapQuote, null, 500.0, 12.0, 25.0)!!
-        assertTrue(gapWarn.reasons.any { it.contains("level 2") })
+        // Level-1/Level-2 gap >= 10% on properly sorted order books flags warning
+        val sellGapQuote = clean.copy(sellOfferPrice = 9_500.0, secondSellOfferPrice = 11_000.0) // -13.6% below level 2 (ascending)
+        val sellGapWarn = ManipulationDetector.assess(sellGapQuote, null, 500.0, 12.0, 25.0)!!
+        assertTrue(sellGapWarn.reasons.any { it.contains("level 2") })
+
+        val buyGapQuote = clean.copy(buyOrderPrice = 11_500.0, secondBuyOrderPrice = 10_000.0) // +15.0% above level 2 (descending)
+        val buyGapWarn = ManipulationDetector.assess(buyGapQuote, null, 500.0, 12.0, 25.0)!!
+        assertTrue(buyGapWarn.reasons.any { it.contains("level 2") })
 
         // excludeManipulatedFlips=false keeps with warning badge & real scoreFormulaSummary; true rejects!
         val cfg = ModConfig(minMarginCoins = 0.0, minMarginPercent = 0.0, minHourlyVolume = 1.0, minEstimatedProfitPerHour = 0.0, manipulationDeviationPercent = 12.0, manipulationMinVolume = 25.0)

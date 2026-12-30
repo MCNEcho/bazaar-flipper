@@ -133,11 +133,16 @@ object BazaarClientController {
         cancelSuppressSecProvider = { BazaarFlipperClient.config.cancelSuppressSec },
         marketTopPriceProvider = { side, itemName ->
             val snap = if (::hybridSource.isInitialized) hybridSource.latestSnapshot() else null
-            val normId = GuiBazaarMarketSource.normalizeItemId(itemName)
-            val q = snap?.quotes?.get(normId) ?: snap?.quotes?.values?.firstOrNull {
-                it.displayName.equals(itemName, ignoreCase = true)
+            val staleThreshold = BazaarFlipperClient.appConfig.dataSource.staleDataThresholdSec
+            if (snap == null || snap.isStale(staleThresholdSec = staleThreshold)) {
+                null
+            } else {
+                val normId = GuiBazaarMarketSource.normalizeItemId(itemName)
+                val q = snap.quotes[normId] ?: snap.quotes.values.firstOrNull {
+                    it.displayName.equals(itemName, ignoreCase = true)
+                }
+                if (q == null) null else if (side.equals("BUY", ignoreCase = true)) q.buyOrderPrice else q.sellOfferPrice
             }
-            if (q == null) null else if (side.equals("BUY", ignoreCase = true)) q.buyOrderPrice else q.sellOfferPrice
         },
         heldSellItemProvider = { cachedHeldSellItem },
         dailyLimitRemainingProvider = {
@@ -147,6 +152,18 @@ object BazaarClientController {
         maxRelistLossPercentProvider = { BazaarFlipperClient.config.maxRelistLossPercent },
         maxActiveOrdersPerItemProvider = { BazaarFlipperClient.config.maxActiveOrdersPerItem },
         maxSingleItemPursePercentProvider = { BazaarFlipperClient.config.maxSingleItemPursePercent },
+        maxPricePerItemProvider = { BazaarFlipperClient.config.maxPricePerItem },
+        orderSizeLimitProvider = { BazaarFlipperClient.config.orderSizeLimit },
+        marketDataStaleProvider = {
+            if (!::hybridSource.isInitialized) {
+                true
+            } else {
+                val snap = hybridSource.latestSnapshot()
+                snap == null || snap.isStale(
+                    staleThresholdSec = BazaarFlipperClient.appConfig.dataSource.staleDataThresholdSec,
+                )
+            }
+        },
         itemCostBasisProvider = { name -> profitLedger.positionFor(name)?.averageUnitCost },
         inventoryItemCountProvider = { name -> countInventoryItems(Minecraft.getInstance(), name) },
         onNotification = { level, msg ->
@@ -221,18 +238,46 @@ object BazaarClientController {
         client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] ${aborted.reason}"))
     }
 
+    internal enum class ContainerKeyAction {
+        EMERGENCY_STOP,
+        TOGGLE_FLIPPING,
+        TOGGLE_PAUSE,
+        NONE,
+    }
+
+    internal fun resolveContainerKeyAction(
+        matchesEmergencyStop: Boolean,
+        matchesToggleFlipping: Boolean,
+        matchesPauseFlipping: Boolean,
+    ): ContainerKeyAction = when {
+        matchesEmergencyStop -> ContainerKeyAction.EMERGENCY_STOP
+        matchesToggleFlipping -> ContainerKeyAction.TOGGLE_FLIPPING
+        matchesPauseFlipping -> ContainerKeyAction.TOGGLE_PAUSE
+        else -> ContainerKeyAction.NONE
+    }
+
     fun handleContainerKeyEvent(client: Minecraft, event: KeyEvent): Boolean {
         if (!registered) return false
-        return when {
-            toggleFlippingKey.matches(event) -> {
+        return when (
+            resolveContainerKeyAction(
+                matchesEmergencyStop = emergencyStopKey.matches(event),
+                matchesToggleFlipping = toggleFlippingKey.matches(event),
+                matchesPauseFlipping = pauseFlippingKey.matches(event),
+            )
+        ) {
+            ContainerKeyAction.EMERGENCY_STOP -> {
+                emergencyStopFromAnyScreen(client)
+                true
+            }
+            ContainerKeyAction.TOGGLE_FLIPPING -> {
                 toggleFlippingFromAnyScreen(client)
                 true
             }
-            pauseFlippingKey.matches(event) -> {
+            ContainerKeyAction.TOGGLE_PAUSE -> {
                 togglePauseFromAnyScreen(client)
                 true
             }
-            else -> false
+            ContainerKeyAction.NONE -> false
         }
     }
 
@@ -375,6 +420,9 @@ object BazaarClientController {
         ClientReceiveMessageEvents.GAME.register { message, overlay ->
             if (!overlay) {
                 val text = TextSanitizer.vanillaChatText(message.string)
+                if (ServerSafetyDetector.isPlayerChatMessage(text)) {
+                    return@register
+                }
                 if (ServerSafetyDetector.detectPauseReason(text) != null ||
                     text.contains("Bazaar", ignoreCase = true) ||
                     text.contains("order", ignoreCase = true) ||
@@ -633,13 +681,14 @@ object BazaarClientController {
             append(" | purse=").append(purseText)
             append(" | tax=").append(cfg.bazaarFlipperUpgrade).append(" (").append(cfg.bazaarFlipperUpgrade.taxPercent).append("%)")
             append(" | BZ=").append(bazaarCount())
-            append(" | AH=").append(auctionCount())
+            if (cfg.auctionApiEnabled) append(" | AH=").append(auctionCount())
             append(" | flips=").append(analysis?.knownPassedCount ?: 0)
             append(" | needsVol=").append(analysis?.needsVolume?.size ?: 0)
             append(" | freeSlots=").append(cachedFreeSlots)
             if (cachedFreeSlots <= 0) append(" (Inventory full)")
             append(" | auto=").append(auto.mode).append('/').append(auto.step)
             if (auto.paused) append(" | PAUSED")
+            if (auto.marketDataStale) append(" | STALE_DATA")
             if (auto.thinkRemainingSec > 0) append(" | think=").append(auto.thinkRemainingSec).append('s')
             if (auto.cooldownRemainingSec > 0) append(" | cooldown=").append(auto.cooldownRemainingSec).append('s')
             if (auto.dailyLimitPaused) append(" | DAILY_LIMIT_REACHED")
@@ -726,11 +775,13 @@ object BazaarClientController {
     private fun cmdApiRefresh(source: FabricClientCommandSource): Int {
         coflnetSource?.requestRefresh()
         bazaarApiSource.requestRefresh()
-        if (BazaarFlipperClient.config.auctionApiEnabled) {
+        val ahEnabled = BazaarFlipperClient.config.auctionApiEnabled
+        if (ahEnabled) {
             auctionApiSource.requestRefresh()
         }
-        ModTelemetry.info("api", "Manual API refresh requested (Coflnet + Bazaar + AH)")
-        source.sendFeedback(Component.literal("[BazaarFlipper] Refreshing Coflnet + Bazaar + Auction House APIs..."))
+        val label = if (ahEnabled) "Coflnet + Bazaar + Auction House" else "Coflnet + Bazaar"
+        ModTelemetry.info("api", "Manual API refresh requested ($label)")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Refreshing $label APIs..."))
         return Command.SINGLE_SUCCESS
     }
 

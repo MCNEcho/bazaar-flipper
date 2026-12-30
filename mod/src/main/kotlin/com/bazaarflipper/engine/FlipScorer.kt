@@ -32,6 +32,7 @@ enum class FilterRejectionReason(val description: String) {
     SLOW_SELL_LIQUIDITY("Sell-offer liquidity too slow (Sell Trap) or exceeds FlipStyle fill-time/round-trip limit"),
     BELOW_MIN_ESTIMATED_PROFIT_PER_HOUR("Estimated profit/hr below minEstimatedProfitPerHour"),
     EXCEEDS_MAX_SPREAD_RATIO("Sell-offer / buy-order ratio exceeds maxSpreadRatio"),
+    EXCEEDS_MAX_PRICE_PER_ITEM("Entry buy price exceeds maxPricePerItem"),
     BELOW_MIN_ORDER_COUNT("Active buy or sell order count below minOrderCount"),
     ZERO_RECOMMENDED_QUANTITY("Recommended order quantity <= 0 (budget too small)"),
 }
@@ -393,6 +394,7 @@ object FlipScorer {
         val realisticBuyRatePerHr: Double? = buyVolumePerHour?.let { if (it > 0.0) (it * buyCompShare) / buyWallFactor else 0.0 }
         val realisticSellRatePerHr: Double? = sellVolumePerHour?.let { if (it > 0.0) (it * sellCompShare) / sellWallFactor else 0.0 }
 
+        val maxOrderQtyLimit = config.orderSizeLimit.coerceIn(1, MAX_ORDER_QUANTITY).toDouble()
         val budgetCap = if (entryBuyPrice > 0.0) floor(effectiveOrderBudget / entryBuyPrice) else 0.0
         val baseRecommendedQuantity = if (effectiveHourlyVolume != null && realisticBuyRatePerHr != null && realisticSellRatePerHr != null) {
             val volumeCap = max(1.0, floor(effectiveHourlyVolume * config.estimatedFillShare))
@@ -412,9 +414,9 @@ object FlipScorer {
                 1.0
             }
             val styleTimeCap = max(1.0, min(sideSellTimeCap, rtTimeCap))
-            min(min(min(budgetCap, volumeCap), styleTimeCap), MAX_ORDER_QUANTITY.toDouble()).toInt()
+            min(min(min(budgetCap, volumeCap), styleTimeCap), maxOrderQtyLimit).toInt()
         } else {
-            min(budgetCap, MAX_ORDER_QUANTITY.toDouble()).toInt()
+            min(budgetCap, maxOrderQtyLimit).toInt()
         }
         val recommendedQuantity = if (freeInventorySlots != null) {
             val invCap = ItemStackLimits.maxUnitsForFreeSlots(freeInventorySlots, quote.displayName, quote.itemId)
@@ -532,16 +534,21 @@ object FlipScorer {
         if (config.excludeManipulatedFlips && manipWarning != null) {
             reasons.add(FilterRejectionReason.MANIPULATED_EXCLUDED)
         }
+        // Sell offers are sorted ascending (sellOfferPrice <= secondSellOfferPrice);
+        // buy orders are sorted descending (buyOrderPrice >= secondBuyOrderPrice).
         val thinSellSpike = quote.secondSellOfferPrice != null &&
             quote.secondSellOfferPrice > 0.0 &&
-            sellOfferPrice > quote.secondSellOfferPrice * 1.15 &&
+            sellOfferPrice < quote.secondSellOfferPrice * 0.85 &&
             (quote.topSellLevelUnits == null || quote.topSellLevelUnits <= max(5L, ((sellVolumePerHour ?: 0.0) * 0.02).toLong()))
         val thinBuySpike = quote.secondBuyOrderPrice != null &&
             quote.secondBuyOrderPrice > 0.0 &&
-            buyOrderPrice < quote.secondBuyOrderPrice * 0.85 &&
+            buyOrderPrice > quote.secondBuyOrderPrice * 1.15 &&
             (quote.topBuyLevelUnits == null || quote.topBuyLevelUnits <= max(5L, ((buyVolumePerHour ?: 0.0) * 0.02).toLong()))
         if (thinSellSpike || thinBuySpike) {
             reasons.add(FilterRejectionReason.MANIPULATED_SPREAD)
+        }
+        if (config.maxPricePerItem.isFinite() && config.maxPricePerItem > 0.0 && entryBuyPrice > config.maxPricePerItem) {
+            reasons.add(FilterRejectionReason.EXCEEDS_MAX_PRICE_PER_ITEM)
         }
         if (entryBuyPrice <= 0.0 || exitSellPrice <= entryBuyPrice) {
             reasons.add(FilterRejectionReason.NON_POSITIVE_SPREAD)
