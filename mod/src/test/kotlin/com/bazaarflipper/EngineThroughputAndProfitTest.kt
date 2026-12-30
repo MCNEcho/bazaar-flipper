@@ -193,7 +193,8 @@ class EngineThroughputAndProfitTest {
             pricePerUnit = 400.0,
             isFilled = true,
             rawTitle = "BUY Enchanted Wheat",
-            lore = listOf("Filled: 10/10 (100%)"),
+            lore = listOf("Filled: 10/10 100%!", "You have 10 items to claim!"),
+            unclaimedItems = 10,
         )
         val activeOther = ActiveOrderEntry(
             slotIndex = 20,
@@ -255,17 +256,25 @@ class EngineThroughputAndProfitTest {
         assertTrue(flipSign.text.isNotBlank())
         nowMs += 100L
         assertEquals(13, (engine.tick(confirmSell, false) as AutomationAction.ClickSlot).slotIndex)
-        assertEquals(10L, ledger.positionFor("Enchanted Wheat")?.quantity)
+        engine.onChatMessage("[Bazaar] Order Flipped!")
+        // Pending Flip Order BUY fill is recorded once loaded Manage Orders confirms the BUY order is gone!
+        assertEquals(null, ledger.positionFor("Enchanted Wheat"))
 
-        // 2. After Flip Order completes with slots still open, chains straight to Jacob's Ticket BUY (skipping redundant Manage Orders)!
+        // 2. After Flip Order completes on loaded Manage Orders, BUY fill is recorded and chains straight to Jacob's Ticket BUY!
         nowMs += 100L
         val closeToBuy = engine.tick(manageWithFilled.copy(activeOrders = listOf(activeOther)), false)
+        assertEquals(10L, ledger.positionFor("Enchanted Wheat")?.quantity)
         assertTrue(closeToBuy is AutomationAction.CloseScreen)
         assertTrue("GRIFFIN_FEATHER" in passedExcludedIds)
         assertTrue(engine.lastMessage.contains("Jacob's Ticket"))
 
         // 3. Partial-fill collect -> Right-click (button=1) on Create Sell Offer (slot 16)!
-        val partialBuy = activeOther.copy(filledAmount = 2, itemName = "Enchanted Wheat")
+        val partialBuy = activeOther.copy(
+            filledAmount = 2,
+            itemName = "Enchanted Wheat",
+            lore = listOf("Order amount: 5x", "Filled: 2/5 40%", "You have 2 items to claim!"),
+            unclaimedItems = 2,
+        )
         val partialOpts = orderOptionsUnflippable.copy(orderOptionCollectSlot = 14, orderOptionCancelSlot = 11)
         engine.startSellThemOff()
         assertEquals(AutomationMode.SELL_THEM_OFF, engine.mode)

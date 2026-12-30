@@ -129,6 +129,7 @@ class BazaarAutomationEngine(
     private val maxPricePerItemProvider: () -> Double = { 0.0 },
     private val orderSizeLimitProvider: () -> Int = { MAX_ORDER_QTY },
     private val marketDataStaleProvider: () -> Boolean = { false },
+    private val itemQuoteFreshProvider: (itemName: String) -> Boolean = { true },
     private val itemCostBasisProvider: (itemName: String) -> Double? = { null },
     private val inventoryItemCountProvider: ((itemName: String) -> Int)? = null,
     private val onNotification: (level: String, message: String) -> Unit = { _, _ -> },
@@ -162,14 +163,14 @@ class BazaarAutomationEngine(
         val recordedAtMs: Long,
     )
 
-    private data class OrderFillTrackKey(
+    private data class ClaimOrderSignature(
         val side: String,
         val itemSlug: String,
         val orderAmount: Int?,
         val pricePerUnit: Double?,
     ) {
         companion object {
-            fun from(entry: ActiveOrderEntry): OrderFillTrackKey = OrderFillTrackKey(
+            fun from(entry: ActiveOrderEntry): ClaimOrderSignature = ClaimOrderSignature(
                 side = entry.side.uppercase(Locale.ROOT),
                 itemSlug = GuiBazaarMarketSource.normalizeItemId(entry.itemName),
                 orderAmount = entry.orderAmount,
@@ -178,21 +179,41 @@ class BazaarAutomationEngine(
         }
     }
 
-    private data class OrderFillRecord(
-        var recordedQty: Int,
-        var missingSweeps: Int = 0,
+    private data class PendingClaimItem(
+        val signature: ClaimOrderSignature,
+        val side: String,
+        val itemName: String,
+        val pricePerUnit: Double,
+        val unclaimedUnits: Int,
+        val totalUnclaimedForSignature: Int,
+        val isFullFill: Boolean,
+        val queueInventorySellAfterClaim: Boolean,
+        val usePartialRightClick: Boolean,
+        val beforeInventoryCount: Int?,
+        val clickedAtMs: Long,
     )
 
-    private data class PendingSubmitRollback(
+    private data class PendingSubmitVerification(
         val side: String,
         val itemName: String,
         val slug: String,
+        val quantity: Int,
+        val customPrice: Double?,
+        val expectedRefPrice: Double?,
+        val expectedExitPrice: Double?,
+        val usePartialRightClick: Boolean,
         val recordedVolumeCoins: Double,
         val addedOrderCoins: Double,
         val incrementedActiveOrders: Boolean,
         val wasInOrderIds: Boolean,
         val wasInSideIds: Boolean,
+        val wasWaitingForFlip: Boolean,
         val previousTrackedOrder: TrackedOrder?,
+        val expectedCountAfterPlace: Int,
+        val confirmClickedAtMs: Long,
+        val retryCount: Int = 0,
+        var confirmedBySuccessChat: Boolean = false,
+        var needsManageVerify: Boolean = false,
     )
 
     companion object {
@@ -200,13 +221,13 @@ class BazaarAutomationEngine(
         const val DEFAULT_COOLDOWN_BACKOFF_MS = 3_000L
         const val ONE_MINUTE_COOLDOWN_BACKOFF_MS = 62_000L
         const val ORDER_TRANSACTION_DELAY_MS = 1_100L
+        const val CONFIRM_WAIT_TIMEOUT_MS = 3_000L
         const val SACKS_VERIFY_TIMEOUT_MS = 1_500L
         const val LAG_BACKOFF_MS = 5_000L
         const val STOP_LOSS_HOLD_MS = 120_000L
         const val MAX_ORDER_QTY = 71_680
         const val MAX_CONSECUTIVE_CONFIRM_SKIPS = 5
         const val CONFIRM_BUDGET_HEADROOM = 0.98
-        const val EMPTY_FRAME_PRUNE_THRESHOLD = 2
         private val COOLDOWN_MIN_REGEX = Regex("""(\d+)\s*(?:min|minute|minutes|m)\b""", RegexOption.IGNORE_CASE)
         private val COOLDOWN_SEC_REGEX = Regex("""(\d+)\s*(?:sec|second|seconds|s)\b""", RegexOption.IGNORE_CASE)
         private val FLIP_TOP_OFFER_REGEX = Regex(
@@ -215,6 +236,10 @@ class BazaarAutomationEngine(
         )
         private val DAILY_LIMIT_SERVER_REGEX = Regex(
             """^(?:\[bazaar\]\s*)?(?:you(?:'ve|\s+have)?\s+reached\s+(?:the|your)\s+daily\s+(?:bazaar\s+)?limit|daily\s+bazaar\s+limit\s+reached|you\s+cannot\s+.*daily\s+(?:bazaar\s+)?limit)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val ORDER_SETUP_SUCCESS_REGEX = Regex(
+            """^(?:\[bazaar\]\s*)?(?:buy\s+order\s+setup|sell\s+offer\s+setup|order\s+flipped)\b""",
             RegexOption.IGNORE_CASE,
         )
 
@@ -290,6 +315,7 @@ class BazaarAutomationEngine(
     private val activeBuyItemIds = LinkedHashSet<String>()
     private val activeSellItemIds = LinkedHashSet<String>()
     private val activeOrderCountsByItem = LinkedHashMap<String, Int>()
+    private val activeSideItemCounts = LinkedHashMap<Pair<String, String>, Int>()
     private val activeOrderCoinsByItem = LinkedHashMap<String, Double>()
     private val stopLossHeldUntilMs = LinkedHashMap<String, Long>()
     private val pendingSellItems = ArrayDeque<PendingSellItem>()
@@ -299,10 +325,14 @@ class BazaarAutomationEngine(
     private var pendingInventorySellItem: String? = null
     private var consecutiveCooldownWarnings: Int = 0
     private var consecutiveConfirmSkips: Int = 0
+    private var currentSubmitRetryCount: Int = 0
     private var dailyLimitHitUtcDate: String? = null
-    private val recordedFillProgress = LinkedHashMap<OrderFillTrackKey, OrderFillRecord>()
+    private var pendingClaims: List<PendingClaimItem> = emptyList()
+    private var lastManageOrdersActiveOrders: List<ActiveOrderEntry> = emptyList()
     private val confirmSellSuppressedUntilMs = LinkedHashMap<String, Long>()
-    private var pendingSubmitRollback: PendingSubmitRollback? = null
+    private var pendingSubmitVerification: PendingSubmitVerification? = null
+    private var pendingChatSkipSide: String? = null
+    private var pendingChatSkipReason: String? = null
     private var confirmClicked: Boolean = false
     private var paused: Boolean = false
     private var thinkUntilMs: Long = 0L
@@ -360,6 +390,11 @@ class BazaarAutomationEngine(
     fun isPaused(): Boolean = paused
 
     fun activeSellItemIds(): Set<String> = LinkedHashSet(activeSellItemIds)
+
+    fun isSellTemporarilyBlocked(itemName: String): Boolean {
+        val now = clockMs()
+        return isStopLossHeld(itemName, now) || isConfirmSellSuppressed(itemName, now)
+    }
 
     fun isUrgentFillPending(): Boolean = urgentFillPending
 
@@ -570,9 +605,12 @@ class BazaarAutomationEngine(
         pendingInventoryCheck = null
         relistAfterCancel = null
         stopLossHeldUntilMs.clear()
-        recordedFillProgress.clear()
+        pendingClaims = emptyList()
+        lastManageOrdersActiveOrders = emptyList()
         confirmSellSuppressedUntilMs.clear()
-        pendingSubmitRollback = null
+        pendingSubmitVerification = null
+        pendingChatSkipSide = null
+        pendingChatSkipReason = null
         confirmClicked = false
         dailyLimitHitUtcDate = null
         pendingSellItems.clear()
@@ -585,6 +623,7 @@ class BazaarAutomationEngine(
         expectedExitSellPrice = null
         consecutiveCooldownWarnings = 0
         consecutiveConfirmSkips = 0
+        currentSubmitRetryCount = 0
         paused = false
         thinkUntilMs = 0L
         menuRoute = emptyList()
@@ -615,6 +654,10 @@ class BazaarAutomationEngine(
             }
             return
         }
+        if (ORDER_SETUP_SUCCESS_REGEX.containsMatchIn(clean)) {
+            pendingSubmitVerification?.let { it.confirmedBySuccessChat = true }
+            return
+        }
         if (DAILY_LIMIT_SERVER_REGEX.containsMatchIn(clean)) {
             dailyLimitHitUtcDate = utcDateString(now)
             lastMessage = "Paused: Daily Bazaar limit reached"
@@ -623,6 +666,9 @@ class BazaarAutomationEngine(
         if (lower.contains("too laggy to use the bazaar") || lower.contains("too laggy") || lower.contains("escrow")) {
             backoffUntilMs = maxOf(backoffUntilMs, now + LAG_BACKOFF_MS)
             lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
+            if (confirmClicked) {
+                pendingSubmitVerification?.needsManageVerify = true
+            }
             lastMessage = "Bazaar lag/escrow backoff (${LAG_BACKOFF_MS / 1_000L}s)"
             return
         }
@@ -658,14 +704,31 @@ class BazaarAutomationEngine(
             }
             backoffUntilMs = now + delayMs
             lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
+            if (confirmClicked) {
+                pendingSubmitVerification?.needsManageVerify = true
+            }
             lastMessage = "Cooldown backoff (${(delayMs + 999L) / 1_000L}s)"
-        } else if (lower.contains("not enough coins") || lower.contains("cannot afford")) {
+        } else if (lower.contains("not enough coins") ||
+            lower.contains("do not have enough coins") ||
+            lower.contains("don't have enough coins") ||
+            lower.contains("cannot afford")
+        ) {
+            val pending = pendingSubmitVerification
+            if (pending != null) {
+                rollbackPendingSubmit()
+                if (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) {
+                    pendingChatSkipSide = pending.side
+                    pendingChatSkipReason = "Server rejected order: $clean"
+                    lastProgressAtMs = now
+                    return
+                }
+            }
             if (mode == AutomationMode.BUY_ORDER || mode == AutomationMode.SELL_OFFER) {
                 stop("Server rejected order: $clean")
             } else {
-                backoffUntilMs = now + cooldownBackoffMs
+                pendingChatSkipSide = "BUY"
+                pendingChatSkipReason = "Server rejected order: $clean"
                 lastProgressAtMs = now
-                lastMessage = "Paused: $clean"
             }
         }
     }
@@ -713,6 +776,14 @@ class BazaarAutomationEngine(
             return stop("Stuck timeout in $mode/$step")
         }
 
+        val chatSkipReason = pendingChatSkipReason
+        if (chatSkipReason != null) {
+            val chatSkipSide = pendingChatSkipSide ?: "BUY"
+            pendingChatSkipReason = null
+            pendingChatSkipSide = null
+            return handleConfirmFailure(chatSkipSide, chatSkipReason, now)
+        }
+
         if (screen != null && screen.kind == BazaarScreenKind.CONFIRM_WARNING) {
             if (screen.warningReadyToConfirm) {
                 return recordAction(
@@ -722,6 +793,11 @@ class BazaarAutomationEngine(
             }
             lastProgressAtMs = now
             return AutomationAction.None
+        }
+
+        val pendingVerify = pendingSubmitVerification
+        if (pendingVerify != null && pendingVerify.needsManageVerify) {
+            return tickVerifyPendingSubmit(now, screen, pendingVerify)
         }
 
         if (mode == AutomationMode.SWITCH_ADVANCED) {
@@ -774,14 +850,17 @@ class BazaarAutomationEngine(
         pendingFlipRecord = null
         pendingInventoryCheck = null
         relistAfterCancel = null
-        recordedFillProgress.clear()
+        pendingClaims = emptyList()
         confirmSellSuppressedUntilMs.clear()
-        pendingSubmitRollback = null
+        pendingSubmitVerification = null
+        pendingChatSkipSide = null
+        pendingChatSkipReason = null
         confirmClicked = false
         activeSellPartialRightClick = false
         waitingForFlipResult = false
         consecutiveCooldownWarnings = 0
         consecutiveConfirmSkips = 0
+        currentSubmitRetryCount = 0
         switchedFromMainCategory = false
         openedBzCommandSent = false
         submitSent = false
@@ -1000,16 +1079,21 @@ class BazaarAutomationEngine(
         consecutiveConfirmSkips++
         val suppressSec = cancelSuppressSecProvider().coerceAtLeast(10L)
         if (targetItemName.isNotBlank()) {
-            orderTracker.recordCancelled(
+            orderTracker.suppress(
                 side = side,
                 itemName = targetItemName,
-                cancelSuppressSec = suppressSec,
+                suppressSec = suppressSec,
                 nowMs = now,
-                decision = null,
             )
             if (side.equals("SELL", ignoreCase = true)) {
-                confirmSellSuppressedUntilMs[GuiBazaarMarketSource.normalizeItemId(targetItemName)] =
-                    now + suppressSec * 1_000L
+                val slug = GuiBazaarMarketSource.normalizeItemId(targetItemName)
+                confirmSellSuppressedUntilMs[slug] = now + suppressSec * 1_000L
+                enqueuePendingSell(
+                    itemName = targetItemName,
+                    quantity = targetQuantity.coerceAtLeast(1),
+                    usePartialRightClick = activeSellPartialRightClick,
+                    highPriority = false,
+                )
             }
         }
         onNotification(
@@ -1024,7 +1108,7 @@ class BazaarAutomationEngine(
         }
         submitSent = false
         confirmClicked = false
-        pendingSubmitRollback = null
+        pendingSubmitVerification = null
         openedBzCommandSent = false
         pendingFlipRecord = null
         waitingForFlipResult = false
@@ -1032,6 +1116,7 @@ class BazaarAutomationEngine(
         targetCustomPrice = null
         expectedReferencePrice = null
         expectedExitSellPrice = null
+        currentSubmitRetryCount = 0
         autoNextMode = AutomationMode.MANAGE_ORDERS
         step = Step.OPEN_MANAGE
         lastProgressAtMs = now
@@ -1040,10 +1125,11 @@ class BazaarAutomationEngine(
     }
 
     private fun rollbackPendingSubmit() {
-        val rb = pendingSubmitRollback ?: return
-        pendingSubmitRollback = null
+        val rb = pendingSubmitVerification ?: return
+        pendingSubmitVerification = null
         submitSent = false
         confirmClicked = false
+        waitingForFlipResult = rb.wasWaitingForFlip
         step = if (rb.side == "BUY") Step.BUY_CONFIRM else Step.SELL_CONFIRM
         if (rb.incrementedActiveOrders) {
             activeOrdersCount = (activeOrdersCount - 1).coerceAtLeast(0)
@@ -1053,6 +1139,13 @@ class BazaarAutomationEngine(
             activeOrderCountsByItem.remove(rb.slug)
         } else {
             activeOrderCountsByItem[rb.slug] = prevCount - 1
+        }
+        val sideKey = rb.side to rb.slug
+        val prevSideCount = activeSideItemCounts[sideKey] ?: 0
+        if (prevSideCount <= 1) {
+            activeSideItemCounts.remove(sideKey)
+        } else {
+            activeSideItemCounts[sideKey] = prevSideCount - 1
         }
         if (rb.addedOrderCoins > 0.0) {
             val remainingCoins = (activeOrderCoinsByItem[rb.slug] ?: 0.0) - rb.addedOrderCoins
@@ -1078,9 +1171,107 @@ class BazaarAutomationEngine(
         }
     }
 
-    private fun clearFillProgressFor(side: String, slug: String) {
-        val upperSide = side.uppercase(Locale.ROOT)
-        recordedFillProgress.keys.removeAll { it.side == upperSide && it.itemSlug == slug }
+    private fun tickVerifyPendingSubmit(
+        now: Long,
+        screen: ClassifiedBazaarScreen?,
+        pending: PendingSubmitVerification,
+    ): AutomationAction {
+        if (screen == null) {
+            if (!openedBzCommandSent) {
+                openedBzCommandSent = true
+                return recordAction(now, sendCleanCommand("bz"))
+            }
+            return AutomationAction.None
+        }
+        return when (screen.kind) {
+            BazaarScreenKind.MAIN_CATEGORY,
+            BazaarScreenKind.ITEM_DETAIL,
+            BazaarScreenKind.SEARCH_RESULTS -> {
+                val slot = screen.manageOrdersSlot
+                if (slot != null) {
+                    step = Step.INSPECT_MANAGE
+                    recordAction(now, AutomationAction.ClickSlot(screen.containerId, slot, reason = "Verify pending ${pending.side} in Manage Orders"))
+                } else {
+                    openedBzCommandSent = false
+                    recordAction(now, AutomationAction.CloseScreen)
+                }
+            }
+            BazaarScreenKind.MANAGE_ORDERS -> {
+                if (!screen.isManageOrdersLoaded) {
+                    return AutomationAction.None
+                }
+                val liveSideCount = screen.activeOrders.count {
+                    it.side.equals(pending.side, ignoreCase = true) &&
+                        GuiBazaarMarketSource.normalizeItemId(it.itemName) == pending.slug
+                }
+                if (liveSideCount >= pending.expectedCountAfterPlace) {
+                    pendingSubmitVerification = null
+                    confirmClicked = false
+                    submitSent = false
+                    consecutiveConfirmSkips = 0
+                    currentSubmitRetryCount = 0
+                    if (mode == AutomationMode.BUY_ORDER || mode == AutomationMode.SELL_OFFER) {
+                        return finish("Verified ${pending.side.lowercase(Locale.ROOT)} order placed: ${pending.itemName}")
+                    }
+                    autoNextMode = AutomationMode.MANAGE_ORDERS
+                    step = Step.INSPECT_MANAGE
+                    lastMessage = "Verified ${pending.side} ${pending.itemName} in Manage Orders"
+                    return tickManageOrders(now, screen)
+                }
+                // Order is NOT present in Manage Orders -> roll back and retry safely!
+                rollbackPendingSubmit()
+                if (pending.wasWaitingForFlip) {
+                    waitingForFlipResult = false
+                    pendingFlipRecord = null
+                    if (pending.retryCount >= 1) {
+                        flipFallbackItemIds.add(pending.slug)
+                    }
+                    autoNextMode = AutomationMode.MANAGE_ORDERS
+                    step = Step.INSPECT_MANAGE
+                    lastProgressAtMs = now
+                    lastMessage = "Flip Order ${pending.itemName} missing in Manage Orders; rolled back"
+                    return tickManageOrders(now, screen)
+                }
+                if (pending.retryCount >= 1) {
+                    return handleConfirmFailure(
+                        pending.side,
+                        "Order ${pending.side} ${pending.itemName} missing from Manage Orders after retry",
+                        now,
+                    )
+                }
+                targetItemName = pending.itemName
+                targetQuantity = pending.quantity
+                targetCustomPrice = pending.customPrice
+                expectedReferencePrice = pending.expectedRefPrice
+                expectedExitSellPrice = pending.expectedExitPrice
+                activeSellPartialRightClick = pending.usePartialRightClick
+                currentSubmitRetryCount = pending.retryCount + 1
+                openedBzCommandSent = false
+                if (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) {
+                    autoNextMode = if (pending.side == "BUY") AutomationMode.BUY_ORDER else AutomationMode.SELL_OFFER
+                }
+                prepareNavigation()
+                lastProgressAtMs = now
+                lastMessage = "Order ${pending.side} ${pending.itemName} not placed; rolled back and retrying"
+                recordAction(now, AutomationAction.CloseScreen)
+            }
+            else -> {
+                openedBzCommandSent = false
+                recordAction(now, AutomationAction.CloseScreen)
+            }
+        }
+    }
+
+    private fun handleSubmittedScreenClosed(now: Long, summary: String, currentScreen: ClassifiedBazaarScreen? = null): AutomationAction {
+        val pending = pendingSubmitVerification
+        if (pending != null && !pending.confirmedBySuccessChat) {
+            pending.needsManageVerify = true
+            openedBzCommandSent = false
+            lastProgressAtMs = now
+            lastMessage = "Verifying ${pending.side} ${pending.itemName} in Manage Orders"
+            return tickVerifyPendingSubmit(now, currentScreen, pending)
+        }
+        return completeSubFlow(summary, currentScreen)
     }
 
     private fun sizedQtyWithHeadroom(requestedQty: Int, unitPrice: Double, capCoins: Double): Int {
@@ -1117,7 +1308,7 @@ class BazaarAutomationEngine(
 
         if (screen == null) {
             if (submitSent) {
-                return completeSubFlow("Submitted buy order: ${targetQuantity}x $targetItemName")
+                return handleSubmittedScreenClosed(now, "Submitted buy order: ${targetQuantity}x $targetItemName")
             }
             return tickNavigationOpen(now)
         }
@@ -1125,13 +1316,13 @@ class BazaarAutomationEngine(
         return when (screen.kind) {
             BazaarScreenKind.MAIN_CATEGORY -> {
                 if (submitSent) {
-                    return completeSubFlow("Submitted buy order: ${targetQuantity}x $targetItemName")
+                    return handleSubmittedScreenClosed(now, "Submitted buy order: ${targetQuantity}x $targetItemName", screen)
                 }
                 tickMenuOrSearchScreen(now, screen, Step.ITEM_OPEN_BUY)
             }
             BazaarScreenKind.SEARCH_RESULTS -> {
                 if (submitSent) {
-                    return completeSubFlow("Submitted buy order: ${targetQuantity}x $targetItemName")
+                    return handleSubmittedScreenClosed(now, "Submitted buy order: ${targetQuantity}x $targetItemName", screen)
                 }
                 tickSearchResults(now, screen, Step.ITEM_OPEN_BUY)
             }
@@ -1140,7 +1331,7 @@ class BazaarAutomationEngine(
             }
             BazaarScreenKind.ITEM_DETAIL -> {
                 if (submitSent) {
-                    return completeSubFlow("Submitted buy order: ${targetQuantity}x $targetItemName")
+                    return handleSubmittedScreenClosed(now, "Submitted buy order: ${targetQuantity}x $targetItemName", screen)
                 }
                 step = Step.BUY_PICK_QTY
                 recordAction(now, AutomationAction.ClickSlot(screen.containerId, 15, reason = "Create Buy Order"))
@@ -1160,11 +1351,24 @@ class BazaarAutomationEngine(
             }
             BazaarScreenKind.CONFIRM_BUY_ORDER -> {
                 if (confirmClicked) {
+                    val pending = pendingSubmitVerification
                     if (screen.hasCooldownWarning) {
-                        rollbackPendingSubmit()
-                    } else {
+                        consecutiveCooldownWarnings++
+                        val delayMs = if (consecutiveCooldownWarnings >= 2) ONE_MINUTE_COOLDOWN_BACKOFF_MS else cooldownBackoffMs
+                        backoffUntilMs = now + delayMs
+                        lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
+                        pending?.needsManageVerify = true
+                        lastMessage = "Unclear confirm (cooldown); verifying in Manage Orders after backoff"
                         return AutomationAction.None
                     }
+                    if (pending != null && !pending.confirmedBySuccessChat && now - pending.confirmClickedAtMs >= CONFIRM_WAIT_TIMEOUT_MS) {
+                        pending.needsManageVerify = true
+                        openedBzCommandSent = false
+                        lastProgressAtMs = now
+                        lastMessage = "Confirm screen timed out; verifying in Manage Orders"
+                        return recordAction(now, AutomationAction.CloseScreen)
+                    }
+                    return AutomationAction.None
                 }
                 if (screen.hasCooldownWarning) {
                     consecutiveCooldownWarnings++
@@ -1175,6 +1379,9 @@ class BazaarAutomationEngine(
                     return AutomationAction.None
                 }
                 consecutiveCooldownWarnings = 0
+                if (mode == AutomationMode.AUTO_FLIP && !itemQuoteFreshProvider(targetItemName)) {
+                    return handleConfirmFailure("BUY", "Confirm buy freshness failsafe: quote for $targetItemName is stale", now)
+                }
                 verifyConfirmPriceReason(screen)?.let { reason ->
                     return handleConfirmFailure("BUY", reason, now)
                 }
@@ -1233,6 +1440,7 @@ class BazaarAutomationEngine(
                 val prevTracked = orderTracker.tracked("BUY", targetItemName)
                 val wasInOrderIds = buySlug in activeOrderItemIds
                 val wasInBuyIds = buySlug in activeBuyItemIds
+                val preSideCount = activeSideItemCounts["BUY" to buySlug] ?: 0
                 val recordedVol = if (confirmPrice > 0.0 && targetQuantity > 0) totalCost else 0.0
                 orderTracker.recordOrderPlaced(
                     side = "BUY",
@@ -1244,22 +1452,31 @@ class BazaarAutomationEngine(
                 if (recordedVol > 0.0) {
                     onTradeVolumeRecorded(recordedVol)
                 }
-                clearFillProgressFor("BUY", buySlug)
                 activeOrdersCount++
                 activeOrderItemIds.add(buySlug)
                 activeBuyItemIds.add(buySlug)
                 activeOrderCountsByItem[buySlug] = (activeOrderCountsByItem[buySlug] ?: 0) + 1
+                activeSideItemCounts["BUY" to buySlug] = preSideCount + 1
                 activeOrderCoinsByItem[buySlug] = (activeOrderCoinsByItem[buySlug] ?: 0.0) + totalCost
-                pendingSubmitRollback = PendingSubmitRollback(
+                pendingSubmitVerification = PendingSubmitVerification(
                     side = "BUY",
                     itemName = targetItemName,
                     slug = buySlug,
+                    quantity = targetQuantity,
+                    customPrice = targetCustomPrice,
+                    expectedRefPrice = expectedReferencePrice,
+                    expectedExitPrice = expectedExitSellPrice,
+                    usePartialRightClick = false,
                     recordedVolumeCoins = recordedVol,
                     addedOrderCoins = totalCost,
                     incrementedActiveOrders = true,
                     wasInOrderIds = wasInOrderIds,
                     wasInSideIds = wasInBuyIds,
+                    wasWaitingForFlip = false,
                     previousTrackedOrder = prevTracked,
+                    expectedCountAfterPlace = preSideCount + 1,
+                    confirmClickedAtMs = now,
+                    retryCount = currentSubmitRetryCount,
                 )
                 submitSent = true
                 confirmClicked = true
@@ -1294,7 +1511,7 @@ class BazaarAutomationEngine(
         if (screen == null) {
             if (submitSent) {
                 finalizePendingFlipIfAny(now)
-                return completeSubFlow("Submitted sell offer: $targetItemName")
+                return handleSubmittedScreenClosed(now, "Submitted sell offer: $targetItemName")
             }
             return tickNavigationOpen(now)
         }
@@ -1302,7 +1519,7 @@ class BazaarAutomationEngine(
         return when (screen.kind) {
             BazaarScreenKind.MAIN_CATEGORY -> {
                 if (submitSent) {
-                    return completeSubFlow("Submitted sell offer: $targetItemName")
+                    return handleSubmittedScreenClosed(now, "Submitted sell offer: $targetItemName", screen)
                 }
                 BazaarScreenClassifier.findPlayerInventorySlot(screen, targetItemName)?.let { invSlot ->
                     step = Step.ITEM_OPEN_SELL
@@ -1320,7 +1537,7 @@ class BazaarAutomationEngine(
             }
             BazaarScreenKind.SEARCH_RESULTS -> {
                 if (submitSent) {
-                    return completeSubFlow("Submitted sell offer: $targetItemName")
+                    return handleSubmittedScreenClosed(now, "Submitted sell offer: $targetItemName", screen)
                 }
                 BazaarScreenClassifier.findPlayerInventorySlot(screen, targetItemName)?.let { invSlot ->
                     step = Step.ITEM_OPEN_SELL
@@ -1353,7 +1570,7 @@ class BazaarAutomationEngine(
             }
             BazaarScreenKind.ITEM_DETAIL -> {
                 if (submitSent) {
-                    return completeSubFlow("Submitted sell offer: $targetItemName")
+                    return handleSubmittedScreenClosed(now, "Submitted sell offer: $targetItemName", screen)
                 }
                 step = Step.SELL_PICK_PRICE
                 val button = if (activeSellPartialRightClick) 1 else 0
@@ -1363,11 +1580,18 @@ class BazaarAutomationEngine(
             BazaarScreenKind.MANAGE_ORDERS -> {
                 if (waitingForFlipResult) {
                     if (submitSent) {
+                        if (!screen.isManageOrdersLoaded) {
+                            return AutomationAction.None
+                        }
+                        resolvePendingClaims(screen, now)
                         finalizePendingFlipIfAny(now)
                         waitingForFlipResult = false
                         return completeSubFlow("Flipped buy order into sell offer: $targetItemName", screen)
                     }
                     // Sign prompt exited without submitting -> never falsely report success; fall back to claim & sell!
+                    if (screen.isManageOrdersLoaded) {
+                        resolvePendingClaims(screen, now)
+                    }
                     val slug = GuiBazaarMarketSource.normalizeItemId(targetItemName)
                     flipFallbackItemIds.add(slug)
                     pendingFlipRecord = null
@@ -1379,7 +1603,10 @@ class BazaarAutomationEngine(
                     return AutomationAction.None
                 }
                 if (submitSent) {
-                    return completeSubFlow("Submitted sell offer: $targetItemName", screen)
+                    if (screen.isManageOrdersLoaded) {
+                        resolvePendingClaims(screen, now)
+                    }
+                    return handleSubmittedScreenClosed(now, "Submitted sell offer: $targetItemName", screen)
                 }
                 BazaarScreenClassifier.findPlayerInventorySlot(screen, targetItemName)?.let { invSlot ->
                     step = Step.ITEM_OPEN_SELL
@@ -1417,11 +1644,24 @@ class BazaarAutomationEngine(
             }
             BazaarScreenKind.CONFIRM_SELL_OFFER -> {
                 if (confirmClicked) {
+                    val pending = pendingSubmitVerification
                     if (screen.hasCooldownWarning) {
-                        rollbackPendingSubmit()
-                    } else {
+                        consecutiveCooldownWarnings++
+                        val delayMs = if (consecutiveCooldownWarnings >= 2) ONE_MINUTE_COOLDOWN_BACKOFF_MS else cooldownBackoffMs
+                        backoffUntilMs = now + delayMs
+                        lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
+                        pending?.needsManageVerify = true
+                        lastMessage = "Unclear confirm (cooldown); verifying in Manage Orders after backoff"
                         return AutomationAction.None
                     }
+                    if (pending != null && !pending.confirmedBySuccessChat && now - pending.confirmClickedAtMs >= CONFIRM_WAIT_TIMEOUT_MS) {
+                        pending.needsManageVerify = true
+                        openedBzCommandSent = false
+                        lastProgressAtMs = now
+                        lastMessage = "Confirm screen timed out; verifying in Manage Orders"
+                        return recordAction(now, AutomationAction.CloseScreen)
+                    }
+                    return AutomationAction.None
                 }
                 if (screen.hasCooldownWarning) {
                     consecutiveCooldownWarnings++
@@ -1443,14 +1683,17 @@ class BazaarAutomationEngine(
                     submitSent = false
                     return completeSubFlow("Stop-loss held $targetItemName")
                 }
-                finalizePendingFlipIfAny(now, recordSellVolume = false)
-                val sellQty = targetQuantity.coerceAtLeast(1)
+                // Capture prior SELL state BEFORE finalizing any flip state so rollback restores cleanly (Finding 8).
+                val wasWaitingForFlip = waitingForFlipResult
                 val sellSlug = GuiBazaarMarketSource.normalizeItemId(targetItemName)
                 val prevTracked = orderTracker.tracked("SELL", targetItemName)
                 val wasInOrderIds = sellSlug in activeOrderItemIds
                 val wasInSellIds = sellSlug in activeSellItemIds
+                val preSideCount = activeSideItemCounts["SELL" to sellSlug] ?: 0
+                finalizePendingFlipIfAny(now, recordSellVolume = false)
+                val sellQty = targetQuantity.coerceAtLeast(1)
                 val recordedVol = if (confirmPrice > 0.0) confirmPrice * sellQty.toDouble() else 0.0
-                val incrementedOrders = !waitingForFlipResult
+                val incrementedOrders = !wasWaitingForFlip
                 orderTracker.recordOrderPlaced(
                     side = "SELL",
                     itemName = targetItemName,
@@ -1461,23 +1704,32 @@ class BazaarAutomationEngine(
                 if (recordedVol > 0.0) {
                     onTradeVolumeRecorded(recordedVol)
                 }
-                clearFillProgressFor("SELL", sellSlug)
                 if (incrementedOrders) {
                     activeOrdersCount++
                 }
                 activeOrderItemIds.add(sellSlug)
                 activeSellItemIds.add(sellSlug)
                 activeOrderCountsByItem[sellSlug] = (activeOrderCountsByItem[sellSlug] ?: 0) + 1
-                pendingSubmitRollback = PendingSubmitRollback(
+                activeSideItemCounts["SELL" to sellSlug] = preSideCount + 1
+                pendingSubmitVerification = PendingSubmitVerification(
                     side = "SELL",
                     itemName = targetItemName,
                     slug = sellSlug,
+                    quantity = sellQty,
+                    customPrice = targetCustomPrice,
+                    expectedRefPrice = expectedReferencePrice,
+                    expectedExitPrice = null,
+                    usePartialRightClick = activeSellPartialRightClick,
                     recordedVolumeCoins = recordedVol,
                     addedOrderCoins = 0.0,
                     incrementedActiveOrders = incrementedOrders,
                     wasInOrderIds = wasInOrderIds,
                     wasInSideIds = wasInSellIds,
+                    wasWaitingForFlip = wasWaitingForFlip,
                     previousTrackedOrder = prevTracked,
+                    expectedCountAfterPlace = preSideCount + 1,
+                    confirmClickedAtMs = now,
+                    retryCount = currentSubmitRetryCount,
                 )
                 pendingInventorySellItem = null
                 waitingForFlipResult = false
@@ -1518,11 +1770,9 @@ class BazaarAutomationEngine(
                     } ?: screen.slots.firstOrNull {
                         it.displayName.trim().equals("Flip Order", ignoreCase = true)
                     }
-                    val canFlip = flipSlot != null && flipSlot.lore.none {
-                        it.contains("can't be flipped", ignoreCase = true)
-                    }
-                    if (canFlip && flipSlot != null) {
-                        val qty = flipOrder.filledAmount ?: flipOrder.orderAmount ?: 1
+                    if (flipSlot != null && flipSlot.lore.none { it.contains("can't be flipped", ignoreCase = true) }) {
+                        val unclaimedQty = parseUnclaimedUnitsOrLog(flipOrder)
+                        val qty = unclaimedQty ?: (flipOrder.filledAmount ?: flipOrder.orderAmount ?: 1)
                         val buyPrice = flipOrder.pricePerUnit ?: 0.0
                         val topSell = marketTopPriceProvider("SELL", flipOrder.itemName)?.takeIf { it > 0.0 }
                             ?: parseTopOfferFromLore(flipSlot.lore)
@@ -1542,6 +1792,17 @@ class BazaarAutomationEngine(
                                 recordAction(now, AutomationAction.ClickSlot(screen.containerId, it, reason = "Stop-loss held Flip Order for ${flipOrder.itemName}"))
                             } ?: AutomationAction.None
                         }
+                        pendingClaims = listOfNotNull(
+                            buildPendingClaim(
+                                entry = flipOrder,
+                                ordersSnapshot = lastManageOrdersActiveOrders.ifEmpty { listOf(flipOrder) },
+                                isFullFill = flipOrder.isFilled,
+                                queueInventorySell = false,
+                                usePartialRightClick = false,
+                                now = now,
+                                preParsedUnits = unclaimedQty,
+                            ),
+                        )
                         pendingFlipRecord = PendingFlipRecord(flipOrder.itemName, qty, buyPrice)
                         pendingFlipOrder = null
                         targetItemName = TextSanitizer.vanillaChatText(flipOrder.itemName)
@@ -1578,11 +1839,18 @@ class BazaarAutomationEngine(
                 }
                 // Partial-fill safety: always Collect/Claim before Cancel Order.
                 if (screen.orderOptionCollectSlot != null) {
-                    val partialQty = order.filledAmount ?: 1
-                    val delta = recordOrderFillDelta(order, partialQty, now, markTrackerFilled = false)
-                    if (delta > 0 && order.side.equals("BUY", ignoreCase = true) && (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF)) {
-                        recordInventoryClaimOrEnqueue(order.itemName, delta, usePartialRightClick = true, now = now)
-                    }
+                    val queueSell = order.side.equals("BUY", ignoreCase = true) &&
+                        (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF)
+                    pendingClaims = listOfNotNull(
+                        buildPendingClaim(
+                            entry = order,
+                            ordersSnapshot = lastManageOrdersActiveOrders.ifEmpty { listOf(order) },
+                            isFullFill = false,
+                            queueInventorySell = queueSell,
+                            usePartialRightClick = true,
+                            now = now,
+                        ),
+                    )
                     return recordOrderTxnAction(
                         now,
                         AutomationAction.ClickSlot(
@@ -1631,42 +1899,37 @@ class BazaarAutomationEngine(
                 AutomationAction.None
             }
             BazaarScreenKind.MANAGE_ORDERS -> {
+                // A blank or half-loaded Manage Orders frame never counts as "gone" or empty.
+                if (!screen.isManageOrdersLoaded) {
+                    return AutomationAction.None
+                }
                 activeOrdersCount = screen.activeOrders.size
                 lastManageOrdersSweepMs = now
+                lastManageOrdersActiveOrders = screen.activeOrders
                 activeOrderItemIds.clear()
                 activeBuyItemIds.clear()
                 activeSellItemIds.clear()
                 activeOrderCountsByItem.clear()
+                activeSideItemCounts.clear()
                 activeOrderCoinsByItem.clear()
-                val liveOrderKeys = HashSet<OrderFillTrackKey>(screen.activeOrders.size)
                 for (order in screen.activeOrders) {
-                    liveOrderKeys.add(OrderFillTrackKey.from(order))
                     val slug = GuiBazaarMarketSource.normalizeItemId(order.itemName)
+                    val upperSide = order.side.uppercase(Locale.ROOT)
                     activeOrderItemIds.add(slug)
-                    if (order.side.equals("BUY", ignoreCase = true)) {
+                    if (upperSide == "BUY") {
                         activeBuyItemIds.add(slug)
                     } else {
                         activeSellItemIds.add(slug)
                     }
                     activeOrderCountsByItem[slug] = (activeOrderCountsByItem[slug] ?: 0) + 1
+                    activeSideItemCounts[upperSide to slug] = (activeSideItemCounts[upperSide to slug] ?: 0) + 1
                     val remaining = ((order.orderAmount ?: 1) - (order.filledAmount ?: 0)).coerceAtLeast(0)
                     val openCoins = (order.pricePerUnit ?: 0.0) * remaining.toDouble()
                     activeOrderCoinsByItem[slug] = (activeOrderCoinsByItem[slug] ?: 0.0) + openCoins
                 }
-                val progressIter = recordedFillProgress.entries.iterator()
-                while (progressIter.hasNext()) {
-                    val (key, rec) = progressIter.next()
-                    if (key in liveOrderKeys) {
-                        rec.missingSweeps = 0
-                    } else if (screen.activeOrders.isEmpty()) {
-                        rec.missingSweeps++
-                        if (rec.missingSweeps >= EMPTY_FRAME_PRUNE_THRESHOLD) {
-                            progressIter.remove()
-                        }
-                    } else {
-                        progressIter.remove()
-                    }
-                }
+
+                // Resolve any pending claim now that a fully loaded Manage Orders screen is visible.
+                resolvePendingClaims(screen, now)
 
                 // Resolve any pending Sacks-routing inventory delta check from prior claim/cancel.
                 resolvePendingInventoryVerification(now)
@@ -1738,12 +2001,16 @@ class BazaarAutomationEngine(
                         )
                     }
                     flipFallbackItemIds.remove(slug)
-                    val filledQty = filled.filledAmount ?: filled.orderAmount ?: 1
-                    val delta = recordOrderFillDelta(filled, filledQty, now, markTrackerFilled = true)
-                    if (delta > 0 && isBuy && chainedMode) {
-                        pendingInventorySellItem = TextSanitizer.vanillaChatText(filled.itemName)
-                        recordInventoryClaimOrEnqueue(filled.itemName, delta, usePartialRightClick = false, now = now)
-                    }
+                    pendingClaims = listOfNotNull(
+                        buildPendingClaim(
+                            entry = filled,
+                            ordersSnapshot = screen.activeOrders,
+                            isFullFill = true,
+                            queueInventorySell = isBuy && chainedMode,
+                            usePartialRightClick = false,
+                            now = now,
+                        ),
+                    )
                     return recordOrderTxnAction(
                         now,
                         AutomationAction.ClickSlot(
@@ -1766,6 +2033,7 @@ class BazaarAutomationEngine(
                 }
 
                 if (screen.claimAllCoinsHasCoins && screen.claimAllCoinsSlot != null) {
+                    pendingClaims = buildClaimAllCoinsPendingClaims(screen.activeOrders, now)
                     return recordOrderTxnAction(
                         now,
                         AutomationAction.ClickSlot(screen.containerId, screen.claimAllCoinsSlot, reason = "Claim All Coins"),
@@ -1778,11 +2046,16 @@ class BazaarAutomationEngine(
                     }
                     if (openBuy != null) {
                         if (openBuy.hasClaimable) {
-                            val partialQty = openBuy.filledAmount ?: 1
-                            val delta = recordOrderFillDelta(openBuy, partialQty, now, markTrackerFilled = false)
-                            if (delta > 0) {
-                                recordInventoryClaimOrEnqueue(openBuy.itemName, delta, usePartialRightClick = false, now = now)
-                            }
+                            pendingClaims = listOfNotNull(
+                                buildPendingClaim(
+                                    entry = openBuy,
+                                    ordersSnapshot = screen.activeOrders,
+                                    isFullFill = false,
+                                    queueInventorySell = true,
+                                    usePartialRightClick = false,
+                                    now = now,
+                                ),
+                            )
                             pendingPartialClaimAndCancel = openBuy
                             pendingPartialClaimAtMs = now
                             pendingCancelDecision = null
@@ -1816,7 +2089,7 @@ class BazaarAutomationEngine(
                 // Check fast outbid relist (default 20s) and stale orders (default >= 300s).
                 val staleData = marketDataStaleProvider()
                 for (entry in screen.activeOrders) {
-                    if (orderTracker.isSuppressed(entry.side, entry.itemName, now)) continue
+                    if (orderTracker.isCancelSuppressed(entry.side, entry.itemName, now)) continue
                     val topPrice = if (staleData) null else marketTopPriceProvider(entry.side, entry.itemName)
                     val decision = orderTracker.shouldCancel(
                         entry = entry,
@@ -1829,12 +2102,16 @@ class BazaarAutomationEngine(
                     if (decision != null) {
                         if (entry.hasClaimable) {
                             // Claim partial items/coins directly via Left-click FIRST, then cancel the remaining order!
-                            val partialQty = entry.filledAmount ?: 1
-                            val delta = recordOrderFillDelta(entry, partialQty, now, markTrackerFilled = false)
-                            if (delta > 0 && entry.side.equals("BUY", ignoreCase = true) && mode == AutomationMode.AUTO_FLIP) {
-                                pendingInventorySellItem = TextSanitizer.vanillaChatText(entry.itemName)
-                                recordInventoryClaimOrEnqueue(entry.itemName, delta, usePartialRightClick = false, now = now)
-                            }
+                            pendingClaims = listOfNotNull(
+                                buildPendingClaim(
+                                    entry = entry,
+                                    ordersSnapshot = screen.activeOrders,
+                                    isFullFill = false,
+                                    queueInventorySell = entry.side.equals("BUY", ignoreCase = true) && mode == AutomationMode.AUTO_FLIP,
+                                    usePartialRightClick = false,
+                                    now = now,
+                                ),
+                            )
                             pendingPartialClaimAndCancel = entry
                             pendingPartialClaimAtMs = now
                             pendingCancelDecision = decision
@@ -1958,8 +2235,6 @@ class BazaarAutomationEngine(
     private fun finalizePendingFlipIfAny(now: Long, recordSellVolume: Boolean = true) {
         val rec = pendingFlipRecord ?: return
         pendingFlipRecord = null
-        orderTracker.recordOrderFilled("BUY", rec.itemName, now)
-        onOrderFilledOrFlipped?.invoke("BUY", rec.itemName, rec.quantity, rec.buyUnitPrice)
         val sellPrice = targetCustomPrice ?: 0.0
         if (recordSellVolume && sellPrice > 0.0) {
             onTradeVolumeRecorded(sellPrice * rec.quantity.toDouble())
@@ -2074,26 +2349,135 @@ class BazaarAutomationEngine(
             lastManageOrdersSweepMs == 0L ||
             (now - lastManageOrdersSweepMs) >= sweepIntervalMs()
 
-    private fun recordOrderFillDelta(
+    private fun parseUnclaimedUnitsOrLog(entry: ActiveOrderEntry): Int? {
+        val parsed = BazaarScreenClassifier.parseUnclaimedUnits(entry, taxRateProvider())
+        if (parsed == null) {
+            onNotification(
+                "WARN",
+                "Could not read unclaimed amount from ${entry.side} ${entry.itemName} lore (not guessing): ${entry.lore}",
+            )
+        }
+        return parsed
+    }
+
+    private fun buildPendingClaim(
         entry: ActiveOrderEntry,
-        reportedFilledQty: Int,
+        ordersSnapshot: List<ActiveOrderEntry>,
+        isFullFill: Boolean,
+        queueInventorySell: Boolean,
+        usePartialRightClick: Boolean,
         now: Long,
-        markTrackerFilled: Boolean,
-    ): Int {
-        val key = OrderFillTrackKey.from(entry)
-        val existing = recordedFillProgress[key]
-        val prevQty = existing?.recordedQty ?: 0
-        val delta = (reportedFilledQty - prevQty).coerceAtLeast(0)
-        if (delta <= 0) {
-            if (existing != null) existing.missingSweeps = 0
-            return 0
+        preParsedUnits: Int? = null,
+    ): PendingClaimItem? {
+        val unclaimed = preParsedUnits ?: parseUnclaimedUnitsOrLog(entry) ?: return null
+        if (unclaimed <= 0) return null
+        val sig = ClaimOrderSignature.from(entry)
+        val tax = taxRateProvider()
+        val sumForSig = ordersSnapshot
+            .filter { ClaimOrderSignature.from(it) == sig }
+            .sumOf { BazaarScreenClassifier.parseUnclaimedUnits(it, tax) ?: 0 }
+            .coerceAtLeast(unclaimed)
+        val cleanName = TextSanitizer.vanillaChatText(entry.itemName)
+        val beforeInv = if (queueInventorySell) inventoryItemCountProvider?.invoke(cleanName) else null
+        return PendingClaimItem(
+            signature = sig,
+            side = entry.side.uppercase(Locale.ROOT),
+            itemName = entry.itemName,
+            pricePerUnit = entry.pricePerUnit ?: 0.0,
+            unclaimedUnits = unclaimed,
+            totalUnclaimedForSignature = sumForSig,
+            isFullFill = isFullFill,
+            queueInventorySellAfterClaim = queueInventorySell,
+            usePartialRightClick = usePartialRightClick,
+            beforeInventoryCount = beforeInv,
+            clickedAtMs = now,
+        )
+    }
+
+    private fun buildClaimAllCoinsPendingClaims(
+        ordersSnapshot: List<ActiveOrderEntry>,
+        now: Long,
+    ): List<PendingClaimItem> {
+        val bySignature = LinkedHashMap<ClaimOrderSignature, MutableList<Pair<ActiveOrderEntry, Int>>>()
+        for (order in ordersSnapshot) {
+            if (!order.side.equals("SELL", ignoreCase = true)) continue
+            if (!order.hasClaimable && !order.isFilled && order.unclaimedCoins == null) continue
+            val units = parseUnclaimedUnitsOrLog(order) ?: continue
+            if (units <= 0) continue
+            val sig = ClaimOrderSignature.from(order)
+            bySignature.getOrPut(sig) { ArrayList() }.add(order to units)
         }
-        recordedFillProgress[key] = OrderFillRecord(recordedQty = prevQty + delta, missingSweeps = 0)
-        if (markTrackerFilled) {
-            orderTracker.recordOrderFilled(entry.side, entry.itemName, now)
+        return bySignature.map { (sig, entries) ->
+            val first = entries.first().first
+            val totalUnits = entries.sumOf { it.second }
+            PendingClaimItem(
+                signature = sig,
+                side = "SELL",
+                itemName = first.itemName,
+                pricePerUnit = first.pricePerUnit ?: 0.0,
+                unclaimedUnits = totalUnits,
+                totalUnclaimedForSignature = totalUnits,
+                isFullFill = entries.any { it.first.isFilled },
+                queueInventorySellAfterClaim = false,
+                usePartialRightClick = false,
+                beforeInventoryCount = null,
+                clickedAtMs = now,
+            )
         }
-        onOrderFilledOrFlipped?.invoke(entry.side, entry.itemName, delta, entry.pricePerUnit ?: 0.0)
-        return delta
+    }
+
+    private fun resolvePendingClaims(screen: ClassifiedBazaarScreen, now: Long) {
+        if (!screen.isManageOrdersLoaded || pendingClaims.isEmpty()) return
+        val claims = pendingClaims
+        pendingClaims = emptyList()
+        val tax = taxRateProvider()
+        for (pc in claims) {
+            val matchingOrders = screen.activeOrders.filter { ClaimOrderSignature.from(it) == pc.signature }
+            var currentTotal = 0
+            var unreadableRemaining = false
+            for (order in matchingOrders) {
+                val parsed = BazaarScreenClassifier.parseUnclaimedUnits(order, tax)
+                if (parsed != null) {
+                    currentTotal += parsed
+                } else if (order.hasClaimable || order.isFilled) {
+                    onNotification(
+                        "WARN",
+                        "Could not read unclaimed amount while verifying ${order.side} ${order.itemName} (not guessing): ${order.lore}",
+                    )
+                    unreadableRemaining = true
+                    break
+                }
+            }
+            if (unreadableRemaining) {
+                continue
+            }
+            val claimedDelta = min(pc.unclaimedUnits, (pc.totalUnclaimedForSignature - currentTotal).coerceAtLeast(0))
+            if (claimedDelta <= 0) {
+                continue
+            }
+            if (pc.isFullFill) {
+                orderTracker.recordOrderFilled(pc.side, pc.itemName, now)
+            }
+            onOrderFilledOrFlipped?.invoke(pc.side, pc.itemName, claimedDelta, pc.pricePerUnit)
+            if (pc.queueInventorySellAfterClaim) {
+                val cleanName = TextSanitizer.vanillaChatText(pc.itemName)
+                pendingInventorySellItem = cleanName
+                val countProvider = inventoryItemCountProvider
+                if (countProvider == null || pc.beforeInventoryCount == null) {
+                    enqueuePendingSell(cleanName, claimedDelta, pc.usePartialRightClick, highPriority = true)
+                } else if (countProvider(cleanName) > pc.beforeInventoryCount) {
+                    enqueuePendingSell(cleanName, claimedDelta, pc.usePartialRightClick, highPriority = true)
+                } else {
+                    pendingInventoryCheck = PendingInventoryVerification(
+                        itemName = cleanName,
+                        quantity = claimedDelta,
+                        beforeCount = pc.beforeInventoryCount,
+                        usePartialRightClick = pc.usePartialRightClick,
+                        recordedAtMs = pc.clickedAtMs,
+                    )
+                }
+            }
+        }
     }
 
     private fun tryStartNextInventorySell(now: Long, currentScreen: ClassifiedBazaarScreen?): AutomationAction? {
@@ -2215,14 +2599,15 @@ class BazaarAutomationEngine(
             excludedIds.add(GuiBazaarMarketSource.normalizeItemId(pending.itemName))
         }
         val next = autoPortfolioProvider?.invoke(excludedIds)?.firstOrNull { candidate ->
+            if (!itemQuoteFreshProvider(candidate.displayName)) return@firstOrNull false
             if (maxPrice != null && candidate.entryBuyPrice > maxPrice) return@firstOrNull false
             val candCapCoins = if (livePurse != null && livePurse.isFinite() && livePurse > 0.0) {
                 val maxPct = maxSingleItemPursePercentProvider().coerceIn(5.0, 100.0)
                 val slug = GuiBazaarMarketSource.normalizeItemId(candidate.displayName)
                 val existingCoins = activeOrderCoinsByItem[slug] ?: 0.0
-                min(effectiveBudget, (livePurse * (maxPct / 100.0) - existingCoins).coerceAtLeast(0.0))
+                minOf(effectiveBudget, remainingDaily, (livePurse * (maxPct / 100.0) - existingCoins).coerceAtLeast(0.0))
             } else {
-                effectiveBudget
+                min(effectiveBudget, remainingDaily)
             }
             val qty = sizedQtyWithHeadroom(
                 requestedQty = candidate.recommendedQuantity.coerceIn(1, maxQtyLimit),
@@ -2248,7 +2633,7 @@ class BazaarAutomationEngine(
             ),
         )
         val budgetHeadroomQty = sizedQtyWithHeadroom(invCappedQty, next.entryBuyPrice, effectiveBudget)
-        val dailyCapQty = if (next.entryBuyPrice > 0.0) floor(remainingDaily / next.entryBuyPrice).toInt().coerceAtLeast(0) else 0
+        val dailyCapQty = sizedQtyWithHeadroom(invCappedQty, next.entryBuyPrice, remainingDaily)
         val exposureHeadroomQty = if (livePurse != null && livePurse.isFinite() && livePurse > 0.0) {
             val maxPct = maxSingleItemPursePercentProvider().coerceIn(5.0, 100.0)
             val slug = GuiBazaarMarketSource.normalizeItemId(next.displayName)
@@ -2287,8 +2672,9 @@ class BazaarAutomationEngine(
 
         val now = clockMs()
         if (submitSent) {
-            pendingSubmitRollback = null
+            pendingSubmitVerification = null
             consecutiveConfirmSkips = 0
+            currentSubmitRetryCount = 0
         }
         lastProgressAtMs = now
         submitSent = false
@@ -2311,10 +2697,21 @@ class BazaarAutomationEngine(
             // 1-2. Inventory-First Priority Queue (pending claims/refunds + live held flip items).
             tryStartNextInventorySell(now, currentScreen)?.let { return it }
             if (mode == AutomationMode.SELL_THEM_OFF) {
+                val held = heldSellItemProvider()?.trim().orEmpty()
+                val hasUnsoldHeld = held.isNotEmpty() && GuiBazaarMarketSource.normalizeItemId(held) !in activeSellItemIds
+                if (pendingSellItems.isNotEmpty() || hasUnsoldHeld) {
+                    val nextExpiry = (confirmSellSuppressedUntilMs.values + stopLossHeldUntilMs.values)
+                        .filter { it > now }
+                        .minOrNull()
+                    backoffUntilMs = maxOf(now + 1_000L, nextExpiry ?: (now + cooldownBackoffMs))
+                    lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
+                    lastMessage = "Sell-off waiting for suppressed/held items to retry"
+                    return AutomationAction.None
+                }
                 return finish("Sell-off complete")
             }
 
-            // 3. Relist cancelled outbid BUY order ONLY if it still passes profit, budget, and exposure checks.
+            // 3. Relist cancelled outbid BUY order ONLY if it still passes freshness, profit, budget, and exposure checks.
             if (mode == AutomationMode.AUTO_FLIP) {
                 relistAfterCancel?.let { req ->
                     relistAfterCancel = null
@@ -2322,6 +2719,7 @@ class BazaarAutomationEngine(
                     val livePurse = livePurseProvider()
                     val staleData = marketDataStaleProvider()
                     val canRelist = !staleData &&
+                        itemQuoteFreshProvider(req.itemName) &&
                         !isDailyLimitChatActive(now) &&
                         remainingDaily > 0.0 &&
                         (!requireLivePurseProvider() || livePurse != null)
@@ -2361,7 +2759,7 @@ class BazaarAutomationEngine(
                                     unstackable = unstackable,
                                 )
                                 val budgetCap = sizedQtyWithHeadroom(invCap, effectiveEntryBuy, effectiveBudget)
-                                val dailyCap = floor(remainingDaily / effectiveEntryBuy).toInt().coerceAtLeast(0)
+                                val dailyCap = sizedQtyWithHeadroom(invCap, effectiveEntryBuy, remainingDaily)
                                 val exposureCap = if (livePurse != null && livePurse.isFinite() && livePurse > 0.0) {
                                     val maxPct = maxSingleItemPursePercentProvider().coerceIn(5.0, 100.0)
                                     val existingCoins = activeOrderCoinsByItem[reqSlug] ?: 0.0
@@ -2461,9 +2859,11 @@ class BazaarAutomationEngine(
         pendingFlipRecord = null
         pendingInventoryCheck = null
         relistAfterCancel = null
-        recordedFillProgress.clear()
+        pendingClaims = emptyList()
         confirmSellSuppressedUntilMs.clear()
-        pendingSubmitRollback = null
+        pendingSubmitVerification = null
+        pendingChatSkipSide = null
+        pendingChatSkipReason = null
         confirmClicked = false
         activeSellPartialRightClick = false
         waitingForFlipResult = false
@@ -2473,6 +2873,7 @@ class BazaarAutomationEngine(
         expectedExitSellPrice = null
         consecutiveCooldownWarnings = 0
         consecutiveConfirmSkips = 0
+        currentSubmitRetryCount = 0
         paused = false
         thinkUntilMs = 0L
         menuRoute = emptyList()

@@ -156,6 +156,7 @@ class BazaarAutomationEngineTest {
         nowMs += 200L
         val confirm = engine.tick(confirmBuy.copy(confirmUnitPrice = 435.3), false) as AutomationAction.ClickSlot
         assertEquals(13, confirm.slotIndex)
+        engine.onChatMessage("[Bazaar] Buy Order Setup! 10x Enchanted Wheat for 4,353 coins.")
 
         nowMs += 200L
         val done = engine.tick(null, false)
@@ -211,6 +212,7 @@ class BazaarAutomationEngineTest {
         nowMs += 500L
         val clickConfirm = engine.tick(warnReady, false) as AutomationAction.ClickSlot
         assertEquals(13, clickConfirm.slotIndex)
+        engine.onChatMessage("[Bazaar] Sell Offer Setup! 10x Enchanted Wheat for 6,800 coins.")
 
         nowMs += 200L
         assertTrue(engine.tick(null, false) is AutomationAction.Completed)

@@ -238,7 +238,13 @@ class PartialFillAndSafeguardsTest {
         // Simulate items landing in player inventory + remaining unfilled order (past 1.1s escrow txn delay)
         tapCount = 320
         nowMs += 1_200L
-        val remainder = partialBuy.copy(hasClaimable = false, isPartiallyFilled = false, filledAmount = 0)
+        val remainder = partialBuy.copy(
+            hasClaimable = false,
+            isPartiallyFilled = false,
+            filledAmount = 0,
+            lore = listOf("Order amount: 1,242x", "Click to view options!"),
+            unclaimedItems = null,
+        )
         // Step 2: Resolves inventory check & opens Order options to cancel remainder
         val openCancel = engine.tick(ordersBase.copy(activeOrders = listOf(remainder)), false) as AutomationAction.ClickSlot
         assertEquals(23, openCancel.slotIndex)
@@ -342,8 +348,9 @@ class PartialFillAndSafeguardsTest {
             pricePerUnit = 400.0,
             isFilled = true,
             rawTitle = "BUY Sludge Juice",
-            lore = listOf("Filled: 100/100 100%!"),
+            lore = listOf("Filled: 100/100 100%!", "You have 100 items to claim!"),
             hasClaimable = true,
+            unclaimedItems = 100,
         )
         var recordedBuys = 0
         var nowMs = 1_000L
@@ -368,6 +375,9 @@ class PartialFillAndSafeguardsTest {
         nowMs += 100L
         val fallbackClaim = engine.tick(ordersBase.copy(activeOrders = listOf(filledBuy)), false) as AutomationAction.ClickSlot
         assertEquals(0, fallbackClaim.button)
+        assertEquals(0, recordedBuys) // recorded once loaded Manage Orders confirms the order is gone!
+        nowMs += 1_200L
+        engine.tick(ordersBase.copy(activeOrders = emptyList()), false)
         assertEquals(1, recordedBuys)
     }
 
@@ -427,7 +437,12 @@ class PartialFillAndSafeguardsTest {
     @Test
     fun `Sacks-routing check skips inventory sell cleanly when claimed items do not appear in inventory`() {
         val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
-        val filledBuy = ActiveOrderEntry(19, "BUY", "Wheat", 64, 64, 10.0, true, "BUY Wheat", listOf("Filled: 64/64 100%!"), hasClaimable = true)
+        val filledBuy = ActiveOrderEntry(
+            19, "BUY", "Wheat", 64, 64, 10.0, true, "BUY Wheat",
+            listOf("Filled: 64/64 100%!", "You have 64 items to claim!"),
+            hasClaimable = true,
+            unclaimedItems = 64,
+        )
         val notes = mutableListOf<String>()
         var nowMs = 1_000L
         val engine = BazaarAutomationEngine(
@@ -650,9 +665,10 @@ class PartialFillAndSafeguardsTest {
         assertEquals(AutomationAction.CloseScreen, engine.tick(ordersEmpty, false))
         assertTrue(engine.lastMessage.contains("Item 1"))
 
-        // Confirm Buy #1 -> screen closes -> chains STRAIGHT to Buy #2 via /bz (NO Manage Orders!)
+        // Confirm Buy #1 -> success chat + screen closes -> chains STRAIGHT to Buy #2 via /bz (NO Manage Orders!)
         nowMs += 100L
         assertEquals(13, (engine.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
+        engine.onChatMessage("[Bazaar] Buy Order Setup! 5x Item 1 for 50,000 coins.")
         nowMs += 100L
         val buy2Cmd = engine.tick(null, false) as AutomationAction.SendCommand
         assertEquals("bz", buy2Cmd.command)
@@ -662,6 +678,7 @@ class PartialFillAndSafeguardsTest {
         // Confirm Buy #2 -> chat fill message arrives -> MUST trigger Manage Orders sweep immediately!
         nowMs += 100L
         assertEquals(13, (engine.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
+        engine.onChatMessage("[Bazaar] Buy Order Setup! 5x Item 2 for 50,000 coins.")
         engine.onChatMessage("[Bazaar] Your Buy Order for 52x Tarantula Silk was filled!")
         nowMs += 100L
         assertEquals(AutomationAction.None, engine.tick(null, false))
@@ -673,12 +690,14 @@ class PartialFillAndSafeguardsTest {
         for (expectedIdx in 1..4) {
             nowMs += 100L
             assertEquals(13, (engine.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
+            engine.onChatMessage("[Bazaar] Buy Order Setup! 5x Item $expectedIdx for 50,000 coins.")
             nowMs += 100L
             val next = engine.tick(null, false)
             assertTrue(next is AutomationAction.SendCommand, "Expected direct chain at slot $expectedIdx/5, got $next")
         }
         nowMs += 100L
         assertEquals(13, (engine.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
+        engine.onChatMessage("[Bazaar] Buy Order Setup! 5x Item 5 for 50,000 coins.")
         nowMs += 100L
         assertEquals(AutomationAction.None, engine.tick(null, false))
         assertEquals("OPEN_MANAGE", engine.status().step)
@@ -702,6 +721,7 @@ class PartialFillAndSafeguardsTest {
         engine2.tick(ordersEmpty, false) // lastManageOrdersSweepMs = 1_200L
         t2 += 21_000L // >= 20s sweepIntervalMs
         assertEquals(13, (engine2.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
+        engine2.onChatMessage("[Bazaar] Buy Order Setup! 5x Item 1 for 50,000 coins.")
         t2 += 100L
         assertEquals(AutomationAction.None, engine2.tick(null, false))
         assertEquals("OPEN_MANAGE", engine2.status().step)

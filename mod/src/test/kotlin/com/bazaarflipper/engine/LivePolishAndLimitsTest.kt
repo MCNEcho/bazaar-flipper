@@ -101,7 +101,9 @@ class LivePolishAndLimitsTest {
             pricePerUnit = 400.0,
             isFilled = true,
             rawTitle = "BUY Enchanted Wheat",
-            lore = listOf("Filled: 10/10 (100%)"),
+            lore = listOf("Filled: 10/10 100%!", "You have 10 items to claim!"),
+            hasClaimable = true,
+            unclaimedItems = 10,
         )
         val invWheat = CapturedSlot(
             slotIndex = 60,

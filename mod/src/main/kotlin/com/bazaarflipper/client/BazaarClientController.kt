@@ -159,6 +159,16 @@ object BazaarClientController {
                 )
             }
         },
+        itemQuoteFreshProvider = { itemName ->
+            if (!::hybridSource.isInitialized) {
+                false
+            } else {
+                hybridSource.latestFreshQuote(
+                    itemName = itemName,
+                    staleThresholdSec = BazaarFlipperClient.appConfig.dataSource.staleDataThresholdSec,
+                ) != null
+            }
+        },
         itemCostBasisProvider = { name -> profitLedger.positionFor(name)?.averageUnitCost },
         inventoryItemCountProvider = { name -> countInventoryItems(Minecraft.getInstance(), name) },
         onNotification = { level, msg ->
@@ -1167,7 +1177,7 @@ object BazaarClientController {
         val activeSells = automation.activeSellItemIds()
         val heldIds = profitLedger.heldItemNames()
             .map { GuiBazaarMarketSource.normalizeItemId(it) to it }
-            .filter { (slug, _) -> slug !in activeSells }
+            .filter { (slug, name) -> slug !in activeSells && !automation.isSellTemporarilyBlocked(name) }
             .toMap()
         if (heldIds.isEmpty()) return null
         for (i in 0 until Inventory.INVENTORY_SIZE) {

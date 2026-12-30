@@ -139,9 +139,15 @@ class LiveClaimCancelAndUxTest {
         assertFalse(classifiedNoClaimAll.claimAllCoinsHasCoins)
     }
 
+    private fun loadedManageOrdersSlots(containerSlotCount: Int, extraSlots: List<CapturedSlot> = emptyList()): List<CapturedSlot> =
+        extraSlots + listOf(
+            CapturedSlot(containerSlotCount - 6, containerSlotCount - 6, false, "minecraft:arrow", 1, "Go Back", listOf("To Bazaar")),
+            CapturedSlot(containerSlotCount - 5, containerSlotCount - 5, false, "minecraft:barrier", 1, "Close", emptyList()),
+        )
+
     @Test
     fun `filled buy order chat wakes THINKING, sets urgentFillPending, blocks new BUY, claims before relist, and chains to sell`() {
-        val ordersEmpty = BazaarScreenClassifier.classify(manageOrdersDump(45, emptyList()))
+        val ordersEmpty = BazaarScreenClassifier.classify(manageOrdersDump(45, loadedManageOrdersSlots(45)))
         val filledSilk = ActiveOrderEntry(
             slotIndex = 19,
             side = "BUY",
@@ -151,8 +157,9 @@ class LiveClaimCancelAndUxTest {
             pricePerUnit = 100_000.0,
             isFilled = true,
             rawTitle = "BUY Tarantula Silk",
-            lore = listOf("Filled: 52/52 100%!"),
+            lore = listOf("Filled: 52/52 100%!", "You have 52 items to claim!"),
             hasClaimable = true,
+            unclaimedItems = 52,
         )
         val invSilk = CapturedSlot(60, 24, true, "minecraft:string", 52, "Tarantula Silk", emptyList())
 
@@ -201,9 +208,9 @@ class LiveClaimCancelAndUxTest {
 
     @Test
     fun `escrow pacing enforces at least 1100ms between claim and cancel clicks even with 50ms speed`() {
-        val ordersBase = BazaarScreenClassifier.classify(manageOrdersDump(45, emptyList()))
-        val filledA = ActiveOrderEntry(10, "BUY", "Enchanted Wheat", 64, 64, 100.0, true, "BUY Enchanted Wheat", listOf("Filled: 64/64"), hasClaimable = true)
-        val filledB = ActiveOrderEntry(11, "BUY", "Enchanted Carrot", 64, 64, 100.0, true, "BUY Enchanted Carrot", listOf("Filled: 64/64"), hasClaimable = true)
+        val ordersBase = BazaarScreenClassifier.classify(manageOrdersDump(45, loadedManageOrdersSlots(45)))
+        val filledA = ActiveOrderEntry(10, "BUY", "Enchanted Wheat", 64, 64, 100.0, true, "BUY Enchanted Wheat", listOf("Filled: 64/64", "You have 64 items to claim!"), hasClaimable = true, unclaimedItems = 64)
+        val filledB = ActiveOrderEntry(11, "BUY", "Enchanted Carrot", 64, 64, 100.0, true, "BUY Enchanted Carrot", listOf("Filled: 64/64", "You have 64 items to claim!"), hasClaimable = true, unclaimedItems = 64)
 
         var nowMs = 1_000L
         val engine = BazaarAutomationEngine(clockMs = { nowMs }, actionDelayMsProvider = { 50L })
@@ -225,8 +232,8 @@ class LiveClaimCancelAndUxTest {
 
     @Test
     fun `Sacks verification waits 1500ms at zero inventory delta before skipping as Sacks`() {
-        val ordersBase = BazaarScreenClassifier.classify(manageOrdersDump(45, emptyList()))
-        val filledBuy = ActiveOrderEntry(19, "BUY", "Wheat", 64, 64, 10.0, true, "BUY Wheat", listOf("Filled: 64/64 100%!"), hasClaimable = true)
+        val ordersBase = BazaarScreenClassifier.classify(manageOrdersDump(45, loadedManageOrdersSlots(45)))
+        val filledBuy = ActiveOrderEntry(19, "BUY", "Wheat", 64, 64, 10.0, true, "BUY Wheat", listOf("Filled: 64/64 100%!", "You have 64 items to claim!"), hasClaimable = true, unclaimedItems = 64)
         val notes = mutableListOf<String>()
         var nowMs = 1_000L
         val engine = BazaarAutomationEngine(

@@ -340,6 +340,7 @@ class SafetyAndAuditFixesTest {
     @Test
     fun `6 lagged Manage Orders menu does not double-count filled sale profit stats`() {
         val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
+        // 100 * 500 * (1 - 0.0125) = 49,375.0 coins to claim (055051/159 lore format)
         val filledSell = ActiveOrderEntry(
             slotIndex = 19,
             side = "SELL",
@@ -349,8 +350,15 @@ class SafetyAndAuditFixesTest {
             pricePerUnit = 500.0,
             isFilled = true,
             rawTitle = "SELL Enchanted Wheat",
-            lore = listOf("Filled: 100/100 100%!"),
+            lore = listOf(
+                "Offer amount: 100x",
+                "Filled: 100/100 100%!",
+                "Price per unit: 500.0 coins",
+                "You have 49,375.0 coins to claim!",
+                "Click to claim!",
+            ),
             hasClaimable = true,
+            unclaimedCoins = 49_375.0,
         )
 
         var nowMs = 1_000L
@@ -361,6 +369,7 @@ class SafetyAndAuditFixesTest {
         val engine = BazaarAutomationEngine(
             clockMs = { nowMs },
             actionDelayMsProvider = { 50L },
+            taxRateProvider = { 0.0125 },
             onOrderFilledOrFlipped = { side, name, qty, price ->
                 if (side == "SELL") {
                     recordedQtyTotal += qty
@@ -373,25 +382,27 @@ class SafetyAndAuditFixesTest {
         engine.tick(null, false)
 
         // Simulate 3 lagged ticks where the exact same 100-item filled SELL order stays on screen!
+        // Because unclaimed total has not dropped yet, nothing is recorded while lagging, and retry clicks are allowed.
         repeat(3) {
             nowMs += 1_200L
             val click = engine.tick(ordersBase.copy(activeOrders = listOf(filledSell)), false) as AutomationAction.ClickSlot
             assertEquals(19, click.slotIndex)
         }
+        assertEquals(0, recordedQtyTotal)
 
-        // MUST record 100 items ONCE, NOT 300!
+        // Once loaded Manage Orders confirms the order is gone -> records 100 ONCE, NOT 300!
+        nowMs += 1_200L
+        engine.tick(ordersBase.copy(activeOrders = emptyList()), false)
         assertEquals(100, recordedQtyTotal)
         assertEquals(1, ledger.snapshot().tradeCount)
         assertEquals(200L, ledger.positionFor("Enchanted Wheat")!!.quantity)
 
-        // Single transient empty frame must NOT clear memory; 2 settled empty frames DO allow a new order to record!
-        nowMs += 1_200L
-        engine.tick(ordersBase.copy(activeOrders = emptyList()), false)
-        nowMs += 3_500L
-        engine.tick(ordersBase.copy(activeOrders = emptyList()), false)
+        // A genuinely new finished 100-item SELL order records cleanly with no lingering history!
         nowMs += 3_500L
         val secondClick = engine.tick(ordersBase.copy(activeOrders = listOf(filledSell)), false) as AutomationAction.ClickSlot
         assertEquals(19, secondClick.slotIndex)
+        nowMs += 1_200L
+        engine.tick(ordersBase.copy(activeOrders = emptyList()), false)
         assertEquals(200, recordedQtyTotal)
         assertEquals(2, ledger.snapshot().tradeCount)
     }

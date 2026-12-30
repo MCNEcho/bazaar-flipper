@@ -34,6 +34,7 @@ class BazaarOrderTracker(
 ) {
     private val trackedOrders = LinkedHashMap<String, TrackedOrder>()
     private val suppressedUntilMs = LinkedHashMap<String, Long>()
+    private val entrySuppressedUntilMs = LinkedHashMap<String, Long>()
     private val itemStats = LinkedHashMap<String, SessionItemStats>()
 
     companion object {
@@ -158,11 +159,39 @@ class BazaarOrderTracker(
         return out
     }
 
-    fun isSuppressed(side: String, itemName: String, nowMs: Long = clockMs()): Boolean {
+    /**
+     * Suppresses placing new orders for (side, itemName) briefly without disturbing any live tracked
+     * order's age or outbid/stale cancel monitoring.
+     */
+    @Synchronized
+    fun suppress(
+        side: String,
+        itemName: String,
+        suppressSec: Long = 30L,
+        nowMs: Long = clockMs(),
+    ) {
+        val key = keyFor(side, itemName)
+        entrySuppressedUntilMs[key] = nowMs + suppressSec.coerceAtLeast(0L) * 1_000L
+    }
+
+    @Synchronized
+    fun isCancelSuppressed(side: String, itemName: String, nowMs: Long = clockMs()): Boolean {
         val key = keyFor(side, itemName)
         val until = suppressedUntilMs[key] ?: return false
         if (nowMs >= until) {
             suppressedUntilMs.remove(key)
+            return false
+        }
+        return true
+    }
+
+    @Synchronized
+    fun isSuppressed(side: String, itemName: String, nowMs: Long = clockMs()): Boolean {
+        if (isCancelSuppressed(side, itemName, nowMs)) return true
+        val key = keyFor(side, itemName)
+        val until = entrySuppressedUntilMs[key] ?: return false
+        if (nowMs >= until) {
+            entrySuppressedUntilMs.remove(key)
             return false
         }
         return true

@@ -161,6 +161,7 @@ class MarketIntelligenceUpgradesTest {
         engine.tick(ordersEmpty, false) // starts Item 1 BUY
         nowMs += 100L
         assertEquals(13, (engine.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
+        engine.onChatMessage("[Bazaar] Buy Order Setup! 5x Item 1 for 50,000 coins.")
         engine.notifyBackgroundOutbid()
         nowMs += 100L
         assertEquals(AutomationAction.None, engine.tick(null, false))
