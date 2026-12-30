@@ -170,14 +170,25 @@ object BazaarFlipperClient : ClientModInitializer {
                 when (event) {
                     is CoflnetWsEvent.LoggedIn -> ModTelemetry.info("coflnet-ws", "loggedIn verified=${event.verified}")
                     is CoflnetWsEvent.WriteToChat -> ModTelemetry.info("coflnet-ws", TextSanitizer.vanillaChatText(event.message))
-                    is CoflnetWsEvent.PlaceOrder -> ModTelemetry.info(
-                        "coflnet-ws",
-                        "Recommendation ${event.type}: ${if (event.recommendation.isBuyOrder) "BUY" else "SELL"} ${event.recommendation.amount}x ${event.recommendation.itemName} @ ${event.recommendation.pricePerUnit}",
-                    )
-                    is CoflnetWsEvent.CancelOrder -> ModTelemetry.info(
-                        "coflnet-ws",
-                        "Cancel recommendation: ${event.recommendation.itemName}",
-                    )
+                    is CoflnetWsEvent.PlaceOrder -> {
+                        val hintItem = event.recommendation.itemTag?.takeIf { it.isNotBlank() } ?: event.recommendation.itemName
+                        ModTelemetry.info(
+                            "coflnet-ws",
+                            "Recommendation ${event.type}: ${if (event.recommendation.isBuyOrder) "BUY" else "SELL"} ${event.recommendation.amount}x $hintItem @ ${event.recommendation.pricePerUnit}",
+                        )
+                        BazaarClientController.onCoflnetPlaceOrder(
+                            itemName = hintItem,
+                            isBuyOrder = event.recommendation.isBuyOrder,
+                        )
+                    }
+                    is CoflnetWsEvent.CancelOrder -> {
+                        val hintItem = event.recommendation.itemTag?.takeIf { it.isNotBlank() } ?: event.recommendation.itemName
+                        ModTelemetry.info(
+                            "coflnet-ws",
+                            "Cancel recommendation: $hintItem",
+                        )
+                        BazaarClientController.onCoflnetCancelOrder(hintItem)
+                    }
                     is CoflnetWsEvent.Ping -> Unit
                     is CoflnetWsEvent.Unknown -> ModTelemetry.debug("coflnet-ws", "Unknown frame type='${event.type}'")
                 }

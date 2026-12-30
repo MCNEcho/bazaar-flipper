@@ -175,6 +175,7 @@ class SettingRegistryTest {
                 "general.flipSpeed",
                 "orders.maxActiveOrders",
                 "orders.backgroundRunAndUngrabMouse",
+                "orders.alertOnAutomationPause",
                 "general.developerMode",
             ),
             simpleGeneral,

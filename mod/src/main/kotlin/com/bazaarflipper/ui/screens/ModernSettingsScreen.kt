@@ -112,6 +112,14 @@ class ModernSettingsScreen(
             override val height: Int,
         ) : ListRow
 
+        data class QuickControlsRow(
+            val startStopBtn: ActionButtonWidget,
+            val pauseBtn: ActionButtonWidget,
+            val sellOffBtn: ActionButtonWidget,
+            override var y: Int,
+            override val height: Int,
+        ) : ListRow
+
         data class DisabledFlipsInputRow(
             val input: ValidatedTextWidget,
             val disableButton: ActionButtonWidget,
@@ -175,6 +183,8 @@ class ModernSettingsScreen(
     private var contentHeight: Int = 0
 
     private var previewAnalysis: FlipAnalysis? = null
+    private var presetPreviewRates: List<Pair<FilterPreset, Double>> = emptyList()
+    private var presetPreviewCacheKey: String = ""
 
     private lateinit var searchBox: ValidatedTextWidget
     private lateinit var undoButton: ActionButtonWidget
@@ -500,6 +510,66 @@ class ModernSettingsScreen(
         val baseRowH = rowHeightForDensity()
         var cursorY = 4
 
+        // Quick Controls bar (Start/Stop, Pause/Resume, Sell-Off) at top of Quick Start
+        if (!searching && activeCategory == SettingCategory.GENERAL) {
+            val running = BazaarClientController.automation.isRunning()
+            val paused = BazaarClientController.isPaused()
+            val gap = 4
+            val btnW = ((c.width - 16 - gap * 2) / 3).coerceAtLeast(48)
+            val startBtn = ActionButtonWidget(
+                x = c.x + 8,
+                y = listTop + cursorY + 3,
+                width = btnW,
+                height = 18,
+                label = if (running) "Stop (G)" else "Start (G)",
+                variant = if (running) ButtonVariant.DANGER else ButtonVariant.PRIMARY,
+            ) {
+                val nowRunning = BazaarClientController.automation.isRunning()
+                if (nowRunning) {
+                    BazaarClientController.startOrStopFlippingFromUi()
+                    rebuildRows()
+                } else {
+                    // Save dirty edits cleanly before closing screen & launching /bz so settings are never lost!
+                    if (session.isDirty) {
+                        onCommit(session.commit())
+                    }
+                    onClose()
+                    BazaarClientController.startOrStopFlippingFromUi()
+                }
+            }
+            val pauseBtn = ActionButtonWidget(
+                x = c.x + 8 + btnW + gap,
+                y = listTop + cursorY + 3,
+                width = btnW,
+                height = 18,
+                label = if (paused) "Resume (P)" else "Pause (P)",
+                variant = ButtonVariant.SECONDARY,
+                enabled = running,
+            ) {
+                if (BazaarClientController.automation.isRunning()) {
+                    BazaarClientController.togglePauseFromUi()
+                }
+                rebuildRows()
+            }
+            val sellOffBtn = ActionButtonWidget(
+                x = c.x + 8 + (btnW + gap) * 2,
+                y = listTop + cursorY + 3,
+                width = btnW,
+                height = 18,
+                label = "Sell-Off",
+                variant = ButtonVariant.SECONDARY,
+            ) {
+                if (session.isDirty) {
+                    onCommit(session.commit())
+                }
+                onClose()
+                BazaarClientController.startSellOffFromUi(ignoreStopLoss = false)
+            }
+            listRows.add(ListRow.QuickControlsRow(startBtn, pauseBtn, sellOffBtn, listTop + cursorY, 24))
+            rowRelativeY.add(cursorY)
+            cursorY += 26
+        }
+
         // Finding #5: Surface a clear hint in Simple Mode when hidden Developer Mode filter overrides are active
         if (!searching && activeCategory == SettingCategory.GENERAL && !session.currentConfig.general.developerMode) {
             val hiddenOverrides = countHiddenDeveloperOverrides(session.currentConfig)
@@ -745,6 +815,12 @@ class ModernSettingsScreen(
                 is ListRow.ExtraActionRow -> {
                     row.y = newY
                     row.button.y = newY + 4
+                }
+                is ListRow.QuickControlsRow -> {
+                    row.y = newY
+                    row.startStopBtn.y = newY + 3
+                    row.pauseBtn.y = newY + 3
+                    row.sellOffBtn.y = newY + 3
                 }
                 is ListRow.DisabledFlipsInputRow -> {
                     row.y = newY
@@ -1092,22 +1168,60 @@ class ModernSettingsScreen(
 
     private fun refreshPreviewAnalysis() {
         val snap = BazaarClientController.latestSnapshot()
+        val livePurse = BazaarClientController.livePurse()
+        val freeSlots = BazaarClientController.freeInventorySlots()
+        val dailyRem = BazaarClientController.profitLedger.dailyLimitRemainingCoins(session.currentConfig.orders.dailyBazaarLimitCoins)
+        val sessMult = BazaarClientController.automation.orderTracker.sessionItemScoreMultipliers()
+        val realMult = BazaarClientController.profitLedger.itemProfitScoreMultipliers()
+        val obsFill = BazaarClientController.automation.orderTracker.observedFillMinutesByItem()
+        val pulses = BazaarClientController.marketPulseTracker.allPulses()
+        val portfolio = BazaarClientController.totalPortfolioCapital()
         previewAnalysis = if (snap != null) {
-            val livePurse = BazaarClientController.livePurse()
             val effectiveCfg = session.currentConfig.toLegacyModConfig()
             FlipScorer.analyzeFlips(
                 snap,
                 effectiveCfg,
                 livePurse = livePurse,
-                freeInventorySlots = BazaarClientController.freeInventorySlots().takeIf { it >= 0 },
-                sessionSlowItemPenalties = BazaarClientController.automation.orderTracker.sessionItemScoreMultipliers(),
-                marketPulses = BazaarClientController.marketPulseTracker.allPulses(),
-                portfolioCapitalCoins = BazaarClientController.totalPortfolioCapital(),
-                realizedProfitMultipliers = BazaarClientController.profitLedger.itemProfitScoreMultipliers(),
-                observedFillMinutesByItem = BazaarClientController.automation.orderTracker.observedFillMinutesByItem(),
+                freeInventorySlots = freeSlots.takeIf { it >= 0 },
+                sessionSlowItemPenalties = sessMult,
+                marketPulses = pulses,
+                portfolioCapitalCoins = portfolio,
+                realizedProfitMultipliers = realMult,
+                observedFillMinutesByItem = obsFill,
             )
         } else {
             BazaarClientController.latestAnalysis()
+        }
+        if (snap != null && activeCategory == SettingCategory.GENERAL) {
+            val cacheKey = "${snap.capturedAtEpochMs}|${session.currentConfig.general.bazaarFlipperUpgrade}|${session.currentConfig.general.flipSpeed}|${session.currentConfig.filters.blacklist.hashCode()}|${session.currentConfig.filters.excludeEssence}|${session.currentConfig.filters.excludeUnstackables}|${session.currentConfig.filters.excludeEnchantedBooks}|${livePurse?.toLong()}|$freeSlots"
+            if (cacheKey != presetPreviewCacheKey) {
+                presetPreviewCacheKey = cacheKey
+                presetPreviewRates = FlipPresets.EDITABLE_PRESETS.map { preset ->
+                    val pCfg = FlipPresets.applyPreset(session.currentConfig, preset).toLegacyModConfig()
+                    val pAnalysis = FlipScorer.analyzeFlips(
+                        snap,
+                        pCfg,
+                        livePurse = livePurse,
+                        freeInventorySlots = freeSlots.takeIf { it >= 0 },
+                        sessionSlowItemPenalties = sessMult,
+                        marketPulses = pulses,
+                        portfolioCapitalCoins = portfolio,
+                        realizedProfitMultipliers = realMult,
+                        observedFillMinutesByItem = obsFill,
+                    )
+                    val pred = ProfitEstimator.predict(
+                        candidates = pAnalysis.passingCandidates,
+                        config = pCfg,
+                        livePurse = livePurse,
+                        dailyLimitRemainingCoins = dailyRem,
+                        freeInventorySlots = freeSlots,
+                    )
+                    preset to pred.expectedCoinsPerHour
+                }
+            }
+        } else if (snap == null) {
+            presetPreviewRates = emptyList()
+            presetPreviewCacheKey = ""
         }
     }
 
@@ -1410,6 +1524,17 @@ class ModernSettingsScreen(
                     }
                     is ListRow.ExtraActionRow -> {
                         row.button.render(graphics, ctx, mouseX, effMouseY)
+                    }
+                    is ListRow.QuickControlsRow -> {
+                        val liveRunning = BazaarClientController.automation.isRunning()
+                        val livePaused = BazaarClientController.isPaused()
+                        row.startStopBtn.label = if (liveRunning) "Stop (G)" else "Start (G)"
+                        row.startStopBtn.variant = if (liveRunning) ButtonVariant.DANGER else ButtonVariant.PRIMARY
+                        row.pauseBtn.label = if (livePaused) "Resume (P)" else "Pause (P)"
+                        row.pauseBtn.enabled = liveRunning
+                        row.startStopBtn.render(graphics, ctx, mouseX, effMouseY)
+                        row.pauseBtn.render(graphics, ctx, mouseX, effMouseY)
+                        row.sellOffBtn.render(graphics, ctx, mouseX, effMouseY)
                     }
                     is ListRow.DisabledFlipsInputRow -> {
                         row.input.render(graphics, ctx, mouseX, effMouseY)
@@ -1836,7 +1961,18 @@ class ModernSettingsScreen(
                 McGuiCompat.text(graphics, font, McGuiCompat.ellipsize(font, passLine, d.width - 24), d.x + 12, py, p.primaryText, shadow = false)
                 py += font.lineHeight + 3
 
-                if (analysis != null && analysis.knownPassedCount == 0) {
+                if (activeCategory == SettingCategory.GENERAL && presetPreviewRates.isNotEmpty()) {
+                    for ((preset, rate) in presetPreviewRates) {
+                        if (py + font.lineHeight > d.bottom - 28) break
+                        val isCur = preset == session.currentConfig.filters.activePreset
+                        val est = "${BazaarClientController.formatCompact(rate)}/h"
+                        val tag = if (isCur) "* ${preset.displayName}" else preset.displayName
+                        val label = McGuiCompat.ellipsize(font, tag, (d.width - 28 - font.width(est)).coerceAtLeast(36))
+                        McGuiCompat.text(graphics, font, label, d.x + 12, py, if (isCur) p.accent else p.mutedText, shadow = false)
+                        McGuiCompat.text(graphics, font, est, d.right - 12 - font.width(est), py, p.bazaarProfit, shadow = false)
+                        py += font.lineHeight + 2
+                    }
+                } else if (analysis != null && analysis.knownPassedCount == 0) {
                     val topRej = analysis.primaryRemovalCounts.maxByOrNull { it.value }
                     if (topRej != null && topRej.value > 0) {
                         val rejText = "Top filter: ${topRej.key.name} (${topRej.value})"
@@ -2185,6 +2321,11 @@ class ModernSettingsScreen(
                     }
                     is ListRow.ExtraActionRow -> {
                         if (row.button.mouseClicked(mouseX, mouseY, button)) return true
+                    }
+                    is ListRow.QuickControlsRow -> {
+                        if (row.startStopBtn.mouseClicked(mouseX, mouseY, button)) return true
+                        if (row.pauseBtn.mouseClicked(mouseX, mouseY, button)) return true
+                        if (row.sellOffBtn.mouseClicked(mouseX, mouseY, button)) return true
                     }
                     is ListRow.DisabledFlipsInputRow -> {
                         if (row.input.mouseClicked(mouseX, mouseY, button)) {

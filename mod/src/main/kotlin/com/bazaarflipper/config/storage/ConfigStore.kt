@@ -248,7 +248,7 @@ class ConfigStore(
                     ""
                 }
                 val bakName = migration.report.backupPath?.fileName?.toString() ?: "config.json.v${migration.report.fromVersion}.bak"
-                val summaryNote = migration.report.warnings.lastOrNull()?.let { " $it." }.orEmpty()
+                val summaryNote = migration.report.warnings.filter { it.isNotBlank() }.distinct().takeIf { it.isNotEmpty() }?.joinToString("; ")?.let { " $it." }.orEmpty()
                 val notice = "Migrated config v${migration.report.fromVersion}->v${migration.report.toVersion} (backup: $bakName).$summaryNote$dropNote"
                 pendingNotice.set(notice)
                 logger.info("[config] {}", notice)

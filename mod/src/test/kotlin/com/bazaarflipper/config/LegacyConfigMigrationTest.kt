@@ -158,7 +158,7 @@ class LegacyConfigMigrationTest {
 
         val store = ConfigStore(path)
         val loaded = store.load()
-        assertEquals(8, loaded.schemaVersion)
+        assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, loaded.schemaVersion)
         assertTrue(loaded.general.developerMode)
         assertEquals(BazaarTaxTier.TIER_1, loaded.general.bazaarFlipperUpgrade)
         assertEquals(MarketSourceMode.COFLNET, loaded.dataSource.marketSourceMode)
@@ -230,7 +230,7 @@ class LegacyConfigMigrationTest {
 
         val store = ConfigStore(path)
         val loaded = store.load()
-        assertEquals(8, loaded.schemaVersion)
+        assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, loaded.schemaVersion)
         // Re-review item #1: saved actionDelayMs=1000 (>540ms LEGIT) -> enables developerMode so exact 1000ms is preserved!
         assertTrue(loaded.general.developerMode)
         assertEquals(FlipSpeed.LEGIT, loaded.general.flipSpeed)

@@ -20,6 +20,13 @@ data class TrackedOrder(
     val recordedVolumeUtcDate: String = "",
 )
 
+data class SessionSummaryStats(
+    val totalFills: Int,
+    val totalOutbidCancels: Int,
+    val totalStaleCancels: Int,
+    val avgFillSeconds: Double?,
+)
+
 data class ObservedFillTiming(
     val buyAvgMinutes: Double?,
     val buySampleCount: Int,
@@ -56,6 +63,10 @@ class BazaarOrderTracker(
     private val suppressedUntilMs = LinkedHashMap<String, Long>()
     private val entrySuppressedUntilMs = LinkedHashMap<String, Long>()
     private val itemStats = LinkedHashMap<String, SessionItemStats>()
+    private var sessionTotalFills: Int = 0
+    private var sessionTotalFillMs: Long = 0L
+    private var sessionTotalOutbidCancels: Int = 0
+    private var sessionTotalStaleCancels: Int = 0
 
     companion object {
         private const val OUTBID_THRESHOLD = 0.095
@@ -206,6 +217,8 @@ class BazaarOrderTracker(
             val fillMs = (nowMs - tracked.placedAtEpochMs).coerceAtLeast(0L)
             stats.fillCount++
             stats.totalFillMs += fillMs
+            sessionTotalFills++
+            sessionTotalFillMs += fillMs
             if (side.equals("BUY", ignoreCase = true)) {
                 stats.buyFillCount++
                 stats.totalBuyFillMs += fillMs
@@ -243,8 +256,14 @@ class BazaarOrderTracker(
             val stats = itemStats.getOrPut(slug) { SessionItemStats() }
             resetExpiredStats(stats, nowMs)
             when (decision) {
-                CancelDecision.OUTBID -> stats.outbidCancelCount++
-                CancelDecision.STALE -> stats.staleCancelCount++
+                CancelDecision.OUTBID -> {
+                    stats.outbidCancelCount++
+                    sessionTotalOutbidCancels++
+                }
+                CancelDecision.STALE -> {
+                    stats.staleCancelCount++
+                    sessionTotalStaleCancels++
+                }
             }
             stats.lastOutcomeAtMs = nowMs
             // Escalate re-entry cooldown on items that keep getting outbid or going stale.
@@ -281,6 +300,25 @@ class BazaarOrderTracker(
 
     fun sessionItemStats(itemName: String): SessionItemStats? =
         itemStats[GuiBazaarMarketSource.normalizeItemId(itemName)]
+
+    @Synchronized
+    fun resetSessionSummary() {
+        sessionTotalFills = 0
+        sessionTotalFillMs = 0L
+        sessionTotalOutbidCancels = 0
+        sessionTotalStaleCancels = 0
+    }
+
+    @Synchronized
+    fun sessionSummary(): SessionSummaryStats {
+        val avgSec = if (sessionTotalFills > 0) (sessionTotalFillMs.toDouble() / sessionTotalFills.toDouble()) / 1_000.0 else null
+        return SessionSummaryStats(
+            totalFills = sessionTotalFills,
+            totalOutbidCancels = sessionTotalOutbidCancels,
+            totalStaleCancels = sessionTotalStaleCancels,
+            avgFillSeconds = avgSec,
+        )
+    }
 
     @Synchronized
     fun observedFillMinutesByItem(nowMs: Long = clockMs()): Map<String, ObservedFillTiming> {

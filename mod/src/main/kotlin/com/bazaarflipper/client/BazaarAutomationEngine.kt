@@ -306,6 +306,9 @@ class BazaarAutomationEngine(
     private val stopLossHeldUntilMs = LinkedHashMap<String, Long>()
     private val pendingSellItems = ArrayDeque<PendingSellItem>()
     private var activeSellPartialRightClick: Boolean = false
+    private var sellOffIgnoreStopLoss: Boolean = false
+    private var dailyLimitAlertSentUtcDate: String? = null
+    private var inventoryFullAlertSent: Boolean = false
     private var consecutiveCooldownWarnings: Int = 0
     private var consecutiveConfirmSkips: Int = 0
     private var dailyLimitHitUtcDate: String? = null
@@ -672,14 +675,22 @@ class BazaarAutomationEngine(
         lastMessage = "Auto-flip loop started"
     }
 
-    fun startSellThemOff() {
+    fun startSellThemOff(ignoreStopLoss: Boolean = false) {
         val now = clockMs()
         mode = AutomationMode.SELL_THEM_OFF
         autoPortfolioProvider = null
         autoNextMode = AutomationMode.MANAGE_ORDERS
         step = Step.OPEN_MANAGE
         resetTransientState(now)
-        lastMessage = "Unwinding open buy orders and selling held items"
+        sellOffIgnoreStopLoss = ignoreStopLoss
+        if (ignoreStopLoss) {
+            stopLossHeldUntilMs.clear()
+        }
+        lastMessage = if (ignoreStopLoss) {
+            "Force sell-off: unwinding open buy orders & selling all held items (stop-loss bypassed)"
+        } else {
+            "Unwinding open buy orders and selling held items"
+        }
     }
 
     fun stop(reason: String = "Emergency stop", closeScreen: Boolean = false): AutomationAction.Aborted {
@@ -714,6 +725,8 @@ class BazaarAutomationEngine(
         confirmClicked = false
         pendingSellItems.clear()
         activeSellPartialRightClick = false
+        sellOffIgnoreStopLoss = false
+        inventoryFullAlertSent = false
         targetCustomPrice = null
         expectedReferencePrice = null
         expectedExitSellPrice = null
@@ -749,7 +762,7 @@ class BazaarAutomationEngine(
         ServerSafetyDetector.detectPauseReason(clean)?.let { reason ->
             if (isRunning()) {
                 pause(reason)
-                onNotification("WARN", reason)
+                onNotification("ALERT", reason)
             }
             return
         }
@@ -904,8 +917,13 @@ class BazaarAutomationEngine(
                 return
             }
             BazaarChatEvent.DailyLimitReached -> {
-                dailyLimitHitUtcDate = utcDateString(now)
+                val today = utcDateString(now)
+                dailyLimitHitUtcDate = today
                 lastMessage = "Paused: Daily Bazaar limit reached"
+                if (dailyLimitAlertSentUtcDate != today) {
+                    dailyLimitAlertSentUtcDate = today
+                    onNotification("ALERT", "Paused: Daily Bazaar limit reached")
+                }
                 return
             }
             is BazaarChatEvent.NotEnoughCoins -> {
@@ -986,7 +1004,9 @@ class BazaarAutomationEngine(
             return AutomationAction.None
         }
         if (now - lastProgressAtMs >= stuckTimeoutMs) {
-            return stop("Stuck timeout in $mode/$step")
+            val reason = "Stuck timeout in $mode/$step"
+            onNotification("ALERT", reason)
+            return stop(reason)
         }
 
         val chatSkipReason = pendingChatSkipReason
@@ -1081,6 +1101,8 @@ class BazaarAutomationEngine(
         pendingChatSkipReason = null
         confirmClicked = false
         activeSellPartialRightClick = false
+        sellOffIgnoreStopLoss = false
+        inventoryFullAlertSent = false
         consecutiveCooldownWarnings = 0
         consecutiveConfirmSkips = 0
         switchedFromMainCategory = false
@@ -2391,11 +2413,19 @@ class BazaarAutomationEngine(
                 val blockedFilledBuy = screen.activeOrders.firstOrNull {
                     it.isFilled && it.side.equals("BUY", ignoreCase = true) && !EssenceItems.isEssenceItem(it.itemName)
                 }
+                if (freeSlotsNow > 0) {
+                    inventoryFullAlertSent = false
+                }
                 if (blockedFilledBuy != null && freeSlotsNow <= 0) {
                     urgentFillPending = true
                     backoffUntilMs = now + cooldownBackoffMs
                     lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
-                    lastMessage = "Inventory full: cannot claim filled BUY ${blockedFilledBuy.itemName}"
+                    val msg = "Inventory full: cannot claim filled BUY ${blockedFilledBuy.itemName}"
+                    lastMessage = msg
+                    if (!inventoryFullAlertSent) {
+                        inventoryFullAlertSent = true
+                        onNotification("ALERT", msg)
+                    }
                     return AutomationAction.None
                 }
 
@@ -2466,6 +2496,9 @@ class BazaarAutomationEngine(
                 // Check volume-aware outbid relist (default 45s) and stale orders (default >= 300s).
                 val staleData = marketDataStaleProvider()
                 for (entry in screen.activeOrders) {
+                    // Never cancel an active SELL offer for a blacklisted/excluded item (e.g. Exclude Essence),
+                    // since canSellItem would refuse to relist it and strand the items unsold.
+                    if (entry.side.equals("SELL", ignoreCase = true) && isItemBlacklistedProvider(entry.itemName)) continue
                     if (orderTracker.isCancelSuppressed(entry.side, entry.itemName, now)) continue
                     val topPrice = if (staleData) null else marketTopPriceProvider(entry.side, entry.itemName)
                     val freshQuote = if (staleData) null else marketQuoteProvider(entry.itemName)
@@ -2673,6 +2706,7 @@ class BazaarAutomationEngine(
     }
 
     private fun checkStopLoss(itemName: String, sellPrice: Double, now: Long): Boolean {
+        if (mode == AutomationMode.SELL_THEM_OFF && sellOffIgnoreStopLoss) return true
         val costBasis = itemCostBasisProvider(itemName) ?: return true
         if (!costBasis.isFinite() || costBasis <= 0.0 || !sellPrice.isFinite() || sellPrice <= 0.0) return true
         val taxRate = taxRateProvider().coerceIn(0.0, 1.0)
@@ -3061,6 +3095,15 @@ class BazaarAutomationEngine(
             // 1-2. Inventory-First Priority Queue (pending claims/refunds + live held flip items).
             tryStartNextInventorySell(now, currentScreen)?.let { return it }
             if (mode == AutomationMode.SELL_THEM_OFF) {
+                val hasUnclaimedFilledBuy = lastManageOrdersActiveOrders.any {
+                    it.isFilled && it.side.equals("BUY", ignoreCase = true)
+                }
+                if (hasUnclaimedFilledBuy) {
+                    backoffUntilMs = now + cooldownBackoffMs
+                    lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
+                    lastMessage = "Sell-off waiting for unclaimed filled BUY order(s)"
+                    return AutomationAction.None
+                }
                 val hasConfirmSuppressed = confirmSellSuppressedUntilMs.values.any { it > now }
                 if (hasConfirmSuppressed) {
                     val nextExpiry = confirmSellSuppressedUntilMs.values.filter { it > now }.minOrNull()
@@ -3173,7 +3216,12 @@ class BazaarAutomationEngine(
                     return AutomationAction.None
                 }
                 if (isDailyLimitChatActive(now) || dailyLimitRemainingProvider() <= 0.0) {
+                    val today = utcDateString(now)
                     lastMessage = "Daily Bazaar limit reached"
+                    if (dailyLimitAlertSentUtcDate != today) {
+                        dailyLimitAlertSentUtcDate = today
+                        onNotification("ALERT", "Paused: Daily Bazaar limit reached")
+                    }
                     backoffUntilMs = now + cooldownBackoffMs
                     return AutomationAction.None
                 }
@@ -3243,6 +3291,8 @@ class BazaarAutomationEngine(
         pendingChatSkipReason = null
         confirmClicked = false
         activeSellPartialRightClick = false
+        sellOffIgnoreStopLoss = false
+        inventoryFullAlertSent = false
         targetCustomPrice = null
         expectedReferencePrice = null
         expectedExitSellPrice = null
