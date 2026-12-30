@@ -457,5 +457,37 @@ class V030Phase3UnattendedOpsRecoveryAndWebhooksTest {
         // Manual cancel chat (no price) -> hasNonEscapeSibling is true, so escape reservation stays intact!
         sibEngine.onChatMessage("[Bazaar] Cancelled! Refunded 10x Null Ovoid from cancelling Sell Offer!")
         assertEquals(escLoss, sibEngine.sessionStopLossEscapeSpent(), 1.0, "Manual SELL cancel with non-escape sibling must not drop escape reservation")
+
+        // (f) Re-review blocking regression: user-initiated pause (P) AND P-cancel during recovery MUST NOT
+        //     auto-recover when a subsequent hub kick / Limbo / reboot notice arrives!
+        var t3 = 10_000L
+        val userPauseCallbacks = ArrayList<String>()
+        val userPauseEngine = BazaarAutomationEngine(
+            clockMs = { t3 },
+            actionDelayMsProvider = { 50L },
+            onServerSafetyPause = { userPauseCallbacks.add(it) },
+        )
+        userPauseEngine.startAutoFlipPortfolio { emptyList() }
+        // Case 1: User manually presses P -> userPaused = true -> hub kick must NOT schedule auto-recovery!
+        assertTrue(userPauseEngine.togglePause())
+        assertTrue(userPauseEngine.isUserPaused())
+        userPauseEngine.onChatMessage("Evacuating to Hub...")
+        assertTrue(userPauseCallbacks.isEmpty(), "Manual user pause must NOT trigger auto-recovery on later hub kick")
+        assertTrue(userPauseEngine.isPaused())
+
+        // Resuming via P clears userPaused AND resets stale mid-flow screen flags (never stalls on stuck timeout)!
+        assertFalse(userPauseEngine.togglePause())
+        assertFalse(userPauseEngine.isUserPaused())
+        val resumedBz = userPauseEngine.tick(null, false)
+        assertTrue(resumedBz is AutomationAction.SendCommand && resumedBz.command == "bz")
+
+        // Case 2: Hub kick schedules recovery -> user presses P to cancel (markUserPaused) ->
+        //         another Limbo message must NOT re-trigger auto-recovery!
+        userPauseEngine.onChatMessage("Evacuating to Hub...")
+        assertEquals(1, userPauseCallbacks.size)
+        userPauseEngine.markUserPaused("Auto-recovery cancelled by user")
+        assertTrue(userPauseEngine.isUserPaused())
+        userPauseEngine.onChatMessage("You were spawned in Limbo.")
+        assertEquals(1, userPauseCallbacks.size, "Cancelled recovery must stay user-paused across subsequent Limbo kicks")
     }
 }

@@ -401,6 +401,7 @@ class BazaarAutomationEngine(
     private var pendingChatSkipReason: String? = null
     private var confirmClicked: Boolean = false
     private var paused: Boolean = false
+    private var userPaused: Boolean = false
     private var thinkUntilMs: Long = 0L
     private val thinkRandom = java.util.Random(42L)
 
@@ -590,28 +591,39 @@ class BazaarAutomationEngine(
         lastProgressAtMs = maxOf(lastProgressAtMs, clockMs())
     }
 
+    fun isUserPaused(): Boolean = userPaused
+
     fun pause(reason: String = "Paused") {
         if (!isRunning()) return
         paused = true
         lastMessage = reason
     }
 
+    fun markUserPaused(reason: String = "Paused") {
+        if (!isRunning()) return
+        paused = true
+        userPaused = true
+        lastMessage = reason
+    }
+
     fun resume() {
         if (!paused) return
         paused = false
+        userPaused = false
         lastProgressAtMs = clockMs()
         lastMessage = "Resumed"
     }
 
     /**
-     * Resumes after a hub-kick / Limbo auto-recovery: clears stale mid-flow screen/command flags
-     * and restarts cleanly at `OPEN_MANAGE` while preserving any `pendingSubmitVerification` so
-     * an unconfirmed order is still verified on Manage Orders.
+     * Resumes after a hub-kick / Limbo auto-recovery (or manual resume after pause/transfer):
+     * clears stale mid-flow screen/command flags and restarts cleanly at `OPEN_MANAGE` while
+     * preserving any `pendingSubmitVerification` so an unconfirmed order is still verified.
      */
     fun resumeFromRecovery() {
         if (!isRunning()) return
         val now = clockMs()
         paused = false
+        userPaused = false
         openedBzCommandSent = false
         bzCommandSentAtMs = 0L
         bzRetryCount = 0
@@ -642,7 +654,16 @@ class BazaarAutomationEngine(
 
     fun togglePause(): Boolean {
         if (!isRunning()) return false
-        if (paused) resume() else pause()
+        if (paused) {
+            if (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) {
+                resumeFromRecovery()
+                lastMessage = "Resumed"
+            } else {
+                resume()
+            }
+        } else {
+            markUserPaused("Paused")
+        }
         return paused
     }
 
@@ -730,6 +751,7 @@ class BazaarAutomationEngine(
         mode = AutomationMode.SWITCH_ADVANCED
         step = Step.CHECK_MODE
         paused = false
+        userPaused = false
         resetTransientState(now)
         lastMessage = "Switching Bazaar to Advanced Mode"
     }
@@ -817,6 +839,7 @@ class BazaarAutomationEngine(
 
         mode = AutomationMode.BUY_ORDER
         paused = false
+        userPaused = false
         targetItemName = sanitizedName
         targetQuantity = cappedQty
         targetCustomPrice = customUnitPrice
@@ -837,6 +860,7 @@ class BazaarAutomationEngine(
         val now = clockMs()
         mode = AutomationMode.SELL_OFFER
         paused = false
+        userPaused = false
         targetItemName = sanitizedName
         targetQuantity = 0
         targetCustomPrice = customUnitPrice
@@ -853,6 +877,7 @@ class BazaarAutomationEngine(
         mode = AutomationMode.MANAGE_ORDERS
         step = Step.OPEN_MANAGE
         paused = false
+        userPaused = false
         resetTransientState(now)
         lastMessage = "Managing Bazaar orders"
     }
@@ -865,6 +890,7 @@ class BazaarAutomationEngine(
         val now = clockMs()
         mode = AutomationMode.AUTO_FLIP
         paused = false
+        userPaused = false
         autoPortfolioProvider = candidatesProvider
         autoNextMode = AutomationMode.MANAGE_ORDERS
         step = Step.OPEN_MANAGE
@@ -880,6 +906,7 @@ class BazaarAutomationEngine(
         val now = clockMs()
         mode = AutomationMode.SELL_THEM_OFF
         paused = false
+        userPaused = false
         autoPortfolioProvider = null
         autoNextMode = AutomationMode.MANAGE_ORDERS
         step = Step.OPEN_MANAGE
@@ -966,6 +993,7 @@ class BazaarAutomationEngine(
             expectedReferencePrice = null
             expectedExitSellPrice = null
             paused = false
+            userPaused = false
             menuRoute = emptyList()
             menuRouteIndex = 0
             backoffUntilMs = 0L
@@ -986,10 +1014,10 @@ class BazaarAutomationEngine(
         val now = clockMs()
         ServerSafetyDetector.detectPauseReason(clean)?.let { reason ->
             if (isRunning() && !suppressServerSafetyProvider()) {
-                val canRecover = mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF
+                val canRecover = !userPaused && (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF)
                 val alreadySafetyPaused = paused && lastMessage.startsWith("Server safety auto-pause", ignoreCase = true)
                 pause(reason)
-                if (!alreadySafetyPaused) {
+                if (!alreadySafetyPaused && !userPaused) {
                     onNotification("ALERT", reason)
                 }
                 if (canRecover) {

@@ -396,10 +396,11 @@ object BazaarClientController {
 
     fun togglePauseFromAnyScreen(client: Minecraft) {
         if (!automation.isRunning()) return
-        // Pressing P during active auto-recovery cancels recovery and keeps flipping safely paused.
+        // Pressing P during active auto-recovery cancels recovery and keeps flipping safely user-paused.
         if (autoRecovery.isActive()) {
             autoRecovery.reset(clearAttempts = true)
             transferPauseStartedAtMs = 0L
+            automation.markUserPaused("Auto-recovery cancelled by user")
             val msg = "Auto-recovery cancelled (flipping remains paused; press P again to resume)."
             ModTelemetry.info("recovery", msg)
             client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] $msg"))
@@ -1640,15 +1641,15 @@ object BazaarClientController {
         val player = client.player
         val level = client.level
         if (player == null || level == null) {
-            // Preserve active auto-recovery AND pause active runs during brief Hypixel server
-            // reconfigurations (where client.player/level go null right before Limbo/kick chat
-            // arrives); real disconnects are handled by ClientPlayConnectionEvents.DISCONNECT.
-            if (autoRecovery.isActive()) {
+            // Preserve active auto-recovery, user-paused runs across warps, AND brief Hypixel
+            // server reconfigurations (where client.player/level go null before Limbo/kick chat);
+            // real connection closes are handled by ClientPlayConnectionEvents.DISCONNECT.
+            if (autoRecovery.isActive() || automation.isPaused()) {
                 return
             }
             val cfg = BazaarFlipperClient.config
             val recoverableMode = automation.mode == AutomationMode.AUTO_FLIP || automation.mode == AutomationMode.SELL_THEM_OFF
-            if (cfg.autoRecoveryEnabled && recoverableMode && (!automation.isPaused() || transferPauseStartedAtMs > 0L)) {
+            if (cfg.autoRecoveryEnabled && recoverableMode) {
                 if (transferPauseStartedAtMs == 0L) {
                     transferPauseStartedAtMs = System.currentTimeMillis()
                     automation.pause("World switch detected (awaiting server status)")
@@ -1661,8 +1662,19 @@ object BazaarClientController {
         }
         if (transferPauseStartedAtMs > 0L) {
             val nowTransfer = System.currentTimeMillis()
-            if (autoRecovery.isActive() || !automation.isPaused() || nowTransfer - transferPauseStartedAtMs >= WORLD_TRANSFER_GRACE_MS) {
+            if (autoRecovery.isActive() || !automation.isPaused()) {
                 transferPauseStartedAtMs = 0L
+            } else if (nowTransfer - transferPauseStartedAtMs >= WORLD_TRANSFER_GRACE_MS) {
+                transferPauseStartedAtMs = 0L
+                val msg = "Paused after world switch (no recoverable kick/Limbo message detected)"
+                ModTelemetry.warn("recovery", msg)
+                player.sendSystemMessage(Component.literal("[BazaarFlipper] $msg"))
+                val profitSnap = profitLedger.snapshot(BazaarFlipperClient.config.dailyBazaarLimitCoins)
+                discordWebhook.notifyAlertPause(
+                    reason = msg,
+                    activeOrders = automation.activeOrdersCount,
+                    sessionProfitText = formatSignedCompact(profitSnap.sessionRealizedProfit),
+                )
             }
         }
 
