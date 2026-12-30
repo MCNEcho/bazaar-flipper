@@ -44,6 +44,9 @@ data class SessionItemStats(
     var lastFastSellFillAtMs: Long = 0L,
     var outbidCancelCount: Int = 0,
     var staleCancelCount: Int = 0,
+    var consecutiveZeroFillBuyOutbids: Int = 0,
+    var lowFillSellOutbids: Int = 0,
+    var quarantinedUntilMs: Long = 0L,
     var lastOutcomeAtMs: Long = 0L,
 ) {
     val averageFillMs: Double?
@@ -60,8 +63,10 @@ class BazaarOrderTracker(
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
     private val trackedOrders = LinkedHashMap<String, TrackedOrder>()
+    private val missingObservationMs = LinkedHashMap<String, Long>()
     private val suppressedUntilMs = LinkedHashMap<String, Long>()
     private val entrySuppressedUntilMs = LinkedHashMap<String, Long>()
+    private val consecutiveOutbidRelists = LinkedHashMap<String, Pair<Int, Long>>()
     private val itemStats = LinkedHashMap<String, SessionItemStats>()
     private var sessionTotalFills: Int = 0
     private var sessionTotalFillMs: Long = 0L
@@ -73,6 +78,9 @@ class BazaarOrderTracker(
         const val SESSION_FEEDBACK_DECAY_MS = 25L * 60_000L
         const val FAST_SELL_REBUY_WINDOW_MS = 5L * 60_000L
         const val FAST_SELL_THRESHOLD_MS = 180_000L
+        const val SLOT_HOG_QUARANTINE_SEC = 25L * 60L
+        const val MAX_ESCALATED_RELIST_COOLDOWN_SEC = 600L
+        const val DEFAULT_GHOST_PRUNE_GRACE_MS = 10_000L
 
         fun keyFor(side: String, itemName: String): String =
             "${side.trim().uppercase(Locale.ROOT)}:${GuiBazaarMarketSource.normalizeItemId(itemName)}"
@@ -185,6 +193,37 @@ class BazaarOrderTracker(
     }
 
     @Synchronized
+    fun pruneMissingOrders(
+        liveKeys: Set<String>,
+        nowMs: Long = clockMs(),
+        graceMs: Long = DEFAULT_GHOST_PRUNE_GRACE_MS,
+        confirmWindowMs: Long = 1_000L,
+    ): Int {
+        val safeGrace = graceMs.coerceAtLeast(0L)
+        val safeConfirm = confirmWindowMs.coerceAtLeast(0L)
+        for (liveKey in liveKeys) {
+            missingObservationMs.remove(liveKey)
+        }
+        val iter = trackedOrders.entries.iterator()
+        var removed = 0
+        while (iter.hasNext()) {
+            val (key, record) = iter.next()
+            if (key !in liveKeys && nowMs - record.placedAtEpochMs >= safeGrace) {
+                val firstMissing = missingObservationMs[key]
+                if (firstMissing == null) {
+                    missingObservationMs[key] = nowMs
+                } else if (nowMs - firstMissing >= safeConfirm) {
+                    iter.remove()
+                    missingObservationMs.remove(key)
+                    removed++
+                }
+            }
+        }
+        missingObservationMs.keys.retainAll(trackedOrders.keys)
+        return removed
+    }
+
+    @Synchronized
     fun recordOrderClaimed(
         side: String,
         itemName: String,
@@ -192,6 +231,10 @@ class BazaarOrderTracker(
         nowMs: Long = clockMs(),
     ) {
         if (claimedQuantity <= 0) return
+        val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
+        if (slug.isNotEmpty() && side.equals("BUY", ignoreCase = true)) {
+            itemStats[slug]?.consecutiveZeroFillBuyOutbids = 0
+        }
         val key = keyFor(side, itemName)
         val tracked = trackedOrders[key] ?: return
         if (claimedQuantity >= tracked.quantity) {
@@ -209,10 +252,16 @@ class BazaarOrderTracker(
     ) {
         val key = keyFor(side, itemName)
         val tracked = trackedOrders.remove(key)
+        consecutiveOutbidRelists.remove(key)
         val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
         if (slug.isEmpty()) return
         val stats = itemStats.getOrPut(slug) { SessionItemStats() }
         resetExpiredStats(stats, nowMs)
+        if (side.equals("BUY", ignoreCase = true)) {
+            stats.consecutiveZeroFillBuyOutbids = 0
+        } else if (side.equals("SELL", ignoreCase = true)) {
+            stats.lowFillSellOutbids = 0
+        }
         if (tracked != null) {
             val fillMs = (nowMs - tracked.placedAtEpochMs).coerceAtLeast(0L)
             stats.fillCount++
@@ -246,12 +295,15 @@ class BazaarOrderTracker(
         cancelSuppressSec: Long = 30L,
         nowMs: Long = clockMs(),
         decision: CancelDecision? = null,
-    ) {
+        filledQuantity: Int = 0,
+        orderedQuantity: Int = 0,
+    ): String? {
         val key = keyFor(side, itemName)
         trackedOrders.remove(key)
         val baseSuppress = cancelSuppressSec.coerceAtLeast(0L)
         suppressedUntilMs[key] = nowMs + baseSuppress * 1_000L
         val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
+        var quarantineReason: String? = null
         if (slug.isNotEmpty() && decision != null) {
             val stats = itemStats.getOrPut(slug) { SessionItemStats() }
             resetExpiredStats(stats, nowMs)
@@ -259,6 +311,40 @@ class BazaarOrderTracker(
                 CancelDecision.OUTBID -> {
                     stats.outbidCancelCount++
                     sessionTotalOutbidCancels++
+                    val prevRelist = consecutiveOutbidRelists[key]
+                    val nextRelistCount = if (prevRelist != null && nowMs - prevRelist.second < SESSION_FEEDBACK_DECAY_MS) {
+                        prevRelist.first + 1
+                    } else {
+                        1
+                    }
+                    consecutiveOutbidRelists[key] = nextRelistCount to nowMs
+
+                    val isBuy = side.equals("BUY", ignoreCase = true)
+                    if (isBuy && orderedQuantity > 0 && filledQuantity <= 0) {
+                        stats.consecutiveZeroFillBuyOutbids++
+                        if (stats.consecutiveZeroFillBuyOutbids >= 2) {
+                            val buyKey = keyFor("BUY", itemName)
+                            val untilMs = nowMs + SLOT_HOG_QUARANTINE_SEC * 1_000L
+                            entrySuppressedUntilMs[buyKey] = maxOf(entrySuppressedUntilMs[buyKey] ?: 0L, untilMs)
+                            stats.quarantinedUntilMs = maxOf(stats.quarantinedUntilMs, untilMs)
+                            quarantineReason = "Quarantined $itemName for ${SLOT_HOG_QUARANTINE_SEC / 60}m (${stats.consecutiveZeroFillBuyOutbids} zero-fill BUY outbids)"
+                        }
+                    } else if (!isBuy) {
+                        val denom = orderedQuantity.coerceAtLeast(0)
+                        val lowFill = denom > 0 && (filledQuantity.toDouble() / denom.toDouble()) < 0.25
+                        if (lowFill) {
+                            stats.lowFillSellOutbids++
+                            if (stats.lowFillSellOutbids >= 3) {
+                                val buyKey = keyFor("BUY", itemName)
+                                val untilMs = nowMs + SLOT_HOG_QUARANTINE_SEC * 1_000L
+                                entrySuppressedUntilMs[buyKey] = maxOf(entrySuppressedUntilMs[buyKey] ?: 0L, untilMs)
+                                stats.quarantinedUntilMs = maxOf(stats.quarantinedUntilMs, untilMs)
+                                quarantineReason = "Quarantined $itemName for ${SLOT_HOG_QUARANTINE_SEC / 60}m (${stats.lowFillSellOutbids} SELL outbids with <25% filled)"
+                            }
+                        } else if (filledQuantity > 0) {
+                            stats.lowFillSellOutbids = 0
+                        }
+                    }
                 }
                 CancelDecision.STALE -> {
                     stats.staleCancelCount++
@@ -282,6 +368,7 @@ class BazaarOrderTracker(
                 )
             }
         }
+        return quarantineReason
     }
 
     private fun resetExpiredStats(stats: SessionItemStats, nowMs: Long) {
@@ -295,6 +382,11 @@ class BazaarOrderTracker(
             stats.lastFastSellFillAtMs = 0L
             stats.outbidCancelCount = 0
             stats.staleCancelCount = 0
+            stats.consecutiveZeroFillBuyOutbids = 0
+            stats.lowFillSellOutbids = 0
+            if (stats.quarantinedUntilMs <= nowMs) {
+                stats.quarantinedUntilMs = 0L
+            }
         }
     }
 
@@ -376,6 +468,9 @@ class BazaarOrderTracker(
                     val rebuyDecay = 1.0 - (rebuyAgeMs.toDouble() / FAST_SELL_REBUY_WINDOW_MS.toDouble())
                     multiplier = (multiplier * (1.0 + 0.20 * rebuyDecay)).coerceAtMost(1.50)
                 }
+            }
+            if (stats.quarantinedUntilMs > nowMs) {
+                multiplier = minOf(multiplier, 0.15)
             }
             if (multiplier != 1.0) {
                 out[slug] = multiplier
@@ -468,7 +563,20 @@ class BazaarOrderTracker(
         }
 
         val ageMs = nowMs - record.placedAtEpochMs
-        val outbidCooldownMs = outbidRelistCooldownSec.coerceAtLeast(0L) * 1_000L
+        val relistEntry = consecutiveOutbidRelists[key]
+        val priorRelists = if (relistEntry != null && nowMs - relistEntry.second < SESSION_FEEDBACK_DECAY_MS) {
+            relistEntry.first
+        } else {
+            0
+        }
+        val baseCooldownSec = outbidRelistCooldownSec.coerceAtLeast(0L)
+        val escalatedCooldownSec = if (priorRelists > 0 && baseCooldownSec > 0L) {
+            val factor = 1L shl priorRelists.coerceAtMost(3)
+            (baseCooldownSec * factor).coerceAtMost(MAX_ESCALATED_RELIST_COOLDOWN_SEC)
+        } else {
+            baseCooldownSec
+        }
+        val outbidCooldownMs = escalatedCooldownSec * 1_000L
 
         val orderPrice = entry.pricePerUnit ?: record.expectedPrice.takeIf { it > 0.0 }
         if (ageMs >= outbidCooldownMs && orderPrice != null && orderPrice > 0.0) {
@@ -506,8 +614,9 @@ class BazaarOrderTracker(
                 if (!isThinSellBait && !isThinBuyBait) {
                     val materialOutbid = when {
                         relMovePct >= 0.5 -> true
-                        queueWaitMinutes != null -> queueWaitMinutes >= 2.0
-                        else -> outbidStatus.ordersAhead >= 2 || outbidStatus.itemsAhead >= 10L
+                        queueWaitMinutes != null ->
+                            (queueWaitMinutes >= 5.0 && outbidStatus.ordersAhead >= 2) || queueWaitMinutes >= 15.0
+                        else -> outbidStatus.ordersAhead >= 2 && outbidStatus.itemsAhead >= 10L
                     }
                     if (materialOutbid) {
                         return CancelDecision.OUTBID
