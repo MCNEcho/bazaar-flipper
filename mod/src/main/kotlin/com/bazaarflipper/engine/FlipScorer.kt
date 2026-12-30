@@ -7,6 +7,7 @@ import com.bazaarflipper.market.BazaarCatalogResolver
 import com.bazaarflipper.market.BazaarQuote
 import com.bazaarflipper.market.GardenMutations
 import com.bazaarflipper.market.GuiBazaarMarketSource
+import com.bazaarflipper.market.HistoricalPriceBaseline
 import com.bazaarflipper.market.MarketPulse
 import com.bazaarflipper.market.MarketSnapshot
 import com.bazaarflipper.market.PriceTrend
@@ -28,6 +29,7 @@ enum class FilterRejectionReason(val description: String) {
     INVALID_OR_MISSING_PRICE("Missing, N/A, zero, negative, or non-finite price/value"),
     MANIPULATED_SPREAD("Thin top-of-book order spikes >15% away from level-2 price"),
     MANIPULATED_EXCLUDED("Flagged by ManipulationDetector while excludeManipulatedFlips=true"),
+    OVERHEATED_SPIKE("Buy order price spikes above 7d historical median"),
     NON_POSITIVE_SPREAD("Exit sell price <= entry buy price after undercut"),
     NON_POSITIVE_NET_PROFIT("Net profit per unit <= 0 after Bazaar tax"),
     BELOW_MIN_MARGIN_COINS("Net profit per unit below minMarginCoins"),
@@ -96,6 +98,7 @@ object FlipScorer {
         portfolioCapitalCoins: Double? = null,
         realizedProfitMultipliers: Map<String, Double> = emptyMap(),
         observedFillMinutesByItem: Map<String, ObservedFillTiming> = emptyMap(),
+        historicalBaselines: Map<String, HistoricalPriceBaseline> = emptyMap(),
     ): List<FlipCandidate> =
         scoreSnapshot(
             snapshot,
@@ -107,6 +110,7 @@ object FlipScorer {
             portfolioCapitalCoins,
             realizedProfitMultipliers,
             observedFillMinutesByItem,
+            historicalBaselines,
         )
 
     fun scoreSnapshot(
@@ -119,6 +123,7 @@ object FlipScorer {
         portfolioCapitalCoins: Double? = null,
         realizedProfitMultipliers: Map<String, Double> = emptyMap(),
         observedFillMinutesByItem: Map<String, ObservedFillTiming> = emptyMap(),
+        historicalBaselines: Map<String, HistoricalPriceBaseline> = emptyMap(),
     ): List<FlipCandidate> =
         scoreQuotes(
             snapshot.quotes.values,
@@ -130,6 +135,7 @@ object FlipScorer {
             portfolioCapitalCoins,
             realizedProfitMultipliers,
             observedFillMinutesByItem,
+            historicalBaselines,
         )
 
     fun scoreQuotes(
@@ -142,6 +148,7 @@ object FlipScorer {
         portfolioCapitalCoins: Double? = null,
         realizedProfitMultipliers: Map<String, Double> = emptyMap(),
         observedFillMinutesByItem: Map<String, ObservedFillTiming> = emptyMap(),
+        historicalBaselines: Map<String, HistoricalPriceBaseline> = emptyMap(),
     ): List<FlipCandidate> {
         if (config.maxResults <= 0) {
             return emptyList()
@@ -158,6 +165,7 @@ object FlipScorer {
                     portfolioCapitalCoins,
                     realizedProfitMultipliers,
                     observedFillMinutesByItem,
+                    historicalBaselines,
                 )
             }
             .let { list ->
@@ -177,6 +185,7 @@ object FlipScorer {
         portfolioCapitalCoins: Double? = null,
         realizedProfitMultipliers: Map<String, Double> = emptyMap(),
         observedFillMinutesByItem: Map<String, ObservedFillTiming> = emptyMap(),
+        historicalBaselines: Map<String, HistoricalPriceBaseline> = emptyMap(),
     ): FlipAnalysis {
         val quotes = snapshot.quotes.values
         val passing = ArrayList<FlipCandidate>()
@@ -209,6 +218,7 @@ object FlipScorer {
                     portfolioCapitalCoins,
                     realizedProfitMultipliers,
                     observedFillMinutesByItem,
+                    historicalBaselines,
                 )
             ) {
                 is EvaluationOutcome.Accepted -> {
@@ -273,6 +283,7 @@ object FlipScorer {
         portfolioCapitalCoins: Double? = null,
         realizedProfitMultipliers: Map<String, Double> = emptyMap(),
         observedFillMinutesByItem: Map<String, ObservedFillTiming> = emptyMap(),
+        historicalBaselines: Map<String, HistoricalPriceBaseline> = emptyMap(),
     ): FlipCandidate? =
         when (
             val outcome = evaluateDetailed(
@@ -285,6 +296,7 @@ object FlipScorer {
                 portfolioCapitalCoins,
                 realizedProfitMultipliers,
                 observedFillMinutesByItem,
+                historicalBaselines,
             )
         ) {
             is EvaluationOutcome.Accepted -> outcome.candidate
@@ -309,6 +321,7 @@ object FlipScorer {
         portfolioCapitalCoins: Double?,
         realizedProfitMultipliers: Map<String, Double>,
         observedFillMinutesByItem: Map<String, ObservedFillTiming>,
+        historicalBaselines: Map<String, HistoricalPriceBaseline>,
     ): EvaluationOutcome {
         val buyVolumePerHour = quote.buyVolumePerHour
         val sellVolumePerHour = quote.sellVolumePerHour
@@ -681,6 +694,15 @@ object FlipScorer {
         } else {
             1.0
         }
+        // Damped poll-delta volume flow multiplier with a neutral 0.70..1.30 deadband so noise
+        // in movingWeek deltas never overreacts, while genuine demand surges/stalls nudge ranking.
+        val recentFlowFactor = marketPulse?.recentFlowRatio?.takeIf { it.isFinite() && it > 0.0 }?.let { ratio ->
+            when {
+                ratio > 1.30 -> (1.0 + ((ratio - 1.30) / 1.20) * 0.25).coerceIn(1.0, 1.25)
+                ratio < 0.70 -> (1.0 - ((0.70 - ratio) / 0.45) * 0.15).coerceIn(0.85, 1.0)
+                else -> 1.0
+            }
+        } ?: 1.0
         val buyBaitFactor = if (
             quote.secondBuyOrderPrice != null &&
             quote.topBuyLevelUnits != null &&
@@ -770,7 +792,7 @@ object FlipScorer {
         } else {
             netProfitPerUnit
         }
-        val score = rawScore * sessionMultiplier * realizedMultiplier * pulseFactor * buyBaitFactor * topBookWallFactor * purseTierFactor * pinnedBoost
+        val score = rawScore * sessionMultiplier * realizedMultiplier * pulseFactor * recentFlowFactor * buyBaitFactor * topBookWallFactor * purseTierFactor * pinnedBoost
         val manipWarning = if (config.manipulationWarningEnabled) {
             ManipulationDetector.assess(
                 quote = quote,
@@ -783,6 +805,7 @@ object FlipScorer {
             null
         }
         val extraFactors = buildString {
+            if (recentFlowFactor != 1.0) append(String.format(Locale.US, " × flow=%.2f", recentFlowFactor))
             if (realizedMultiplier != 1.0) append(String.format(Locale.US, " × real=%.2f", realizedMultiplier))
             if (buyBaitFactor != 1.0) append(String.format(Locale.US, " × bait=%.2f", buyBaitFactor))
             if (topBookWallFactor != 1.0) append(String.format(Locale.US, " × wall=%.2f", topBookWallFactor))
@@ -816,6 +839,16 @@ object FlipScorer {
         val reasons = mutableListOf<FilterRejectionReason>()
         if (config.excludeManipulatedFlips && manipWarning != null && manipWarning.severity != ManipulationSeverity.LOW) {
             reasons.add(FilterRejectionReason.MANIPULATED_EXCLUDED)
+        }
+        if (config.spikeRejectionEnabled && historicalBaselines.isNotEmpty()) {
+            val baseline = historicalBaselines[normItemId] ?: historicalBaselines[normDisplay]
+            val maxSpikePct = config.maxSpikeAbove7dMedianPercent.takeIf { it.isFinite() && it > 0.0 } ?: 20.0
+            if (baseline != null && baseline.medianBuy7d.isFinite() && baseline.medianBuy7d > 0.0) {
+                val ceiling = baseline.medianBuy7d * (1.0 + maxSpikePct / 100.0)
+                if (entryBuyPrice > ceiling) {
+                    reasons.add(FilterRejectionReason.OVERHEATED_SPIKE)
+                }
+            }
         }
         // Sell offers are sorted ascending (sellOfferPrice <= secondSellOfferPrice);
         // buy orders are sorted descending (buyOrderPrice >= secondBuyOrderPrice).
@@ -931,6 +964,7 @@ object FlipScorer {
                 buyOrderLevels = quote.buyOrderLevels.take(5),
                 sellOfferLevels = quote.sellOfferLevels.take(5),
                 rootCategory = rootCat,
+                rawProductId = quote.rawProductId,
             )
         } else {
             null

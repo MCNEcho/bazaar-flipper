@@ -151,5 +151,8 @@ class HybridMarketSource(
             nearTopSellUnits = winner.nearTopSellUnits ?: fallback.nearTopSellUnits,
             buyOrderLevels = winner.buyOrderLevels.ifEmpty { fallback.buyOrderLevels },
             sellOfferLevels = winner.sellOfferLevels.ifEmpty { fallback.sellOfferLevels },
+            buyMovingWeek = winner.buyMovingWeek ?: fallback.buyMovingWeek,
+            sellMovingWeek = winner.sellMovingWeek ?: fallback.sellMovingWeek,
+            rawProductId = winner.rawProductId ?: fallback.rawProductId,
         )
 }

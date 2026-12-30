@@ -17,6 +17,7 @@ data class MarketPulse(
     val buyDeviationPct: Double,
     val sellDeviationPct: Double,
     val sampleCount: Int,
+    val recentFlowRatio: Double? = null,
 )
 
 private data class PulseSample(
@@ -25,6 +26,8 @@ private data class PulseSample(
     val sellOfferPrice: Double,
     val nearTopBuyOrders: Int?,
     val nearTopSellOrders: Int?,
+    val buyMovingWeek: Double? = null,
+    val sellMovingWeek: Double? = null,
 )
 
 class MarketPulseTracker(
@@ -73,6 +76,8 @@ class MarketPulseTracker(
                         sellOfferPrice = quote.sellOfferPrice,
                         nearTopBuyOrders = quote.nearTopBuyOrders ?: quote.topBuyLevelOrders,
                         nearTopSellOrders = quote.nearTopSellOrders ?: quote.topSellLevelOrders,
+                        buyMovingWeek = quote.buyMovingWeek,
+                        sellMovingWeek = quote.sellMovingWeek,
                     )
                 )
                 while (buf.size > cap) {
@@ -161,6 +166,23 @@ class MarketPulseTracker(
             else -> PriceTrend.STABLE
         }
 
+        // Short-term poll-delta volume estimator:
+        // movingWeek(t2) - movingWeek(t1) ≈ actualNewVolume - expectedExpired7dVolume
+        // => recentFlowRatio = 1.0 + delta / (avgHourlyVol * dtHours), computed over >= 2m & >= 3 samples.
+        val rawSpanMs = last.timestampMs - first.timestampMs
+        val recentFlowRatio = if (buf.size >= 3 && rawSpanMs >= 120_000L) {
+            val dtHours = rawSpanMs.toDouble() / 3_600_000.0
+            val buyRatio = estimateFlowRatio(first.buyMovingWeek, last.buyMovingWeek, dtHours)
+            val sellRatio = estimateFlowRatio(first.sellMovingWeek, last.sellMovingWeek, dtHours)
+            when {
+                buyRatio != null && sellRatio != null -> minOf(buyRatio, sellRatio)
+                buyRatio != null -> buyRatio
+                else -> sellRatio
+            }
+        } else {
+            null
+        }
+
         return MarketPulse(
             windowMinutes = windowMinutes,
             extraOrdersInWindow = extraOrders,
@@ -169,6 +191,17 @@ class MarketPulseTracker(
             buyDeviationPct = buyDevPct,
             sellDeviationPct = sellDevPct,
             sampleCount = buf.size,
+            recentFlowRatio = recentFlowRatio,
         )
+    }
+
+    private fun estimateFlowRatio(startWeek: Double?, endWeek: Double?, dtHours: Double): Double? {
+        if (startWeek == null || endWeek == null || !startWeek.isFinite() || !endWeek.isFinite()) return null
+        if (startWeek <= 0.0 || endWeek <= 0.0 || dtHours <= 0.0) return null
+        val avgHourly = ((startWeek + endWeek) / 2.0) / 168.0
+        val expectedExpired = avgHourly * dtHours
+        if (expectedExpired < 1.0) return null
+        val delta = endWeek - startWeek
+        return (1.0 + delta / expectedExpired).coerceIn(0.25, 2.50)
     }
 }

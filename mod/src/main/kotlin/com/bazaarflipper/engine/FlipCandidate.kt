@@ -41,4 +41,5 @@ data class FlipCandidate(
     val buyOrderLevels: List<OrderBookLevel> = emptyList(),
     val sellOfferLevels: List<OrderBookLevel> = emptyList(),
     val rootCategory: String? = null,
+    val rawProductId: String? = null,
 )

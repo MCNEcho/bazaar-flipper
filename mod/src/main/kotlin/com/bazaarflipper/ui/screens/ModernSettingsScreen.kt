@@ -1207,6 +1207,7 @@ class ModernSettingsScreen(
         val obsFill = BazaarClientController.automation.orderTracker.observedFillMinutesByItem()
         val pulses = BazaarClientController.marketPulseTracker.allPulses()
         val portfolio = BazaarClientController.totalPortfolioCapital()
+        val baselines = BazaarClientController.historicalBaselines.snapshotActiveBaselines()
         previewAnalysis = if (snap != null) {
             val effectiveCfg = session.currentConfig.toLegacyModConfig()
             FlipScorer.analyzeFlips(
@@ -1219,6 +1220,7 @@ class ModernSettingsScreen(
                 portfolioCapitalCoins = portfolio,
                 realizedProfitMultipliers = realMult,
                 observedFillMinutesByItem = obsFill,
+                historicalBaselines = baselines,
             )
         } else {
             BazaarClientController.latestAnalysis()
@@ -1245,6 +1247,7 @@ class ModernSettingsScreen(
                         portfolioCapitalCoins = portfolio,
                         realizedProfitMultipliers = realMult,
                         observedFillMinutesByItem = obsFill,
+                        historicalBaselines = baselines,
                     )
                     val pred = ProfitEstimator.predict(
                         candidates = pAnalysis.passingCandidates,
