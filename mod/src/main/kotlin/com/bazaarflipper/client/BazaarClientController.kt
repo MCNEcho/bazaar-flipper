@@ -1,0 +1,1157 @@
+package com.bazaarflipper.client
+
+import com.bazaarflipper.BazaarFlipperClient
+import com.bazaarflipper.config.BazaarNavigationMode
+import com.bazaarflipper.config.ConfigManager
+import com.bazaarflipper.config.MarketSourceMode
+import com.bazaarflipper.engine.FlipAnalysis
+import com.bazaarflipper.engine.FlipScorer
+import com.bazaarflipper.engine.HourlyProfitPrediction
+import com.bazaarflipper.engine.ProfitEstimator
+import com.bazaarflipper.engine.PurseOptimizer
+import com.bazaarflipper.engine.UnstackableItems
+import com.bazaarflipper.market.CoflnetBazaarSource
+import com.bazaarflipper.market.GuiBazaarMarketSource
+import com.bazaarflipper.market.HybridMarketSource
+import com.bazaarflipper.market.HypixelAuctionApiSource
+import com.bazaarflipper.market.HypixelBazaarApiSource
+import com.bazaarflipper.market.MarketPulseTracker
+import com.bazaarflipper.profit.RealizedProfitLedger
+import com.bazaarflipper.telemetry.ModTelemetry
+import com.bazaarflipper.config.model.HudLayoutConfig
+import com.bazaarflipper.ui.FlipHudOverlay
+import com.bazaarflipper.ui.compat.CornerStyle
+import com.bazaarflipper.ui.screens.HudEditorScreen
+import com.bazaarflipper.ui.screens.ModernSettingsScreen
+import com.bazaarflipper.ui.screens.ThemeEditorScreen
+import com.bazaarflipper.ui.theme.ThemeManager
+import com.bazaarflipper.ui.theme.ThemePalette
+import com.bazaarflipper.config.model.AppConfig
+import com.bazaarflipper.market.MarketSnapshot
+import com.mojang.blaze3d.platform.InputConstants
+import com.mojang.brigadier.Command
+import com.mojang.brigadier.arguments.IntegerArgumentType
+import com.mojang.brigadier.arguments.StringArgumentType
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands
+import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents
+import net.minecraft.client.KeyMapping
+import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen
+import net.minecraft.client.input.CharacterEvent
+import net.minecraft.client.input.InputQuirks
+import net.minecraft.client.input.KeyEvent
+import net.minecraft.network.chat.Component
+import net.minecraft.world.entity.player.Inventory
+import net.minecraft.world.inventory.ContainerInput
+import java.nio.file.Path
+import java.util.Locale
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicReference
+
+object BazaarClientController {
+    private const val GUI_SETTLE_TICKS = 2
+
+    private val analysisRef = AtomicReference<FlipAnalysis?>(null)
+
+    private lateinit var configPath: Path
+    private var ledgerPath: Path? = null
+    private var themeManager: ThemeManager = ThemeManager()
+    private lateinit var guiSource: GuiBazaarMarketSource
+    private lateinit var bazaarApiSource: HypixelBazaarApiSource
+    private lateinit var auctionApiSource: HypixelAuctionApiSource
+    private var coflnetSource: CoflnetBazaarSource? = null
+    private lateinit var hybridSource: HybridMarketSource
+
+    val profitLedger = RealizedProfitLedger()
+    val marketPulseTracker = MarketPulseTracker()
+
+    @Volatile
+    private var lastProcessedApiUpdatedMs: Long = 0L
+
+    @Volatile
+    private var outdatedOrdersRef: List<OutbidStatus> = emptyList()
+
+    private val lastOutbidAlertMap = LinkedHashMap<String, Pair<Double, Long>>()
+    private val outbidAlertLock = Any()
+    private val pendingChatAlerts = ConcurrentLinkedQueue<String>()
+
+    private lateinit var toggleHudKey: KeyMapping
+    private lateinit var emergencyStopKey: KeyMapping
+    private lateinit var openSettingsKey: KeyMapping
+    private lateinit var toggleFlippingKey: KeyMapping
+    private lateinit var pauseFlippingKey: KeyMapping
+    private lateinit var openFlipTableKey: KeyMapping
+    private lateinit var openHudEditorKey: KeyMapping
+    private lateinit var openGraphsKey: KeyMapping
+
+    private var registered = false
+
+    @Volatile
+    private var pendingOpenSettings = false
+
+    @Volatile
+    private var pendingOpenHudEditor = false
+
+    @Volatile
+    private var cachedLivePurse: Double? = null
+
+    @Volatile
+    private var cachedFreeSlots: Int = UnstackableItems.MAIN_INVENTORY_SIZE
+
+    @Volatile
+    private var cachedHeldSellItem: String? = null
+
+    private var lastFeedFingerprint: ScreenFingerprint? = null
+    private var lastIngestedFingerprint: ScreenFingerprint? = null
+    private var settleTicks = 0
+
+    val automation = BazaarAutomationEngine(
+        actionDelayMsProvider = { PurseOptimizer.effectiveActionDelayMs(BazaarFlipperClient.config) },
+        maxOrderBudgetProvider = { PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, cachedLivePurse).maxOrderBudgetCoins },
+        maxActiveOrdersProvider = { BazaarFlipperClient.config.effectiveMaxActiveOrders },
+        navigationModeProvider = { BazaarFlipperClient.config.bazaarNavigationMode },
+        livePurseProvider = { cachedLivePurse },
+        requireLivePurseProvider = { BazaarFlipperClient.config.requireLivePurseForAutoBuy },
+        requireVerifiedBazaarCatalogProvider = { BazaarFlipperClient.config.requireVerifiedBazaarCatalog },
+        excludeGardenMutationsProvider = { BazaarFlipperClient.config.excludeGardenMutations },
+        freeInventorySlotsProvider = { cachedFreeSlots },
+        confirmTolerancePercentProvider = { BazaarFlipperClient.config.confirmPriceTolerancePercent },
+        minOrderAgeBeforeCancelSecProvider = { PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, cachedLivePurse).minOrderAgeBeforeCancelSec },
+        outbidRelistCooldownSecProvider = { PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, cachedLivePurse).outbidRelistCooldownSec },
+        useFlipOrderOnFullFillProvider = { BazaarFlipperClient.config.useFlipOrderOnFullFill },
+        thinkPauseEnabledProvider = { BazaarFlipperClient.config.thinkPauseEnabled },
+        thinkPauseRangeMsProvider = {
+            val s = BazaarFlipperClient.config.flipSpeed
+            s.thinkPauseMinMs..s.thinkPauseMaxMs
+        },
+        orderCancelMinutesPerMillionProvider = { PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, cachedLivePurse).orderCancelMinutesPerMillion },
+        cancelSuppressSecProvider = { BazaarFlipperClient.config.cancelSuppressSec },
+        marketTopPriceProvider = { side, itemName ->
+            val snap = if (::hybridSource.isInitialized) hybridSource.latestSnapshot() else null
+            val normId = GuiBazaarMarketSource.normalizeItemId(itemName)
+            val q = snap?.quotes?.get(normId) ?: snap?.quotes?.values?.firstOrNull {
+                it.displayName.equals(itemName, ignoreCase = true)
+            }
+            if (q == null) null else if (side.equals("BUY", ignoreCase = true)) q.buyOrderPrice else q.sellOfferPrice
+        },
+        heldSellItemProvider = { cachedHeldSellItem },
+        dailyLimitRemainingProvider = {
+            profitLedger.dailyLimitRemainingCoins(BazaarFlipperClient.config.dailyBazaarLimitCoins)
+        },
+        taxRateProvider = { BazaarFlipperClient.config.effectiveTaxRate },
+        maxRelistLossPercentProvider = { BazaarFlipperClient.config.maxRelistLossPercent },
+        maxActiveOrdersPerItemProvider = { BazaarFlipperClient.config.maxActiveOrdersPerItem },
+        maxSingleItemPursePercentProvider = { BazaarFlipperClient.config.maxSingleItemPursePercent },
+        itemCostBasisProvider = { name -> profitLedger.positionFor(name)?.averageUnitCost },
+        inventoryItemCountProvider = { name -> countInventoryItems(Minecraft.getInstance(), name) },
+        onNotification = { level, msg ->
+            if (level == "WARN" || level == "ERROR") ModTelemetry.warn("auto", msg) else ModTelemetry.info("auto", msg)
+            Minecraft.getInstance().player?.sendSystemMessage(Component.literal("[BazaarFlipper] $msg"))
+        },
+        onTradeVolumeRecorded = { coins ->
+            profitLedger.recordTradeVolume(coins)
+            saveLedgerQuietly()
+        },
+        onOrderFilledOrFlipped = { side, itemName, qty, unitPrice ->
+            if (side.equals("BUY", ignoreCase = true)) {
+                profitLedger.recordBuyFill(itemName, qty, unitPrice, countDailyVolume = false)
+            } else {
+                profitLedger.recordSellFill(itemName, qty, unitPrice, BazaarFlipperClient.config.effectiveTaxRate, countDailyVolume = false)
+            }
+            saveLedgerQuietly()
+            recomputeAnalysis()
+        },
+    )
+
+    fun latestAnalysis(): FlipAnalysis? = analysisRef.get()
+
+    fun latestPrediction(): HourlyProfitPrediction {
+        val cfg = PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, cachedLivePurse)
+        val candidates = analysisRef.get()?.passingCandidates.orEmpty()
+        return ProfitEstimator.predict(
+            candidates = candidates,
+            config = cfg,
+            livePurse = cachedLivePurse,
+            dailyLimitRemainingCoins = profitLedger.dailyLimitRemainingCoins(BazaarFlipperClient.config.dailyBazaarLimitCoins),
+            freeInventorySlots = cachedFreeSlots,
+        )
+    }
+
+    fun freeInventorySlots(): Int = cachedFreeSlots
+
+    fun activeThemePalette(): ThemePalette =
+        themeManager.resolveActive(
+            themeId = BazaarFlipperClient.appConfig.appearance.themeId,
+            backgroundOpacity = BazaarFlipperClient.appConfig.appearance.backgroundOpacity,
+        )
+
+    fun isPaused(): Boolean = automation.isPaused()
+
+    fun requestOpenSettings() {
+        pendingOpenSettings = true
+    }
+
+    fun requestOpenHudEditor() {
+        pendingOpenHudEditor = true
+    }
+
+    fun toggleFlippingFromAnyScreen(client: Minecraft) {
+        toggleFlipping(client)
+    }
+
+    fun togglePauseFromAnyScreen(client: Minecraft) {
+        if (!automation.isRunning()) return
+        val nowPaused = automation.togglePause()
+        val msg = if (nowPaused) "Flipping paused (orders kept open)." else "Flipping resumed."
+        if (nowPaused) profitLedger.onAutoFlipStopped() else profitLedger.onAutoFlipStarted()
+        ModTelemetry.info("auto", msg)
+        client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] $msg"))
+    }
+
+    fun emergencyStopFromAnyScreen(client: Minecraft) {
+        profitLedger.onAutoFlipStopped()
+        val aborted = automation.stop("Emergency stop")
+        saveLedgerQuietly()
+        ModTelemetry.warn("auto", aborted.reason)
+        client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] ${aborted.reason}"))
+    }
+
+    fun handleContainerKeyEvent(client: Minecraft, event: KeyEvent): Boolean {
+        if (!registered) return false
+        return when {
+            toggleFlippingKey.matches(event) -> {
+                toggleFlippingFromAnyScreen(client)
+                true
+            }
+            pauseFlippingKey.matches(event) -> {
+                togglePauseFromAnyScreen(client)
+                true
+            }
+            else -> false
+        }
+    }
+
+    fun latestSnapshot(): MarketSnapshot? =
+        if (::hybridSource.isInitialized) hybridSource.latestSnapshot() else null
+
+    fun livePurse(): Double? = cachedLivePurse
+
+    fun auctionCount(): Int =
+        if (::auctionApiSource.isInitialized) auctionApiSource.latestSnapshot()?.listings?.size ?: 0 else 0
+
+    fun bazaarCount(): Int =
+        if (::hybridSource.isInitialized) hybridSource.latestSnapshot()?.quotes?.size ?: 0 else 0
+
+    fun outdatedOrders(): List<OutbidStatus> = outdatedOrdersRef
+
+    fun secondsUntilNextApiSync(): Int =
+        if (::bazaarApiSource.isInitialized) bazaarApiSource.secondsUntilNextApiSync() else 0
+
+    private fun saveLedgerQuietly() {
+        val path = ledgerPath ?: return
+        runCatching { profitLedger.save(path) }
+            .onFailure { ModTelemetry.warn("profit", "Failed to persist profit ledger: ${it.message}") }
+    }
+
+    fun onDisconnect() {
+        profitLedger.onAutoFlipStopped()
+        if (automation.isRunning()) {
+            val aborted = automation.stop("Disconnected")
+            ModTelemetry.info("lifecycle", aborted.reason)
+        }
+        saveLedgerQuietly()
+        cachedLivePurse = null
+        cachedFreeSlots = 0
+        cachedHeldSellItem = null
+        lastFeedFingerprint = null
+        lastIngestedFingerprint = null
+        settleTicks = 0
+        outdatedOrdersRef = emptyList()
+        lastProcessedApiUpdatedMs = 0L
+        synchronized(outbidAlertLock) { lastOutbidAlertMap.clear() }
+    }
+
+    fun shutdown() {
+        onDisconnect()
+    }
+
+    fun register(
+        configPath: Path,
+        guiSource: GuiBazaarMarketSource,
+        bazaarApiSource: HypixelBazaarApiSource,
+        auctionApiSource: HypixelAuctionApiSource,
+        hybridSource: HybridMarketSource,
+        coflnetSource: CoflnetBazaarSource? = null,
+        profitLedgerPath: Path? = null,
+    ) {
+        this.configPath = configPath
+        this.ledgerPath = profitLedgerPath ?: configPath.resolveSibling("profit_ledger.json")
+        this.ledgerPath?.let { profitLedger.load(it) }
+        val customThemesPath = configPath.resolveSibling("custom_themes.json")
+        this.themeManager = ThemeManager(ThemeEditorScreen.loadCustomThemes(customThemesPath))
+        this.guiSource = guiSource
+        this.bazaarApiSource = bazaarApiSource
+        this.auctionApiSource = auctionApiSource
+        this.coflnetSource = coflnetSource
+        this.hybridSource = hybridSource
+
+        if (registered) return
+        registered = true
+
+        toggleHudKey = KeyMappingHelper.registerKeyMapping(
+            KeyMapping(
+                "key.bazaar_flipper.toggle_hud",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_H,
+                KeyMapping.Category.MISC,
+            )
+        )
+        emergencyStopKey = KeyMappingHelper.registerKeyMapping(
+            KeyMapping(
+                "key.bazaar_flipper.emergency_stop",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_K,
+                KeyMapping.Category.MISC,
+            )
+        )
+        openSettingsKey = KeyMappingHelper.registerKeyMapping(
+            KeyMapping(
+                "key.bazaar_flipper.open_settings",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_B,
+                KeyMapping.Category.MISC,
+            )
+        )
+        toggleFlippingKey = KeyMappingHelper.registerKeyMapping(
+            KeyMapping(
+                "key.bazaar_flipper.toggle_flipping",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_G,
+                KeyMapping.Category.MISC,
+            )
+        )
+        pauseFlippingKey = KeyMappingHelper.registerKeyMapping(
+            KeyMapping(
+                "key.bazaar_flipper.pause_flipping",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_P,
+                KeyMapping.Category.MISC,
+            )
+        )
+        openFlipTableKey = KeyMappingHelper.registerKeyMapping(
+            KeyMapping(
+                "key.bazaar_flipper.open_flip_table",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.UNKNOWN.value,
+                KeyMapping.Category.MISC,
+            )
+        )
+        openHudEditorKey = KeyMappingHelper.registerKeyMapping(
+            KeyMapping(
+                "key.bazaar_flipper.open_hud_editor",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.UNKNOWN.value,
+                KeyMapping.Category.MISC,
+            )
+        )
+        openGraphsKey = KeyMappingHelper.registerKeyMapping(
+            KeyMapping(
+                "key.bazaar_flipper.open_graphs",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.UNKNOWN.value,
+                KeyMapping.Category.MISC,
+            )
+        )
+
+        ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
+            dispatcher.register(buildRootCommand())
+        }
+
+        ClientReceiveMessageEvents.GAME.register { message, overlay ->
+            if (!overlay) {
+                val text = TextSanitizer.vanillaChatText(message.string)
+                if (ServerSafetyDetector.detectPauseReason(text) != null ||
+                    text.contains("Bazaar", ignoreCase = true) ||
+                    text.contains("order", ignoreCase = true) ||
+                    text.contains("offer", ignoreCase = true) ||
+                    text.contains("cooldown", ignoreCase = true)
+                ) {
+                    ModTelemetry.info("chat", text)
+                    automation.onChatMessage(text)
+                }
+            }
+        }
+
+        ClientTickEvents.END_CLIENT_TICK.register(::onEndTick)
+    }
+
+    fun recomputeAnalysis() {
+        if (!::hybridSource.isInitialized) return
+        val snapshot = hybridSource.latestSnapshot() ?: run {
+            analysisRef.set(null)
+            return
+        }
+        val apiTs = snapshot.apiLastUpdatedEpochMs
+        val isFreshApiTick = apiTs > 0L && apiTs > lastProcessedApiUpdatedMs
+        if (isFreshApiTick) {
+            lastProcessedApiUpdatedMs = apiTs
+            marketPulseTracker.recordSnapshot(snapshot)
+            evaluateBackgroundOutbids(snapshot)
+        } else if (apiTs == 0L) {
+            marketPulseTracker.recordSnapshot(snapshot)
+        }
+        val effectiveCfg = PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, cachedLivePurse)
+        val sessionMultipliers = automation.orderTracker.sessionItemScoreMultipliers()
+        val analysis = FlipScorer.analyzeFlips(
+            snapshot,
+            effectiveCfg,
+            livePurse = cachedLivePurse,
+            freeInventorySlots = cachedFreeSlots.takeIf { it >= 0 },
+            sessionSlowItemPenalties = sessionMultipliers,
+            marketPulses = marketPulseTracker.allPulses(),
+        )
+        analysisRef.set(analysis)
+    }
+
+    private fun evaluateBackgroundOutbids(snapshot: MarketSnapshot) {
+        val tracked = automation.orderTracker.allTrackedOrders()
+        if (tracked.isEmpty()) {
+            outdatedOrdersRef = emptyList()
+            return
+        }
+        val nowMs = System.currentTimeMillis()
+        val detected = ArrayList<OutbidStatus>()
+        var anyNewAlert = false
+        for (order in tracked) {
+            val slug = GuiBazaarMarketSource.normalizeItemId(order.itemName)
+            val quote = snapshot.quotes[slug] ?: snapshot.quotes.values.firstOrNull {
+                it.displayName.equals(order.itemName, ignoreCase = true)
+            } ?: continue
+            val status = OrderOutbidDetector.evaluate(order, quote) ?: continue
+            detected.add(status)
+            val shouldAlert = synchronized(outbidAlertLock) {
+                val prev = lastOutbidAlertMap[order.key]
+                val samePriceRecently = prev != null &&
+                    kotlin.math.abs(prev.first - status.bestCompetitorPrice) < 0.05 &&
+                    (nowMs - prev.second) < 60_000L
+                if (!samePriceRecently) {
+                    lastOutbidAlertMap[order.key] = status.bestCompetitorPrice to nowMs
+                    true
+                } else {
+                    false
+                }
+            }
+            if (shouldAlert) {
+                anyNewAlert = true
+                val msg = status.formatAlert()
+                ModTelemetry.warn("outbid", msg)
+                pendingChatAlerts.add(msg)
+            }
+        }
+        outdatedOrdersRef = detected
+        if (anyNewAlert && automation.isRunning()) {
+            automation.notifyBackgroundOutbid()
+        }
+    }
+
+    private fun buildRootCommand() = ClientCommands.literal("bzflip")
+        .then(
+            ClientCommands.literal("status")
+                .executes { ctx -> cmdStatus(ctx.source) }
+        )
+        .then(
+            ClientCommands.literal("top")
+                .executes { ctx -> cmdTop(ctx.source, 10) }
+                .then(
+                    ClientCommands.argument("count", IntegerArgumentType.integer(1, 50))
+                        .executes { ctx -> cmdTop(ctx.source, IntegerArgumentType.getInteger(ctx, "count")) }
+                )
+        )
+        .then(
+            ClientCommands.literal("hud")
+                .executes { ctx ->
+                    val enabled = toggleHud()
+                    ctx.source.sendFeedback(Component.literal("[BazaarFlipper] HUD ${if (enabled) "enabled" else "disabled"}."))
+                    Command.SINGLE_SUCCESS
+                }
+                .then(
+                    ClientCommands.literal("edit")
+                        .executes { _ ->
+                            pendingOpenHudEditor = true
+                            Command.SINGLE_SUCCESS
+                        }
+                )
+                .then(
+                    ClientCommands.literal("reset")
+                        .executes { ctx ->
+                            val updated = BazaarFlipperClient.appConfig.copy(hud = HudLayoutConfig())
+                            BazaarFlipperClient.commitAppConfig(updated)
+                            FlipHudOverlay.resetCircuitBreaker()
+                            ctx.source.sendFeedback(Component.literal("[BazaarFlipper] HUD layout reset to defaults."))
+                            Command.SINGLE_SUCCESS
+                        }
+                )
+        )
+        .then(
+            ClientCommands.literal("reload")
+                .executes { ctx -> cmdReload(ctx.source) }
+        )
+        .then(
+            ClientCommands.literal("settings")
+                .executes { _ ->
+                    pendingOpenSettings = true
+                    Command.SINGLE_SUCCESS
+                }
+        )
+        .then(
+            ClientCommands.literal("config")
+                .executes { _ ->
+                    pendingOpenSettings = true
+                    Command.SINGLE_SUCCESS
+                }
+        )
+        .then(
+            ClientCommands.literal("gui")
+                .executes { _ ->
+                    pendingOpenSettings = true
+                    Command.SINGLE_SUCCESS
+                }
+        )
+        .then(
+            ClientCommands.literal("menu")
+                .executes { _ ->
+                    pendingOpenSettings = true
+                    Command.SINGLE_SUCCESS
+                }
+        )
+        .then(
+            ClientCommands.literal("api")
+                .then(
+                    ClientCommands.literal("refresh")
+                        .executes { ctx -> cmdApiRefresh(ctx.source) }
+                )
+        )
+        .then(
+            ClientCommands.literal("nav")
+                .then(ClientCommands.literal("direct").executes { ctx -> cmdSetNav(ctx.source, BazaarNavigationMode.DIRECT_COMMAND) })
+                .then(ClientCommands.literal("menu").executes { ctx -> cmdSetNav(ctx.source, BazaarNavigationMode.MENU_TRAVERSAL) })
+                .then(ClientCommands.literal("search").executes { ctx -> cmdSetNav(ctx.source, BazaarNavigationMode.SEARCH_SIGN) })
+        )
+        .then(
+            ClientCommands.literal("source")
+                .then(ClientCommands.literal("coflnet").executes { ctx -> cmdSetSource(ctx.source, MarketSourceMode.COFLNET) })
+                .then(ClientCommands.literal("hybrid").executes { ctx -> cmdSetSource(ctx.source, MarketSourceMode.HYBRID) })
+                .then(ClientCommands.literal("api").executes { ctx -> cmdSetSource(ctx.source, MarketSourceMode.API) })
+                .then(ClientCommands.literal("gui").executes { ctx -> cmdSetSource(ctx.source, MarketSourceMode.GUI) })
+        )
+        .then(
+            ClientCommands.literal("auto")
+                .then(
+                    ClientCommands.literal("start")
+                        .executes { ctx -> cmdAutoStart(ctx.source) }
+                )
+                .then(
+                    ClientCommands.literal("stop")
+                        .executes { ctx -> cmdAutoStop(ctx.source) }
+                )
+        )
+        .then(
+            ClientCommands.literal("selloff")
+                .executes { ctx -> cmdSellOff(ctx.source) }
+        )
+        .then(
+            ClientCommands.literal("disable")
+                .then(
+                    ClientCommands.argument("item", StringArgumentType.greedyString())
+                        .executes { ctx -> cmdDisableFlip(ctx.source, StringArgumentType.getString(ctx, "item")) }
+                )
+        )
+        .then(
+            ClientCommands.literal("enable")
+                .then(
+                    ClientCommands.argument("item", StringArgumentType.greedyString())
+                        .executes { ctx -> cmdEnableFlip(ctx.source, StringArgumentType.getString(ctx, "item")) }
+                )
+        )
+        .then(
+            ClientCommands.literal("order")
+                .then(
+                    ClientCommands.literal("buy")
+                        .then(
+                            ClientCommands.argument("qty", StringArgumentType.word())
+                                .then(
+                                    ClientCommands.argument("item", StringArgumentType.greedyString())
+                                        .executes { ctx ->
+                                            val rawQty = StringArgumentType.getString(ctx, "qty")
+                                            val qty = TextSanitizer.parseCompactInt(rawQty)
+                                            if (qty == null || qty !in 1..BazaarAutomationEngine.MAX_ORDER_QTY) {
+                                                ctx.source.sendError(
+                                                    Component.literal("[BazaarFlipper] Invalid quantity '$rawQty' (use 1..${BazaarAutomationEngine.MAX_ORDER_QTY}, supports k/m).")
+                                                )
+                                                return@executes Command.SINGLE_SUCCESS
+                                            }
+                                            val item = StringArgumentType.getString(ctx, "item")
+                                            cmdOrderBuy(ctx.source, qty, item)
+                                        }
+                                )
+                        )
+                )
+                .then(
+                    ClientCommands.literal("sell")
+                        .then(
+                            ClientCommands.argument("item", StringArgumentType.greedyString())
+                                .executes { ctx ->
+                                    val item = StringArgumentType.getString(ctx, "item")
+                                    cmdOrderSell(ctx.source, item)
+                                }
+                        )
+                )
+                .then(
+                    ClientCommands.literal("manage")
+                        .executes { ctx -> cmdOrderManage(ctx.source) }
+                )
+        )
+        .then(ScreenCaptureController.captureCommandNode())
+
+    private fun cmdStatus(source: FabricClientCommandSource): Int {
+        val cfg = BazaarFlipperClient.config
+        val analysis = analysisRef.get()
+        val auto = automation.status()
+        val profit = profitLedger.snapshot(cfg.dailyBazaarLimitCoins)
+        val pred = latestPrediction()
+        val purseText = cachedLivePurse?.let { formatCompact(it) } ?: "?"
+        val msg = buildString {
+            append("[BazaarFlipper] src=").append(cfg.marketSourceMode)
+            append(" | nav=").append(cfg.bazaarNavigationMode)
+            append(" | style=").append(cfg.flipStyle)
+            append(" | speed=").append(cfg.flipSpeed)
+            append(" | purse=").append(purseText)
+            append(" | tax=").append(cfg.bazaarFlipperUpgrade).append(" (").append(cfg.bazaarFlipperUpgrade.taxPercent).append("%)")
+            append(" | BZ=").append(bazaarCount())
+            append(" | AH=").append(auctionCount())
+            append(" | flips=").append(analysis?.knownPassedCount ?: 0)
+            append(" | needsVol=").append(analysis?.needsVolume?.size ?: 0)
+            append(" | freeSlots=").append(cachedFreeSlots)
+            if (cachedFreeSlots <= 0) append(" (Inventory full)")
+            append(" | auto=").append(auto.mode).append('/').append(auto.step)
+            if (auto.paused) append(" | PAUSED")
+            if (auto.thinkRemainingSec > 0) append(" | think=").append(auto.thinkRemainingSec).append('s')
+            if (auto.cooldownRemainingSec > 0) append(" | cooldown=").append(auto.cooldownRemainingSec).append('s')
+            if (auto.dailyLimitPaused) append(" | DAILY_LIMIT_REACHED")
+            append(" | orders=").append(auto.activeOrdersCount)
+            append(" | est=").append(formatCompact(pred.conservativeCoinsPerHour)).append('-').append(formatCompact(pred.optimisticCoinsPerHour)).append("/h (").append(pred.limitingFactor).append(')')
+            append(" | profit=").append(formatCompact(profit.sessionRealizedProfit))
+            append(" (").append(formatCompact(profit.realizedProfitPerHour)).append("/h)")
+            append(" | daily=").append(formatCompact(profit.dailyVolumeUsedCoins)).append('/').append(formatCompact(cfg.dailyBazaarLimitCoins))
+            append(" | tied=").append(formatCompact(profit.coinsTiedUp))
+        }
+        source.sendFeedback(Component.literal(msg))
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdTop(source: FabricClientCommandSource, count: Int): Int {
+        val analysis = analysisRef.get()
+        if (analysis == null || analysis.passingCandidates.isEmpty()) {
+            source.sendFeedback(
+                Component.literal("[BazaarFlipper] No known-volume flips yet (needsVol=${analysis?.needsVolume?.size ?: 0}).")
+            )
+            return Command.SINGLE_SUCCESS
+        }
+        val slice = analysis.passingCandidates.take(count)
+        source.sendFeedback(
+            Component.literal(
+                "[BazaarFlipper] Top ${slice.size} known-volume flips (pool=${analysis.knownPassedCount}, needsVol=${analysis.needsVolume.size}):"
+            )
+        )
+        slice.forEachIndexed { idx, c ->
+            val estHr = c.estimatedProfitPerHour?.let { formatCompact(it) } ?: "N/A"
+            val line = String.format(
+                Locale.US,
+                "%d. %s | net=%s | ROI=%.1f%% | vol=%.0f/h | est=%s/h",
+                idx + 1,
+                c.displayName,
+                formatCompact(c.netProfitPerUnit),
+                c.netMarginPercent,
+                c.effectiveHourlyVolume ?: 0.0,
+                estHr,
+            )
+            source.sendFeedback(Component.literal(line))
+        }
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdReload(source: FabricClientCommandSource): Int {
+        val loaded = ConfigManager.load(configPath)
+        BazaarFlipperClient.updateConfig(loaded)
+        recomputeAnalysis()
+        ModTelemetry.info("config", "Reloaded config.json (src=${loaded.marketSourceMode}, nav=${loaded.bazaarNavigationMode}, tax=${loaded.bazaarFlipperUpgrade})")
+        source.sendFeedback(
+            Component.literal("[BazaarFlipper] Config reloaded (src=${loaded.marketSourceMode}, nav=${loaded.bazaarNavigationMode}).")
+        )
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdSetNav(source: FabricClientCommandSource, mode: BazaarNavigationMode): Int {
+        val updated = BazaarFlipperClient.config.copy(bazaarNavigationMode = mode)
+        BazaarFlipperClient.updateConfig(updated)
+        ConfigManager.save(configPath, updated)
+        ModTelemetry.info("config", "Navigation mode set to $mode")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Navigation mode -> $mode"))
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdSetSource(source: FabricClientCommandSource, mode: MarketSourceMode): Int {
+        val updated = BazaarFlipperClient.config.copy(marketSourceMode = mode)
+        BazaarFlipperClient.updateConfig(updated)
+        ConfigManager.save(configPath, updated)
+        if (mode == MarketSourceMode.COFLNET) {
+            coflnetSource?.start()
+            coflnetSource?.requestRefresh()
+        }
+        if (mode == MarketSourceMode.COFLNET || mode == MarketSourceMode.HYBRID || mode == MarketSourceMode.API) {
+            bazaarApiSource.start()
+            bazaarApiSource.requestRefresh()
+        }
+        recomputeAnalysis()
+        ModTelemetry.info("config", "Market source mode set to $mode")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Market source -> $mode"))
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdApiRefresh(source: FabricClientCommandSource): Int {
+        coflnetSource?.requestRefresh()
+        bazaarApiSource.requestRefresh()
+        if (BazaarFlipperClient.config.auctionApiEnabled) {
+            auctionApiSource.requestRefresh()
+        }
+        ModTelemetry.info("api", "Manual API refresh requested (Coflnet + Bazaar + AH)")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Refreshing Coflnet + Bazaar + Auction House APIs..."))
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdAutoStart(source: FabricClientCommandSource): Int {
+        profitLedger.onAutoFlipStarted()
+        automation.startAutoFlipPortfolio { excluded ->
+            analysisRef.get()?.passingCandidates?.filter { it.itemId !in excluded }.orEmpty()
+        }
+        ModTelemetry.info("auto", "Started diversified auto-flip loop (maxActiveOrders=${BazaarFlipperClient.config.effectiveMaxActiveOrders})")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Auto-flip started. Press G/K or /bzflip auto stop to halt."))
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdAutoStop(source: FabricClientCommandSource): Int {
+        profitLedger.onAutoFlipStopped()
+        val aborted = automation.stop("Stopped via /bzflip auto stop")
+        saveLedgerQuietly()
+        ModTelemetry.warn("auto", aborted.reason)
+        source.sendFeedback(Component.literal("[BazaarFlipper] ${aborted.reason}"))
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdSellOff(source: FabricClientCommandSource): Int {
+        profitLedger.onAutoFlipStopped()
+        automation.startSellThemOff()
+        ModTelemetry.info("auto", "Started sell-off unwind flow")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Unwinding open buy orders and selling held flip items..."))
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdDisableFlip(source: FabricClientCommandSource, rawItem: String): Int {
+        val clean = TextSanitizer.vanillaChatText(rawItem).trim()
+        val slug = GuiBazaarMarketSource.normalizeItemId(clean)
+        if (slug.isBlank()) {
+            source.sendError(Component.literal("[BazaarFlipper] Usage: /bzflip disable <item>"))
+            return Command.SINGLE_SUCCESS
+        }
+        val current = BazaarFlipperClient.appConfig
+        val nextBlacklist = current.filters.blacklist.toMutableSet().apply { add(slug) }
+        val updated = current.copy(filters = current.filters.copy(blacklist = nextBlacklist))
+        BazaarFlipperClient.commitAppConfig(updated)
+        recomputeAnalysis()
+        ModTelemetry.info("filters", "Disabled flip '$clean' ($slug)")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Disabled flip '$clean' ($slug)."))
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdEnableFlip(source: FabricClientCommandSource, rawItem: String): Int {
+        val clean = TextSanitizer.vanillaChatText(rawItem).trim()
+        val slug = GuiBazaarMarketSource.normalizeItemId(clean)
+        if (slug.isBlank()) {
+            source.sendError(Component.literal("[BazaarFlipper] Usage: /bzflip enable <item>"))
+            return Command.SINGLE_SUCCESS
+        }
+        val current = BazaarFlipperClient.appConfig
+        val nextBlacklist = current.filters.blacklist.filterTo(LinkedHashSet()) {
+            GuiBazaarMarketSource.normalizeItemId(it) != slug && !it.equals(clean, ignoreCase = true)
+        }
+        if (nextBlacklist.size == current.filters.blacklist.size) {
+            source.sendFeedback(Component.literal("[BazaarFlipper] '$clean' is not currently disabled."))
+            return Command.SINGLE_SUCCESS
+        }
+        val updated = current.copy(filters = current.filters.copy(blacklist = nextBlacklist))
+        BazaarFlipperClient.commitAppConfig(updated)
+        recomputeAnalysis()
+        ModTelemetry.info("filters", "Re-enabled flip '$clean' ($slug)")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Re-enabled flip '$clean' ($slug)."))
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdOrderBuy(source: FabricClientCommandSource, qty: Int, item: String): Int {
+        val err = automation.startBuyOrder(item, qty, customUnitPrice = null)
+        if (err != null) {
+            source.sendError(Component.literal("[BazaarFlipper] $err"))
+            return Command.SINGLE_SUCCESS
+        }
+        ModTelemetry.info("auto", "Started buy order flow: ${qty}x $item")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Starting buy order: ${qty}x ${TextSanitizer.vanillaChatText(item)}"))
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdOrderSell(source: FabricClientCommandSource, item: String): Int {
+        val err = automation.startSellOffer(item, customUnitPrice = null)
+        if (err != null) {
+            source.sendError(Component.literal("[BazaarFlipper] $err"))
+            return Command.SINGLE_SUCCESS
+        }
+        ModTelemetry.info("auto", "Started sell offer flow: $item")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Starting sell offer: ${TextSanitizer.vanillaChatText(item)}"))
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun cmdOrderManage(source: FabricClientCommandSource): Int {
+        automation.startManageOrders()
+        ModTelemetry.info("auto", "Started manage orders flow")
+        source.sendFeedback(Component.literal("[BazaarFlipper] Opening Manage Orders to claim filled items/coins..."))
+        return Command.SINGLE_SUCCESS
+    }
+
+    fun applyUpdatedConfig(newConfig: com.bazaarflipper.config.ModConfig) {
+        ConfigManager.save(configPath, newConfig)
+        BazaarFlipperClient.onConfigUpdated(newConfig)
+        recomputeAnalysis()
+        ModTelemetry.info(
+            "config",
+            "Saved & applied settings (src=${newConfig.marketSourceMode}, nav=${newConfig.bazaarNavigationMode}, tax=${newConfig.bazaarFlipperUpgrade})",
+        )
+    }
+
+    fun allKeybindings(): List<KeyMapping> {
+        if (!registered) return emptyList()
+        return listOf(
+            openSettingsKey,
+            toggleFlippingKey,
+            pauseFlippingKey,
+            emergencyStopKey,
+            toggleHudKey,
+            openFlipTableKey,
+            openHudEditorKey,
+            openGraphsKey,
+        )
+    }
+
+    fun findKeyConflicts(mapping: KeyMapping, client: Minecraft = Minecraft.getInstance()): List<String> {
+        if (mapping.isUnbound) return emptyList()
+        return client.options.keyMappings
+            .filter { other -> other !== mapping && !other.isUnbound && other.same(mapping) }
+            .map { it.name }
+    }
+
+    private fun toggleFlipping(client: Minecraft) {
+        if (automation.isRunning()) {
+            profitLedger.onAutoFlipStopped()
+            val aborted = automation.stop("Flipping paused (key G)")
+            saveLedgerQuietly()
+            ModTelemetry.info("auto", aborted.reason)
+            client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] ${aborted.reason}"))
+        } else {
+            profitLedger.onAutoFlipStarted()
+            automation.startAutoFlipPortfolio { excluded ->
+                analysisRef.get()?.passingCandidates?.filter { it.itemId !in excluded }.orEmpty()
+            }
+            ModTelemetry.info("auto", "Started diversified auto-flip loop (key G)")
+            client.player?.sendSystemMessage(
+                Component.literal("[BazaarFlipper] Auto-flip started (key G). Press G/K to stop.")
+            )
+        }
+    }
+
+    private fun toggleHud(): Boolean {
+        val updated = BazaarFlipperClient.config.copy(hudEnabled = !BazaarFlipperClient.config.hudEnabled)
+        BazaarFlipperClient.updateConfig(updated)
+        ConfigManager.save(configPath, updated)
+        return updated.hudEnabled
+    }
+
+    private fun onEndTick(client: Minecraft) {
+        while (toggleHudKey.consumeClick()) {
+            val enabled = toggleHud()
+            client.player?.sendSystemMessage(
+                Component.literal("[BazaarFlipper] HUD ${if (enabled) "enabled" else "disabled"}.")
+            )
+        }
+        while (emergencyStopKey.consumeClick()) {
+            profitLedger.onAutoFlipStopped()
+            val aborted = automation.stop("Emergency stop (key K)")
+            saveLedgerQuietly()
+            ModTelemetry.warn("auto", aborted.reason)
+            client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] ${aborted.reason}"))
+        }
+        while (toggleFlippingKey.consumeClick()) {
+            toggleFlipping(client)
+        }
+        while (pauseFlippingKey.consumeClick()) {
+            togglePauseFromAnyScreen(client)
+        }
+        while (openHudEditorKey.consumeClick()) {
+            pendingOpenHudEditor = true
+        }
+        while (openSettingsKey.consumeClick()) {
+            pendingOpenSettings = true
+        }
+        if (pendingOpenHudEditor) {
+            pendingOpenHudEditor = false
+            val appCfg = BazaarFlipperClient.appConfig
+            val cs = if (appCfg.appearance.roundedCorners) CornerStyle.ROUNDED else CornerStyle.SQUARE
+            client.gui.setScreen(
+                HudEditorScreen(
+                    parent = client.gui.screen(),
+                    initialLayout = appCfg.hud,
+                    paletteProvider = ::activeThemePalette,
+                    cornerStyle = cs,
+                    reducedMotion = appCfg.appearance.reduceMotion,
+                    onCommit = { updatedHud ->
+                        BazaarFlipperClient.commitAppConfig(BazaarFlipperClient.appConfig.copy(hud = updatedHud))
+                        client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] HUD layout saved."))
+                    },
+                )
+            )
+            return
+        }
+        if (pendingOpenSettings) {
+            pendingOpenSettings = false
+            client.gui.setScreen(
+                ModernSettingsScreen(
+                    parent = client.gui.screen(),
+                    initialAppConfig = BazaarFlipperClient.appConfig,
+                    configDir = configPath.parent,
+                    themeManager = themeManager,
+                    onPreview = { preview ->
+                        BazaarFlipperClient.previewAppConfig(preview)
+                        recomputeAnalysis()
+                    },
+                    onCommit = { updated ->
+                        BazaarFlipperClient.commitAppConfig(updated)
+                        recomputeAnalysis()
+                        ModTelemetry.info(
+                            "config",
+                            "Saved & applied settings (schema=${updated.schemaVersion}, theme=${updated.appearance.themeId}, src=${updated.dataSource.marketSourceMode}, nav=${updated.orders.bazaarNavigationMode})",
+                        )
+                        client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] Settings saved & applied."))
+                    },
+                    onRevert = { original ->
+                        BazaarFlipperClient.previewAppConfig(original)
+                        recomputeAnalysis()
+                    },
+                )
+            )
+            return
+        }
+
+        val player = client.player
+        val level = client.level
+        if (player == null || level == null) {
+            onDisconnect()
+            return
+        }
+
+        BazaarFlipperClient.consumePendingConfigNotice()?.let { notice ->
+            ModTelemetry.info("config", notice)
+            player.sendSystemMessage(Component.literal("[BazaarFlipper] $notice"))
+        }
+
+        while (true) {
+            val alert = pendingChatAlerts.poll() ?: break
+            player.sendSystemMessage(Component.literal("[BazaarFlipper] $alert"))
+        }
+
+        cachedLivePurse = ScoreboardPurseReader.readLivePurse(client)
+        cachedFreeSlots = ScoreboardPurseReader.countFreeMainInventorySlots(client)
+        cachedHeldSellItem = findHeldFlipItemName(player.inventory)
+
+        if (automation.mode == AutomationMode.AUTO_FLIP) {
+            profitLedger.onAutoFlipStarted()
+        } else {
+            profitLedger.onAutoFlipStopped()
+        }
+
+        val screen = client.gui.screen()
+
+        var classified: ClassifiedBazaarScreen? = null
+        var signOpen = false
+
+        if (screen is AbstractSignEditScreen) {
+            signOpen = true
+        } else if (screen is AbstractContainerScreen<*> && screen.menu !== player.inventoryMenu) {
+            val dump = ScreenCaptureController.snapshotContainerDump(screen, player)
+            val parsed = BazaarScreenClassifier.classify(dump)
+            classified = parsed
+            if (parsed.kind == BazaarScreenKind.MANAGE_ORDERS) {
+                automation.updateActiveOrdersCount(parsed.activeOrders.size)
+            }
+            if (parsed.kind != BazaarScreenKind.NON_BAZAAR) {
+                maybeIngestGuiScreen(dump, parsed)
+            }
+        } else {
+            lastFeedFingerprint = null
+            settleTicks = 0
+        }
+
+        if (!automation.isRunning()) {
+            return
+        }
+
+        if (automation.isUrgentFillPending() && !automation.isPaused() && automation.mode == AutomationMode.AUTO_FLIP) {
+            automation.triggerUrgentManageSweep()
+        }
+
+        val action = automation.tick(classified, signOpen)
+        executeAction(client, screen, action)
+    }
+
+    private fun maybeIngestGuiScreen(dump: ScreenCaptureDump, classified: ClassifiedBazaarScreen) {
+        val containerSlots = classified.slots
+        val fp = ScreenFingerprint(
+            title = classified.title,
+            containerSlotCount = classified.containerSlotCount,
+            containerSlots = containerSlots.sortedBy { it.slotIndex },
+        )
+        if (fp != lastFeedFingerprint) {
+            lastFeedFingerprint = fp
+            settleTicks = 0
+            return
+        }
+        if (fp == lastIngestedFingerprint) {
+            return
+        }
+        settleTicks++
+        if (settleTicks < GUI_SETTLE_TICKS) {
+            return
+        }
+        lastIngestedFingerprint = fp
+        val quotes = guiSource.ingest(dump)
+        if (quotes.isNotEmpty()) {
+            recomputeAnalysis()
+            ModTelemetry.debug("gui", "Ingested ${quotes.size} quotes from '${classified.title}' (${classified.kind}/${classified.viewMode})")
+        }
+    }
+
+    private fun executeAction(
+        client: Minecraft,
+        screen: net.minecraft.client.gui.screens.Screen?,
+        action: AutomationAction,
+    ) {
+        val player = client.player ?: return
+        when (action) {
+            AutomationAction.None -> Unit
+            is AutomationAction.SendCommand -> {
+                val clean = TextSanitizer.vanillaChatText(action.command)
+                ModTelemetry.info("auto", "Command: /$clean")
+                player.connection.sendCommand(clean)
+            }
+            is AutomationAction.ClickSlot -> {
+                val input = if (action.shift) ContainerInput.QUICK_MOVE else ContainerInput.PICKUP
+                ModTelemetry.info("auto", "Click slot=${action.slotIndex} btn=${action.button} shift=${action.shift} (${action.reason})")
+                client.gameMode?.handleContainerInput(action.containerId, action.slotIndex, action.button, input, player)
+            }
+            is AutomationAction.TypeSignAndSubmit -> {
+                if (screen is AbstractSignEditScreen) {
+                    val cleaned = TextSanitizer.vanillaChatText(action.text)
+                    var safe = TextSanitizer.truncateToSignLimit(cleaned)
+                    while (safe.isNotEmpty() && client.font.width(safe) > TextSanitizer.MAX_SIGN_WIDTH_PX) {
+                        safe = safe.dropLast(1).trimEnd()
+                    }
+                    if (safe != cleaned) {
+                        ModTelemetry.warn(
+                            "auto",
+                            "Sign text defensively truncated from '$cleaned' to '$safe' (fontWidth=${client.font.width(safe)}px)",
+                        )
+                    }
+                    ModTelemetry.info("auto", "Sign input: '$safe' (${action.reason})")
+                    // Verified MC 26.3 SDL line-0 clear before typing.
+                    screen.keyPressed(
+                        KeyEvent(InputConstants.KEY_A, InputConstants.KEYCODE_A, InputQuirks.EDIT_SHORTCUT_KEY_MODIFIER)
+                    )
+                    screen.keyPressed(
+                        KeyEvent(InputConstants.KEY_BACKSPACE, InputConstants.KEYCODE_BACKSPACE, 0)
+                    )
+                    for (ch in safe) {
+                        screen.charTyped(CharacterEvent(ch.code))
+                    }
+                    screen.onClose()
+                }
+            }
+            AutomationAction.CloseScreen -> {
+                ModTelemetry.debug("auto", "Closing container screen")
+                player.closeContainer()
+            }
+            is AutomationAction.Completed -> {
+                ModTelemetry.info("auto", "Completed: ${action.summary}")
+                player.sendSystemMessage(Component.literal("[BazaarFlipper] ${action.summary}"))
+            }
+            is AutomationAction.Aborted -> {
+                ModTelemetry.warn("auto", "Aborted: ${action.reason}")
+                if (action.closeScreen) {
+                    player.closeContainer()
+                }
+                player.sendSystemMessage(Component.literal("[BazaarFlipper] ${action.reason}"))
+            }
+        }
+    }
+
+    private fun findHeldFlipItemName(inv: Inventory): String? {
+        val activeSells = automation.activeSellItemIds()
+        val heldIds = profitLedger.heldItemNames()
+            .map { GuiBazaarMarketSource.normalizeItemId(it) to it }
+            .filter { (slug, _) -> slug !in activeSells }
+            .toMap()
+        if (heldIds.isEmpty()) return null
+        for (i in 0 until Inventory.INVENTORY_SIZE) {
+            val stack = inv.getItem(i)
+            if (stack.isEmpty) continue
+            val cleanName = TextSanitizer.vanillaChatText(stack.hoverName.string)
+            val slug = GuiBazaarMarketSource.normalizeItemId(cleanName)
+            heldIds[slug]?.let { return it }
+        }
+        return null
+    }
+
+    private fun countInventoryItems(client: Minecraft, itemName: String): Int {
+        val inv = client.player?.inventory ?: return 0
+        val targetSlug = GuiBazaarMarketSource.normalizeItemId(itemName)
+        var total = 0
+        for (i in 0 until Inventory.INVENTORY_SIZE) {
+            val stack = inv.getItem(i)
+            if (stack.isEmpty) continue
+            val cleanName = TextSanitizer.vanillaChatText(stack.hoverName.string)
+            if (GuiBazaarMarketSource.normalizeItemId(cleanName) == targetSlug) {
+                total += stack.count
+            }
+        }
+        return total
+    }
+
+    internal fun formatCompact(value: Double): String {
+        val abs = kotlin.math.abs(value)
+        return when {
+            abs >= 1_000_000_000.0 -> String.format(Locale.US, "%.1fB", value / 1_000_000_000.0)
+            abs >= 1_000_000.0 -> String.format(Locale.US, "%.1fM", value / 1_000_000.0)
+            abs >= 1_000.0 -> String.format(Locale.US, "%.1fk", value / 1_000.0)
+            else -> String.format(Locale.US, "%.0f", value)
+        }
+    }
+}

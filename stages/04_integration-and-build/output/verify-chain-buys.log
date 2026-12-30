@@ -1,0 +1,123 @@
+
+------------------------------------------------------------
+Gradle 9.8.1
+------------------------------------------------------------
+
+Build time:    2026-10-07 16:57:46 UTC
+Revision:      39daf39feb60a18b1b6ddccde53366522fef516f
+
+Kotlin:        2.4.10
+Groovy:        4.0.33
+Ant:           Apache Ant(TM) version 1.10.17 compiled on April 6 2026
+Launcher JVM:  21.0.10 (Azul Systems, Inc. 21.0.10+7-LTS)
+Daemon JVM:    Compatible with Java 25, any vendor, nativeImageCapable=false (from gradle/gradle-daemon-jvm.properties)
+OS:            Windows 11 10.0 amd64
+
+
+=== CLEAN TEST BUILD --INFO ===
+
+Initialized native services in: C:\Users\gavin\.gradle\native
+Initialized jansi services in: C:\Users\gavin\.gradle\native
+Removing daemon from the registry due to communication failure. Daemon information: DaemonInfo{pid=27828, address=[acd0fff1-6e37-4e6c-bd9f-79aecff5e363 port:64768, addresses:[/127.0.0.1]], state=Idle, lastBusy=1798263992004, context=DefaultDaemonContext[uid=3729e135-12ce-4f78-a7bb-c085be762605,javaHome=C:\Program Files\Zulu\zulu-25,javaVersion=25,javaVendor=Azul Systems, Inc.,daemonRegistryDir=C:\Users\gavin\.gradle\daemon,pid=27828,idleTimeout=10800000,priority=NORMAL,applyInstrumentationAgent=true,nativeServicesMode=ENABLED,daemonOpts=-Xmx2G,-Dfile.encoding=UTF-8,-Duser.country=US,-Duser.language=en,-Duser.variant]}
+Removing 1 daemon stop events from registry
+Previous Daemon (22056) stopped at Fri Dec 25 21:07:11 PST 2026 by user or operating system
+Previous Daemon (18548) stopped at Fri Dec 25 21:08:38 PST 2026 by user or operating system
+Previous Daemon (24720) stopped at Fri Dec 25 21:10:39 PST 2026 by user or operating system
+Previous Daemon (20248) stopped at Fri Dec 25 21:31:49 PST 2026 by user or operating system
+Previous Daemon (26808) stopped at Fri Dec 25 21:34:01 PST 2026 by user or operating system
+Previous Daemon (16912) stopped at Fri Dec 25 21:44:28 PST 2026 by user or operating system
+Previous Daemon (21800) stopped at Fri Dec 25 21:46:27 PST 2026 by user or operating system
+Previous Daemon (27828) stopped at Fri Dec 25 22:04:19 PST 2026 by user or operating system
+Starting a Gradle Daemon, 1 incompatible and 8 stopped Daemons could not be reused, use --status for details
+Starting process 'command 'C:\Program Files\Zulu\zulu-25\bin\java.exe''. Working directory: C:\Users\gavin\.gradle\.tmp\tmp-jvm11600646157685192498probe Command: C:\Program Files\Zulu\zulu-25\bin\java.exe -Xmx32m -Xms32m -cp . JavaProbe
+Successfully started process 'command 'C:\Program Files\Zulu\zulu-25\bin\java.exe''
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-25': {JAVA_HOME=C:\Program Files\Zulu\zulu-25, JAVA_VERSION=25.0.1, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=25.0.1+8-LTS, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=25.0.1+8-LTS, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-21': {JAVA_HOME=C:\Program Files\Zulu\zulu-21, JAVA_VERSION=21.0.10, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=21.0.10+7-LTS, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=21.0.10+7-LTS, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Starting process 'command 'C:\Program Files\Zulu\zulu-8\bin\java.exe''. Working directory: C:\Users\gavin\.gradle\.tmp\tmp-jvm5460726522482346762probe Command: C:\Program Files\Zulu\zulu-8\bin\java.exe -Xmx32m -Xms32m -cp . JavaProbe
+Successfully started process 'command 'C:\Program Files\Zulu\zulu-8\bin\java.exe''
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-8': {JAVA_HOME=C:\Program Files\Zulu\zulu-8\jre, JAVA_VERSION=1.8.0_472, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=1.8.0_472-b08, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=25.472-b08, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Starting process 'Gradle build daemon'. Working directory: C:\Users\gavin\.gradle\daemon\9.8.1 Command: C:\Program Files\Zulu\zulu-25\bin\java.exe --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.prefs/java.util.prefs=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED --add-opens=java.base/java.nio.charset=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.util.concurrent=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED --add-opens=java.xml/javax.xml.namespace=ALL-UNNAMED --add-opens=java.base/java.time=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED -Xmx2G -Dfile.encoding=UTF-8 -Duser.country=US -Duser.language=en -Duser.variant -cp C:\Users\gavin\.gradle\wrapper\dists\gradle-9.8.1-bin\a2l6ltp3k1vth6lwipzm5p2jp\gradle-9.8.1\lib\gradle-daemon-main-9.8.1.jar -javaagent:C:\Users\gavin\.gradle\wrapper\dists\gradle-9.8.1-bin\a2l6ltp3k1vth6lwipzm5p2jp\gradle-9.8.1\lib\agents\gradle-instrumentation-agent-9.8.1.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.8.1
+Successfully started process 'Gradle build daemon'
+An attempt to start the daemon took 1.788 secs.
+The client will now receive all logging from the daemon (pid: 31356). The daemon log file: C:\Users\gavin\.gradle\daemon\9.8.1\daemon-31356.out.log
+Starting build in new daemon [memory: 2 GiB]
+Using 16 worker leases.
+Operational build model parameters: {cachingModelBuilding=false, configurationCache=false, configurationCacheDisabledReason=null, configurationCacheParallelLoad=false, configurationCacheParallelStore=false, configureOnDemand=false, invalidateCoupledProjects=false, isolatedProjects=false, isolatedProjectsDiagnostics=false, isolatedProjectsDangerouslyIgnoreProblems=false, modelAsProjectDependency=false, modelBuilding=false, parallelModelBuilding=false, parallelProjectConfiguration=false, parallelProjectExecution=true, vintage=true}
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-25': {JAVA_HOME=C:\Program Files\Zulu\zulu-25, JAVA_VERSION=25.0.1, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=25.0.1+8-LTS, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=25.0.1+8-LTS, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Watching the file system is configured to be enabled if available
+Now considering [C:\Development\Bazaar Flipper\mod] as hierarchies to watch
+File system watching is active
+Starting Build
+Resolved plugin [id: 'org.gradle.toolchains.foojay-resolver-convention', version: '1.0.0']
+Settings evaluated using settings file 'C:\Development\Bazaar Flipper\mod\settings.gradle.kts'.
+Projects loaded. Root project using build file 'C:\Development\Bazaar Flipper\mod\build.gradle.kts'.
+Included projects: [root project 'bazaar-flipper']
+Found installer in mod fabricloader version 0.20.1
+
+> Configure project :
+Evaluating root project 'bazaar-flipper' using build file 'C:\Development\Bazaar Flipper\mod\build.gradle.kts'.
+Resolved plugin [id: 'org.jetbrains.kotlin.jvm', version: '2.5.0']
+Resolved plugin [id: 'org.jetbrains.kotlin.plugin.serialization', version: '2.5.0']
+Resolved plugin [id: 'net.fabricmc.fabric-loom', version: '1.19.7']
+Resolved plugin [id: 'org.gradle.maven-publish']
+Build 1818b679-b951-4a25-a31a-6ec365400fc6 is started
+Using Kotlin Gradle Plugin gradle96 variant
+kotlin scripting plugin: created the scripting discovery configuration: kotlinScriptDef
+kotlin scripting plugin: created the scripting discovery configuration: testKotlinScriptDef
+Fabric Loom: 1.19.7
+(kotlin.metadata.jvm.KotlinClassMetadata) with version (2.4.10-release-377) was loaded from (/C:/Users/gavin/.gradle/wrapper/dists/gradle-9.8.1-bin/a2l6ltp3k1vth6lwipzm5p2jp/gradle-9.8.1/lib/kotlin-build-tools-impl-2.4.10.jar)
+(org.objectweb.asm.ClassVisitor) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm/9.10.1/ada2141c0cc52ee8f5c48cd5fa4ce0e794f22236/asm-9.10.1.jar)
+(org.objectweb.asm.tree.analysis.Analyzer) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-analysis/9.10.1/8d49f14d51f632cb1d87c88d1ceaf50db0d8af1b/asm-analysis-9.10.1.jar)
+(org.objectweb.asm.commons.ClassRemapper) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-commons/9.10.1/4229e4c55fd8e01c23f9fe9884075cc628aacc50/asm-commons-9.10.1.jar)
+(org.objectweb.asm.tree.ClassNode) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-tree/9.10.1/e244332a17564c1d1572449399a842de35881be2/asm-tree-9.10.1.jar)
+(org.objectweb.asm.util.ASMifier) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-util/9.10.1/7bb9d450e8d4cbf9f9e04096c44bbfe7fba80b15/asm-util-9.10.1.jar)
+(com.google.gson.Gson) with version (null) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson/2.14.0/efc0e34ede4e3204eaefb84a00e55e8c86634382/gson-2.14.0.jar)
+Using cached Minecraft jars
+:Extracting server jar from bootstrap
+Mod-provided javadoc from mod fabric-content-registries-v0 should have the markdown metadata entry
+Applying installer data from configuration 'mainCompileDependencyResolve'
+All projects evaluated.
+Task name matched 'clean'
+Task name matched 'test'
+Task name matched 'build'
+Selected primary task 'clean' from project :
+Selected primary task 'test' from project :
+Starting process 'command 'C:\Program Files\Zulu\zulu-21\bin\java.exe''. Working directory: C:\Users\gavin\.gradle\.tmp\tmp-jvm2417044226314934457probe Command: C:\Program Files\Zulu\zulu-21\bin\java.exe -Xmx32m -Xms32m -cp . JavaProbe
+Successfully started process 'command 'C:\Program Files\Zulu\zulu-21\bin\java.exe''
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-21': {JAVA_HOME=C:\Program Files\Zulu\zulu-21, JAVA_VERSION=21.0.10, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=21.0.10+7-LTS, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=21.0.10+7-LTS, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Starting process 'command 'C:\Program Files\Zulu\zulu-8\bin\java.exe''. Working directory: C:\Users\gavin\.gradle\.tmp\tmp-jvm12815551296226601717probe Command: C:\Program Files\Zulu\zulu-8\bin\java.exe -Xmx32m -Xms32m -cp . JavaProbe
+Successfully started process 'command 'C:\Program Files\Zulu\zulu-8\bin\java.exe''
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-8': {JAVA_HOME=C:\Program Files\Zulu\zulu-8\jre, JAVA_VERSION=1.8.0_472, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=1.8.0_472-b08, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=25.472-b08, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Selected primary task 'build' from project :
+Tasks to be executed: [task ':clean', task ':checkKotlinGradlePluginConfigurationErrors', task ':compileKotlin', task ':compileJava', task ':processResources', task ':classes', task ':processIncludeJars', task ':jar', task ':sourcesJar', task ':compileTestKotlin', task ':compileTestJava', task ':processTestResources', task ':testClasses', task ':test', task ':assemble', task ':validateAccessWidener', task ':check', task ':build']
+Tasks that were excluded: []
+Resolve mutations for :clean (Thread[#199,Execution worker,5,main]) started.
+:clean (Thread[#199,Execution worker,5,main]) started.
+destroyer locations for task group 0 (Thread[#198,included builds,5,main]) started.
+destroyer locations for task group 1 (Thread[#198,included builds,5,main]) started.
+
+> Task :clean FAILED
+Caching disabled for task ':clean' because:
+  Build cache is disabled
+Task ':clean' is not up-to-date because:
+  Task has not declared any outputs despite executing actions.
+Build 1818b679-b951-4a25-a31a-6ec365400fc6 is closed
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':clean' (registered by plugin class 'org.gradle.language.base.plugins.LifecycleBasePlugin').
+> java.io.IOException: Unable to delete directory 'C:\Development\Bazaar Flipper\mod\build'
+    Failed to delete some children. This might happen because a process has files open or has its working directory set in the target directory.
+    - C:\Development\Bazaar Flipper\mod\build\libs\bazaar-flipper-0.1.0-beta.1.jar
+    - C:\Development\Bazaar Flipper\mod\build\libs
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 9s
+1 actionable task: 1 executed
+Watched directory hierarchies: []

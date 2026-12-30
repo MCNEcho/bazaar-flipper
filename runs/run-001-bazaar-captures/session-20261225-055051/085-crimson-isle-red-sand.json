@@ -1,0 +1,691 @@
+{
+  "capturedAtUtc": "2026-12-25T05:53:43.100177100Z",
+  "label": "crimson-isle-red-sand",
+  "title": "Crimson Isle ➜ Red Sand",
+  "screenClass": "net.minecraft.client.gui.screens.inventory.ContainerScreen",
+  "containerId": 65,
+  "totalSlots": 72,
+  "containerSlotCount": 36,
+  "slots": [
+    {
+      "slotIndex": 0,
+      "containerSlot": 0,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 1,
+      "containerSlot": 1,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 2,
+      "containerSlot": 2,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 3,
+      "containerSlot": 3,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 4,
+      "containerSlot": 4,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 5,
+      "containerSlot": 5,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 6,
+      "containerSlot": 6,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 7,
+      "containerSlot": 7,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 8,
+      "containerSlot": 8,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 9,
+      "containerSlot": 9,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 10,
+      "containerSlot": 10,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 11,
+      "containerSlot": 11,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:red_sand",
+      "count": 1,
+      "displayName": "Red Sand",
+      "lore": [
+        "Common commodity",
+        "",
+        "Buy price: 13.0 coins",
+        "Sell price: 1.3 coins",
+        "",
+        "Click to view details!"
+      ]
+    },
+    {
+      "slotIndex": 12,
+      "containerSlot": 12,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 13,
+      "containerSlot": 13,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:red_sand",
+      "count": 1,
+      "displayName": "Enchanted Red Sand",
+      "lore": [
+        "Uncommon commodity",
+        "",
+        "Buy price: 1,910 coins",
+        "Sell price: 1,431.4 coins",
+        "",
+        "Click to view details!"
+      ]
+    },
+    {
+      "slotIndex": 14,
+      "containerSlot": 14,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 15,
+      "containerSlot": 15,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:paper",
+      "count": 1,
+      "displayName": "Enchanted Red Sand Cube",
+      "lore": [
+        "Rare commodity",
+        "",
+        "Buy price: 291,092 coins",
+        "Sell price: 268,771 coins",
+        "",
+        "Click to view details!"
+      ]
+    },
+    {
+      "slotIndex": 16,
+      "containerSlot": 16,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 17,
+      "containerSlot": 17,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 18,
+      "containerSlot": 18,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 19,
+      "containerSlot": 19,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 20,
+      "containerSlot": 20,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 21,
+      "containerSlot": 21,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 22,
+      "containerSlot": 22,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 23,
+      "containerSlot": 23,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 24,
+      "containerSlot": 24,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 25,
+      "containerSlot": 25,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 26,
+      "containerSlot": 26,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 27,
+      "containerSlot": 27,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 28,
+      "containerSlot": 28,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 29,
+      "containerSlot": 29,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:chest",
+      "count": 1,
+      "displayName": "Sell Inventory Now",
+      "lore": [
+        "Instantly sell all Red Sand",
+        "derivatives in your inventory.",
+        "",
+        "You don't have anything to sell!"
+      ]
+    },
+    {
+      "slotIndex": 30,
+      "containerSlot": 30,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:arrow",
+      "count": 1,
+      "displayName": "Go Back",
+      "lore": [
+        "To Crimson Isle"
+      ]
+    },
+    {
+      "slotIndex": 31,
+      "containerSlot": 31,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:barrier",
+      "count": 1,
+      "displayName": "Close",
+      "lore": []
+    },
+    {
+      "slotIndex": 32,
+      "containerSlot": 32,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:book",
+      "count": 1,
+      "displayName": "Manage Orders",
+      "lore": [
+        "You don't have any ongoing orders",
+        "for these products.",
+        "",
+        "You have 2 other orders.",
+        "",
+        "Click to manage!"
+      ]
+    },
+    {
+      "slotIndex": 33,
+      "containerSlot": 33,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 34,
+      "containerSlot": 34,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:iron_ore",
+      "count": 1,
+      "displayName": "Direct Mode",
+      "lore": [
+        "Bazaar View",
+        "",
+        "View buy and sell prices of each",
+        "product.",
+        "",
+        "Click to toggle view!"
+      ]
+    },
+    {
+      "slotIndex": 35,
+      "containerSlot": 35,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 53,
+      "containerSlot": 26,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:player_head",
+      "count": 1,
+      "displayName": "Dungeon Orb",
+      "lore": [
+        "When entering a Dungeon, this stone",
+        "adapts to its user and allows them to",
+        "use their class abilities.",
+        "",
+        "LEGENDARY DUNGEON ITEM"
+      ]
+    },
+    {
+      "slotIndex": 54,
+      "containerSlot": 27,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:diamond_sword",
+      "count": 1,
+      "displayName": " Fabled Shadow Fury ✪✪✪✪✪",
+      "lore": [
+        "Gear Score: 1144 (2978)",
+        "Damage: +371 (+30) (+1,183.2)",
+        "Strength: +288 (+30) (+75) (+7) (+946.56)",
+        "Crit Damage: +186% (+50%) (+626.4%)",
+        "Speed: +44 (+139.2)",
+        "Magic Find: +20 (+30.6)",
+        "Gemstones: [] [⚔]",
+        "",
+        "Combo V, Bane of Arthropods VI, Butcher VI",
+        "Champion VIII, Cleave V, Critical VI",
+        "Cubism V, Drain III, Ender Slayer VI",
+        "Execute V, Experience IV, Fire Aspect III",
+        "First Strike IV, Giant Killer VI, Gravity V",
+        "Lethality VI, Life Steal IV, Looting VI",
+        "Pyroclasm V, Scavenger V, Sharpness VI",
+        "Smite VII, Thunderlord VII, Vampirism VI",
+        "Venomous VI",
+        "",
+        "Ability: Shadow Fury RIGHT CLICK",
+        "Rapidly teleports you to up to 5 enemies within",
+        "12 blocks, rooting each of them and allowing",
+        "you to hit them.",
+        "Cooldown: 15s",
+        "",
+        "Fabled Bonus",
+        " Crits have a chance to deal up to",
+        "+15% more  Damage.",
+        "",
+        "a MYTHIC DUNGEON SWORD a"
+      ]
+    },
+    {
+      "slotIndex": 55,
+      "containerSlot": 28,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:diamond_shovel",
+      "count": 1,
+      "displayName": "Warped Aspect of the Void",
+      "lore": [
+        "Damage: +285 (+165)",
+        "Strength: +265 (+165)",
+        "Intelligence: +100 (+100)",
+        "Gemstones: []",
+        "",
+        "Ultimate Wise V",
+        "Reduces the ability mana cost of this",
+        "item by 50%.",
+        "",
+        "Ability: Instant Transmission RIGHT CLICK",
+        "Teleport 12 blocks ahead of you and",
+        "gain +50  Speed for 3 seconds.",
+        "Mana Cost: 21",
+        "",
+        "Ability: Ether Transmission SNEAK RIGHT CLICK",
+        "Teleport to your targeted block up",
+        "to 61 blocks away.",
+        "Soulflow Cost: 1",
+        "Mana Cost: 81",
+        "",
+        "* Co-op Soulbound *",
+        "EPIC SWORD"
+      ]
+    },
+    {
+      "slotIndex": 56,
+      "containerSlot": 29,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:diamond_pickaxe",
+      "count": 1,
+      "displayName": "Dungeonbreaker",
+      "lore": [
+        "Speed: +20",
+        "",
+        "Ability: Dungeon Breaker DIG",
+        "While in The Catacombs, consume 1⸕",
+        "charge to break a block. 20 blocks can",
+        "be broken at a time, and re-appear after",
+        "10s. 2⸕ charges are regenerated each",
+        "second.",
+        "",
+        "Charges: 20/20⸕",
+        "",
+        "SPECIAL DUNGEON PICKAXE"
+      ]
+    },
+    {
+      "slotIndex": 57,
+      "containerSlot": 30,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:paper",
+      "count": 1,
+      "displayName": " Heroic Spirit Sceptre ✪✪✪✪✪",
+      "lore": [
+        "Gear Score: 566 (1639)",
+        "Damage: +209 (+661.2)",
+        "Strength: +40 (+40) (+139.2)",
+        "Attack Speed: +5% (+5%) (+7.65%)",
+        "Intelligence: +463 (+100) (+1,496.4)",
+        "Gemstones: []",
+        "",
+        "Ultimate Wise V, Bane of Arthropods V, Cubism V",
+        "Impaling V, Sharpness V",
+        "",
+        "Ability: Guided Bat RIGHT CLICK",
+        "Shoots a guided spirit bat, following your aim",
+        "and exploding for 2,475 damage.",
+        "Mana Cost: 90",
+        "",
+        "LEGENDARY DUNGEON SWORD"
+      ]
+    },
+    {
+      "slotIndex": 58,
+      "containerSlot": 31,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:golden_sword",
+      "count": 1,
+      "displayName": "Florid Zombie Sword",
+      "lore": [
+        "Damage: +150",
+        "Strength: +80",
+        "Intelligence: +100",
+        "Gemstones: [] []",
+        "",
+        "Ability: Instant Heal RIGHT CLICK",
+        "Heal for 500❤ and heal players within 8",
+        "blocks for 100❤.",
+        "Vitality Cost: 25",
+        "",
+        "This item can be reforged!",
+        "* Co-op Soulbound *",
+        "LEGENDARY SWORD"
+      ]
+    },
+    {
+      "slotIndex": 59,
+      "containerSlot": 32,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:stick",
+      "count": 1,
+      "displayName": "Wand of Atonement",
+      "lore": [
+        "Ability: Huge Heal RIGHT CLICK",
+        "Heal 120❤ per second for 6s.",
+        "Wand heals don't stack.",
+        "Vitality Cost: 25",
+        "Cooldown: 1s",
+        "",
+        "* Co-op Soulbound *",
+        "LEGENDARY WAND"
+      ]
+    },
+    {
+      "slotIndex": 60,
+      "containerSlot": 33,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:paper",
+      "count": 2,
+      "displayName": "Superboom TNT",
+      "lore": [
+        "Blows up cracked brick walls and",
+        "crypts, which are typically found in",
+        "Dungeons and the  Crystal Hollows.",
+        "",
+        "RARE"
+      ]
+    },
+    {
+      "slotIndex": 62,
+      "containerSlot": 35,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:paper",
+      "count": 1,
+      "displayName": "Abiphone XIII Jade",
+      "lore": [
+        "A device that can be used to contact",
+        "people! Click NPCs to add them to",
+        "your contacts!",
+        "",
+        "Features:",
+        " Maximum Contacts: 10 (+6)",
+        " Maximum Discs: 15",
+        " Contacts Directory",
+        " Do Not Disturb Mode",
+        " Snake",
+        "",
+        "Right-click to open!",
+        "",
+        "RARE"
+      ]
+    },
+    {
+      "slotIndex": 68,
+      "containerSlot": 5,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:player_head",
+      "count": 1,
+      "displayName": "Overflux Power Orb",
+      "lore": [
+        "Ability: Deploy  RIGHT CLICK",
+        "Place an orb for 1m buffing up to 5",
+        "players within 18 blocks.",
+        "Mana Cost: 40% of max",
+        "Vitality Cost: 50",
+        "",
+        "Orb Buff: Overflux",
+        "• Heal yourself for 50❤ per second.",
+        "• Heal others for 25❤ per second.",
+        "• Gain +100 Health Regen.",
+        "• Grants +100% base mana regen.",
+        "• Grants +25 Strength.",
+        "",
+        "Only one deployable buff applies.",
+        "",
+        "* Co-op Soulbound *",
+        "EPIC DEPLOYABLE"
+      ]
+    },
+    {
+      "slotIndex": 69,
+      "containerSlot": 6,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:paper",
+      "count": 50,
+      "displayName": "Superboom TNT",
+      "lore": [
+        "Blows up cracked brick walls and",
+        "crypts, which are typically found in",
+        "Dungeons and the  Crystal Hollows.",
+        "",
+        "RARE"
+      ]
+    },
+    {
+      "slotIndex": 70,
+      "containerSlot": 7,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:bow",
+      "count": 1,
+      "displayName": "Precise Mosquito Shortbow",
+      "lore": [
+        "Damage: +319",
+        "Strength: +176 (+25)",
+        "Crit Chance: +19% (+13%)",
+        "Crit Damage: +89% (+50%)",
+        "Vitality: +20",
+        "Shot Cooldown: 0.5s",
+        "",
+        "Duplex I",
+        "Flame II",
+        "Gravity V",
+        "Infinite Quiver X",
+        "Piercing I",
+        "Power VI",
+        "Snipe III",
+        "Toxophilite V 505.5k",
+        "",
+        "Ability: Eggsecute",
+        "Arrows fired from this weapon deal",
+        "3x damage to Egg Sacs spawned by",
+        "the Tarantula Broodfather!",
+        "",
+        "Ability: Nasty Bite LEFT CLICK",
+        "Shoot an enhanced shot, healing you",
+        "for 189❤ Health on hit.",
+        "Vitality Cost: 10",
+        "",
+        "Shortbow: Instantly shoots!",
+        "",
+        "Precise Bonus",
+        "Deal +10%  Damage when hitting a",
+        "mob's head.",
+        "",
+        "LEGENDARY BOW"
+      ]
+    },
+    {
+      "slotIndex": 71,
+      "containerSlot": 8,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:nether_star",
+      "count": 1,
+      "displayName": "SkyBlock Menu (Click)",
+      "lore": [
+        "View all of your SkyBlock progress,",
+        "including your Skills, Collections,",
+        "Recipes, and more!",
+        "",
+        "Click to open!"
+      ]
+    }
+  ]
+}

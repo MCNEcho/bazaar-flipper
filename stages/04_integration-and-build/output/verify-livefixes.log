@@ -1,0 +1,522 @@
+
+------------------------------------------------------------
+Gradle 9.8.1
+------------------------------------------------------------
+
+Build time:    2026-10-07 16:57:46 UTC
+Revision:      39daf39feb60a18b1b6ddccde53366522fef516f
+
+Kotlin:        2.4.10
+Groovy:        4.0.33
+Ant:           Apache Ant(TM) version 1.10.17 compiled on April 6 2026
+Launcher JVM:  21.0.10 (Azul Systems, Inc. 21.0.10+7-LTS)
+Daemon JVM:    Compatible with Java 25, any vendor, nativeImageCapable=false (from gradle/gradle-daemon-jvm.properties)
+OS:            Windows 11 10.0 amd64
+
+
+=== CLEAN TEST BUILD --INFO ===
+
+Initialized native services in: C:\Users\gavin\.gradle\native
+Initialized jansi services in: C:\Users\gavin\.gradle\native
+Removing daemon from the registry due to communication failure. Daemon information: DaemonInfo{pid=33388, address=[66b385ad-f137-4495-b584-72e7dc357db2 port:54674, addresses:[/127.0.0.1]], state=Idle, lastBusy=1798257932370, context=DefaultDaemonContext[uid=238d0718-dddf-4efb-ba54-a273ba284fe3,javaHome=C:\Program Files\Zulu\zulu-25,javaVersion=25,javaVendor=Azul Systems, Inc.,daemonRegistryDir=C:\Users\gavin\.gradle\daemon,pid=33388,idleTimeout=10800000,priority=NORMAL,applyInstrumentationAgent=true,nativeServicesMode=ENABLED,daemonOpts=-Xmx2G,-Dfile.encoding=UTF-8,-Duser.country=US,-Duser.language=en,-Duser.variant]}
+Removing 0 daemon stop events from registry
+Previous Daemon (31512) stopped at Fri Dec 25 19:27:55 PST 2026 by user or operating system
+Previous Daemon (17808) stopped at Fri Dec 25 19:34:25 PST 2026 by user or operating system
+Previous Daemon (30064) stopped at Fri Dec 25 19:35:09 PST 2026 by user or operating system
+Previous Daemon (15660) stopped at Fri Dec 25 19:36:59 PST 2026 by user or operating system
+Previous Daemon (28044) stopped at Fri Dec 25 19:39:04 PST 2026 by user or operating system
+Previous Daemon (33828) stopped at Fri Dec 25 20:05:28 PST 2026 by user or operating system
+Previous Daemon (33388) stopped at Fri Dec 25 20:07:26 PST 2026 by user or operating system
+Starting a Gradle Daemon, 1 incompatible and 7 stopped Daemons could not be reused, use --status for details
+Starting process 'command 'C:\Program Files\Zulu\zulu-25\bin\java.exe''. Working directory: C:\Users\gavin\.gradle\.tmp\tmp-jvm14200922574823934555probe Command: C:\Program Files\Zulu\zulu-25\bin\java.exe -Xmx32m -Xms32m -cp . JavaProbe
+Starting process 'command 'C:\Program Files\Zulu\zulu-8\bin\java.exe''. Working directory: C:\Users\gavin\.gradle\.tmp\tmp-jvm8281071262279637657probe Command: C:\Program Files\Zulu\zulu-8\bin\java.exe -Xmx32m -Xms32m -cp . JavaProbe
+Successfully started process 'command 'C:\Program Files\Zulu\zulu-25\bin\java.exe''
+Successfully started process 'command 'C:\Program Files\Zulu\zulu-8\bin\java.exe''
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-25': {JAVA_HOME=C:\Program Files\Zulu\zulu-25, JAVA_VERSION=25.0.1, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=25.0.1+8-LTS, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=25.0.1+8-LTS, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-8': {JAVA_HOME=C:\Program Files\Zulu\zulu-8\jre, JAVA_VERSION=1.8.0_472, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=1.8.0_472-b08, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=25.472-b08, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-21': {JAVA_HOME=C:\Program Files\Zulu\zulu-21, JAVA_VERSION=21.0.10, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=21.0.10+7-LTS, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=21.0.10+7-LTS, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Starting process 'Gradle build daemon'. Working directory: C:\Users\gavin\.gradle\daemon\9.8.1 Command: C:\Program Files\Zulu\zulu-25\bin\java.exe --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.prefs/java.util.prefs=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED --add-opens=java.base/java.nio.charset=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.util.concurrent=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED --add-opens=java.xml/javax.xml.namespace=ALL-UNNAMED --add-opens=java.base/java.time=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED -Xmx2G -Dfile.encoding=UTF-8 -Duser.country=US -Duser.language=en -Duser.variant -cp C:\Users\gavin\.gradle\wrapper\dists\gradle-9.8.1-bin\a2l6ltp3k1vth6lwipzm5p2jp\gradle-9.8.1\lib\gradle-daemon-main-9.8.1.jar -javaagent:C:\Users\gavin\.gradle\wrapper\dists\gradle-9.8.1-bin\a2l6ltp3k1vth6lwipzm5p2jp\gradle-9.8.1\lib\agents\gradle-instrumentation-agent-9.8.1.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.8.1
+Successfully started process 'Gradle build daemon'
+An attempt to start the daemon took 2.719 secs.
+The client will now receive all logging from the daemon (pid: 32336). The daemon log file: C:\Users\gavin\.gradle\daemon\9.8.1\daemon-32336.out.log
+Starting build in new daemon [memory: 2 GiB]
+Using 16 worker leases.
+Operational build model parameters: {cachingModelBuilding=false, configurationCache=false, configurationCacheDisabledReason=null, configurationCacheParallelLoad=false, configurationCacheParallelStore=false, configureOnDemand=false, invalidateCoupledProjects=false, isolatedProjects=false, isolatedProjectsDiagnostics=false, isolatedProjectsDangerouslyIgnoreProblems=false, modelAsProjectDependency=false, modelBuilding=false, parallelModelBuilding=false, parallelProjectConfiguration=false, parallelProjectExecution=true, vintage=true}
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-25': {JAVA_HOME=C:\Program Files\Zulu\zulu-25, JAVA_VERSION=25.0.1, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=25.0.1+8-LTS, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=25.0.1+8-LTS, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Watching the file system is configured to be enabled if available
+Now considering [C:\Development\Bazaar Flipper\mod] as hierarchies to watch
+File system watching is active
+Starting Build
+Resolved plugin [id: 'org.gradle.toolchains.foojay-resolver-convention', version: '1.0.0']
+Settings evaluated using settings file 'C:\Development\Bazaar Flipper\mod\settings.gradle.kts'.
+Projects loaded. Root project using build file 'C:\Development\Bazaar Flipper\mod\build.gradle.kts'.
+Included projects: [root project 'bazaar-flipper']
+Found installer in mod fabricloader version 0.20.1
+
+> Configure project :
+Evaluating root project 'bazaar-flipper' using build file 'C:\Development\Bazaar Flipper\mod\build.gradle.kts'.
+Resolved plugin [id: 'org.jetbrains.kotlin.jvm', version: '2.5.0']
+Resolved plugin [id: 'org.jetbrains.kotlin.plugin.serialization', version: '2.5.0']
+Resolved plugin [id: 'net.fabricmc.fabric-loom', version: '1.19.7']
+Resolved plugin [id: 'org.gradle.maven-publish']
+Build 766623f6-38d2-4193-89b1-08dfcab244a5 is started
+Using Kotlin Gradle Plugin gradle96 variant
+kotlin scripting plugin: created the scripting discovery configuration: kotlinScriptDef
+kotlin scripting plugin: created the scripting discovery configuration: testKotlinScriptDef
+Fabric Loom: 1.19.7
+(kotlin.metadata.jvm.KotlinClassMetadata) with version (2.4.10-release-377) was loaded from (/C:/Users/gavin/.gradle/wrapper/dists/gradle-9.8.1-bin/a2l6ltp3k1vth6lwipzm5p2jp/gradle-9.8.1/lib/kotlin-build-tools-impl-2.4.10.jar)
+(org.objectweb.asm.ClassVisitor) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm/9.10.1/ada2141c0cc52ee8f5c48cd5fa4ce0e794f22236/asm-9.10.1.jar)
+(org.objectweb.asm.tree.analysis.Analyzer) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-analysis/9.10.1/8d49f14d51f632cb1d87c88d1ceaf50db0d8af1b/asm-analysis-9.10.1.jar)
+(org.objectweb.asm.commons.ClassRemapper) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-commons/9.10.1/4229e4c55fd8e01c23f9fe9884075cc628aacc50/asm-commons-9.10.1.jar)
+(org.objectweb.asm.tree.ClassNode) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-tree/9.10.1/e244332a17564c1d1572449399a842de35881be2/asm-tree-9.10.1.jar)
+(org.objectweb.asm.util.ASMifier) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-util/9.10.1/7bb9d450e8d4cbf9f9e04096c44bbfe7fba80b15/asm-util-9.10.1.jar)
+(com.google.gson.Gson) with version (null) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson/2.14.0/efc0e34ede4e3204eaefb84a00e55e8c86634382/gson-2.14.0.jar)
+Using cached Minecraft jars
+:Extracting server jar from bootstrap
+Mod-provided javadoc from mod fabric-content-registries-v0 should have the markdown metadata entry
+Applying installer data from configuration 'mainCompileDependencyResolve'
+All projects evaluated.
+Task name matched 'clean'
+Task name matched 'test'
+Task name matched 'build'
+Selected primary task 'clean' from project :
+Selected primary task 'test' from project :
+Starting process 'command 'C:\Program Files\Zulu\zulu-21\bin\java.exe''. Working directory: C:\Users\gavin\.gradle\.tmp\tmp-jvm16108241846601698565probe Command: C:\Program Files\Zulu\zulu-21\bin\java.exe -Xmx32m -Xms32m -cp . JavaProbe
+Successfully started process 'command 'C:\Program Files\Zulu\zulu-21\bin\java.exe''
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-21': {JAVA_HOME=C:\Program Files\Zulu\zulu-21, JAVA_VERSION=21.0.10, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=21.0.10+7-LTS, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=21.0.10+7-LTS, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Starting process 'command 'C:\Program Files\Zulu\zulu-8\bin\java.exe''. Working directory: C:\Users\gavin\.gradle\.tmp\tmp-jvm6090398108581209055probe Command: C:\Program Files\Zulu\zulu-8\bin\java.exe -Xmx32m -Xms32m -cp . JavaProbe
+Successfully started process 'command 'C:\Program Files\Zulu\zulu-8\bin\java.exe''
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-8': {JAVA_HOME=C:\Program Files\Zulu\zulu-8\jre, JAVA_VERSION=1.8.0_472, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=1.8.0_472-b08, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=25.472-b08, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Selected primary task 'build' from project :
+Tasks to be executed: [task ':clean', task ':checkKotlinGradlePluginConfigurationErrors', task ':compileKotlin', task ':compileJava', task ':processResources', task ':classes', task ':processIncludeJars', task ':jar', task ':sourcesJar', task ':compileTestKotlin', task ':compileTestJava', task ':processTestResources', task ':testClasses', task ':test', task ':assemble', task ':validateAccessWidener', task ':check', task ':build']
+Tasks that were excluded: []
+Resolve mutations for :clean (Thread[#199,Execution worker,5,main]) started.
+:clean (Thread[#199,Execution worker,5,main]) started.
+destroyer locations for task group 0 (Thread[#198,included builds,5,main]) started.
+destroyer locations for task group 1 (Thread[#198,included builds,5,main]) started.
+
+> Task :clean
+Caching disabled for task ':clean' because:
+  Build cache is disabled
+Task ':clean' is not up-to-date because:
+  Task has not declared any outputs despite executing actions.
+Resolve mutations for :checkKotlinGradlePluginConfigurationErrors (Thread[#199,Execution worker,5,main]) started.
+:checkKotlinGradlePluginConfigurationErrors (Thread[#199,Execution worker,5,main]) started.
+
+> Task :checkKotlinGradlePluginConfigurationErrors SKIPPED
+Skipping task ':checkKotlinGradlePluginConfigurationErrors' as task onlyIf 'errorDiagnostics are present' is false.
+Resolve mutations for :compileKotlin (Thread[#199,Execution worker,5,main]) started.
+:compileKotlin (Thread[#199,Execution worker,5,main]) started.
+Resolve mutations for :processResources (Thread[#204,Execution worker Thread 6,5,main]) started.
+:processResources (Thread[#204,Execution worker Thread 6,5,main]) started.
+
+> Task :processResources
+Caching disabled for task ':processResources' because:
+  Build cache is disabled
+  Not worth caching
+Task ':processResources' is not up-to-date because:
+  Output property 'destinationDir' file C:\Development\Bazaar Flipper\mod\build\resources\main has been removed.
+  Output property 'destinationDir' file C:\Development\Bazaar Flipper\mod\build\resources\main\assets has been removed.
+  Output property 'destinationDir' file C:\Development\Bazaar Flipper\mod\build\resources\main\assets\bazaar_flipper has been removed.
+  and more...
+Resolve mutations for :processIncludeJars (Thread[#204,Execution worker Thread 6,5,main]) started.
+:processIncludeJars (Thread[#204,Execution worker Thread 6,5,main]) started.
+
+> Task :processIncludeJars
+Caching disabled for task ':processIncludeJars' because:
+  Build cache is disabled
+  Caching has been disabled for the task
+Task ':processIncludeJars' is not up-to-date because:
+  Output property 'outputDirectory' file C:\Development\Bazaar Flipper\mod\build\processIncludeJars has been removed.
+Resolve mutations for :sourcesJar (Thread[#204,Execution worker Thread 6,5,main]) started.
+:sourcesJar (Thread[#204,Execution worker Thread 6,5,main]) started.
+
+> Task :sourcesJar
+Caching disabled for task ':sourcesJar' because:
+  Build cache is disabled
+  Not worth caching
+Task ':sourcesJar' is not up-to-date because:
+  Output property 'archiveFile' file C:\Development\Bazaar Flipper\mod\build\libs\bazaar-flipper-0.1.0-beta.1-sources.jar has been removed.
+file or directory 'C:\Development\Bazaar Flipper\mod\src\main\java', not found
+Resolve mutations for :processTestResources (Thread[#204,Execution worker Thread 6,5,main]) started.
+:processTestResources (Thread[#204,Execution worker Thread 6,5,main]) started.
+
+> Task :processTestResources
+Caching disabled for task ':processTestResources' because:
+  Build cache is disabled
+  Not worth caching
+Task ':processTestResources' is not up-to-date because:
+  Output property 'destinationDir' file C:\Development\Bazaar Flipper\mod\build\resources\test has been removed.
+  Output property 'destinationDir' file C:\Development\Bazaar Flipper\mod\build\resources\test\fixtures has been removed.
+  Output property 'destinationDir' file C:\Development\Bazaar Flipper\mod\build\resources\test\fixtures\bazaar-captures has been removed.
+  and more...
+Resolve mutations for :validateAccessWidener (Thread[#204,Execution worker Thread 6,5,main]) started.
+:validateAccessWidener (Thread[#204,Execution worker Thread 6,5,main]) started.
+
+> Task :validateAccessWidener NO-SOURCE
+Skipping task ':validateAccessWidener' as it has no source files and no previous output files.
+
+> Task :compileKotlin
+Caching disabled for task ':compileKotlin' because:
+  Build cache is disabled
+Task ':compileKotlin' is not up-to-date because:
+  Output property 'destinationDirectory' file C:\Development\Bazaar Flipper\mod\build\classes\kotlin\main has been removed.
+  Output property 'destinationDirectory' file C:\Development\Bazaar Flipper\mod\build\classes\kotlin\main\com has been removed.
+  Output property 'destinationDirectory' file C:\Development\Bazaar Flipper\mod\build\classes\kotlin\main\com\bazaarflipper has been removed.
+  and more...
+The input changes require a full rebuild for incremental task ':compileKotlin'.
+file or directory 'C:\Development\Bazaar Flipper\mod\src\main\java', not found
+file or directory 'C:\Development\Bazaar Flipper\mod\src\main\java', not found
+file or directory 'C:\Development\Bazaar Flipper\mod\src\main\java', not found
+file or directory 'C:\Development\Bazaar Flipper\mod\src\main\java', not found
+Kotlin source files: C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\BazaarFlipperClient.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\BazaarAutomationEngine.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\BazaarClientController.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\BazaarOrderTracker.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\BazaarRouteIndex.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\BazaarScreenClassifier.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\ScoreboardPurseReader.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\ScreenCaptureController.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\ScreenCaptureDump.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\ScreenCaptureSession.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\TextSanitizer.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\config\ConfigManager.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\config\definitions\SettingRegistry.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\config\definitions\SettingSpec.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\config\ModConfig.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\config\model\AppConfig.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\config\storage\ConfigStore.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\config\storage\LegacyConfigMigrator.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\engine\FlipCandidate.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\engine\FlipScorer.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\engine\UnstackableItems.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\BazaarCatalogResolver.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\CoflnetBazaarSource.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\CoflnetWebSocketClient.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\GardenMutations.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\GuiBazaarMarketSource.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\HybridMarketSource.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\HypixelAuctionApiSource.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\HypixelBazaarApiSource.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\MarketSource.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\profit\RealizedProfitLedger.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\telemetry\ModTelemetry.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\compat\McGuiCompat.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\compat\McScreenAdapter.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\FlipHudOverlay.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\screens\AboutDebugInfo.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\screens\ModernSettingsScreen.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\screens\SettingsSession.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\screens\ThemeEditorScreen.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\theme\BuiltInThemes.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\theme\ColorMath.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\theme\ContrastChecker.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\theme\ThemeManager.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\theme\ThemeRoles.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\widgets\ActionButtonWidget.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\widgets\ColorPickerWidget.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\widgets\DropdownWidget.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\widgets\KeybindCaptureWidget.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\widgets\ReorderableListWidget.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\widgets\SegmentedWidget.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\widgets\SliderInputWidget.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\widgets\ToggleWidget.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\widgets\UiWidget.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\widgets\ValidatedTextWidget.kt
+Java source files: 
+Script source files: 
+Script file extensions: 
+Using Kotlin/JVM incremental compilation
+[KOTLIN] Kotlin compilation 'jdkHome' argument: C:\Program Files\Zulu\zulu-25
+i: cannot connect to registry: Connection refused: connect
+i: starting the daemon as: C:\Program Files\Zulu\zulu-25\bin\java -cp C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-compat\2.5.0\a6871d30d0e50cd635718cb4df17da26d5024ff2\kotlin-build-tools-compat-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-impl\2.5.0\12c2fdcdd320842a83a6df4c10ddf44b7f765f76\kotlin-build-tools-impl-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-tooling-core\2.5.0\5028a3cd40ccc1f450cb3fbde6d6c83d2015c955\kotlin-tooling-core-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-cri-impl\2.5.0\26491c0cf6fb7ee2cba6878ae9122f92dc3f5e98\kotlin-build-tools-cri-impl-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-compiler-runner\2.5.0\dc3465370e39e3d3e60b89a9e4ba11c525d7efba\kotlin-compiler-runner-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-compiler-embeddable\2.5.0\96536691f24083c05dc81db67b863b68e1b66371\kotlin-compiler-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-api\2.5.0\dc8c0427050fc6c4013f3c7c4e8ad5b328beba6d\kotlin-build-tools-api-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-daemon-client\2.5.0\f038132ff2c8db9a7e3b567f5751fed671d4bfff\kotlin-daemon-client-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-stdlib\2.5.0\79dede92923d18faac0c7e49539cdbde2691f6c8\kotlin-stdlib-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\typescript-export-standalone-embeddable\2.5.0\a292eeb2bfa739b9908f72fa6a4870f424b25487\typescript-export-standalone-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains\annotations\13.0\919f0dfe192fb4e063e7dacadee7f8bb9a2672a9\annotations-13.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-reflect\1.6.10\1cbe9c92c12a94eea200d23c2bbaedaf3daf5132\kotlin-reflect-1.6.10.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-daemon-embeddable\2.5.0\3da6b7f6284b53e5d964af2230321d508abd2846\kotlin-daemon-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlinx\kotlinx-coroutines-core-jvm\1.8.0\ac1dc37a30a93150b704022f8d895ee1bd3a36b3\kotlinx-coroutines-core-jvm-1.8.0.jar -Djava.awt.headless=true -Djava.rmi.server.hostname=127.0.0.1 -Xmx2G -XX:ReservedCodeCacheSize=320m -Dkotlin.environment.keepalive -ea -Dkotlin.daemon.custom.run.files.path.for.tests=C:\Users\gavin\AppData\Local\kotlin\daemon -XX:+UseCodeCacheFlushing -XX:+UseParallelGC -Dkotlin.daemon.initiator.marker.file=C:\Users\gavin\AppData\Local\Temp\kotlin-compiler-client-12419935505686086728-is-running --add-exports java.base/sun.nio.ch=ALL-UNNAMED org.jetbrains.kotlin.daemon.KotlinCompileDaemon --daemon-logsPath C:\Users\gavin\AppData\Local\Temp --daemon-logsFileSizeLimit=1048576 --daemon-logsFileCountLimit=3 --daemon-runFilesPath C:\Users\gavin\AppData\Local\kotlin\daemon --daemon-autoshutdownIdleSeconds=7200 --daemon-compilerClasspath C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-compat\2.5.0\a6871d30d0e50cd635718cb4df17da26d5024ff2\kotlin-build-tools-compat-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-impl\2.5.0\12c2fdcdd320842a83a6df4c10ddf44b7f765f76\kotlin-build-tools-impl-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-tooling-core\2.5.0\5028a3cd40ccc1f450cb3fbde6d6c83d2015c955\kotlin-tooling-core-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-cri-impl\2.5.0\26491c0cf6fb7ee2cba6878ae9122f92dc3f5e98\kotlin-build-tools-cri-impl-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-compiler-runner\2.5.0\dc3465370e39e3d3e60b89a9e4ba11c525d7efba\kotlin-compiler-runner-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-compiler-embeddable\2.5.0\96536691f24083c05dc81db67b863b68e1b66371\kotlin-compiler-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-api\2.5.0\dc8c0427050fc6c4013f3c7c4e8ad5b328beba6d\kotlin-build-tools-api-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-daemon-client\2.5.0\f038132ff2c8db9a7e3b567f5751fed671d4bfff\kotlin-daemon-client-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-stdlib\2.5.0\79dede92923d18faac0c7e49539cdbde2691f6c8\kotlin-stdlib-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\typescript-export-standalone-embeddable\2.5.0\a292eeb2bfa739b9908f72fa6a4870f424b25487\typescript-export-standalone-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains\annotations\13.0\919f0dfe192fb4e063e7dacadee7f8bb9a2672a9\annotations-13.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-reflect\1.6.10\1cbe9c92c12a94eea200d23c2bbaedaf3daf5132\kotlin-reflect-1.6.10.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-daemon-embeddable\2.5.0\3da6b7f6284b53e5d964af2230321d508abd2846\kotlin-daemon-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlinx\kotlinx-coroutines-core-jvm\1.8.0\ac1dc37a30a93150b704022f8d895ee1bd3a36b3\kotlinx-coroutines-core-jvm-1.8.0.jar
+i: #1 retrying connecting to the daemon 
+i: cannot connect to registry: Connection refused: connect
+i: Options for KOTLIN DAEMON: IncrementalCompilationOptions(super=CompilationOptions(compilerMode=INCREMENTAL_COMPILER, targetPlatform=JVM, reportCategories=[0], reportSeverity=2, requestedCompilationResults=[0], kotlinScriptExtensions=[], generateCompilerRefIndex=true), sourceChanges=org.jetbrains.kotlin.buildtools.api.SourcesChanges$Unknown@2f01938, classpathChanges=NotAvailableDueToMissingClasspathSnapshot, workingDir=C:\Development\Bazaar Flipper\mod\build\kotlin\compileKotlin\cacheable, multiModuleICSettings=null, icFeatures=IncrementalCompilationFeatures(usePreciseJavaTracking=true, withAbiSnapshot=false, preciseCompilationResultsBackup=true, keepIncrementalCompilationCachesInMemory=true, enableUnsafeIncrementalCompilationForMultiplatform=false, enableMonotonousIncrementalCompileSetExpansion=true), outputFiles=[C:\Development\Bazaar Flipper\mod\build\classes\kotlin\main, C:\Development\Bazaar Flipper\mod\build\kotlin\compileKotlin\cacheable, C:\Development\Bazaar Flipper\mod\build\kotlin\compileKotlin\local-state])
+w: file:///C:/Development/Bazaar%20Flipper/mod/src/main/kotlin/com/bazaarflipper/BazaarFlipperClient.kt:168:45 Unnecessary safe call on a receiver of non-null type 'User'.
+w: file:///C:/Development/Bazaar%20Flipper/mod/src/main/kotlin/com/bazaarflipper/client/BazaarAutomationEngine.kt:801:36 Condition is always 'true'.
+w: file:///C:/Development/Bazaar%20Flipper/mod/src/main/kotlin/com/bazaarflipper/client/BazaarScreenClassifier.kt:302:104 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Int'.
+w: file:///C:/Development/Bazaar%20Flipper/mod/src/main/kotlin/com/bazaarflipper/client/BazaarScreenClassifier.kt:302:121 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Int'.
+w: file:///C:/Development/Bazaar%20Flipper/mod/src/main/kotlin/com/bazaarflipper/config/storage/ConfigStore.kt:138:31 Unused return value of 'decodeFromJsonElement'.
+w: file:///C:/Development/Bazaar%20Flipper/mod/src/main/kotlin/com/bazaarflipper/ui/screens/ModernSettingsScreen.kt:395:39 Unnecessary safe call on a receiver of non-null type 'User'.
+i: Finished executing kotlin compiler using DAEMON strategy
+Resolve mutations for :compileJava (Thread[#199,Execution worker,5,main]) started.
+:compileJava (Thread[#199,Execution worker,5,main]) started.
+
+> Task :compileJava NO-SOURCE
+Skipping task ':compileJava' as it has no source files and no previous output files.
+Resolve mutations for :classes (Thread[#199,Execution worker,5,main]) started.
+:classes (Thread[#199,Execution worker,5,main]) started.
+
+> Task :classes
+Skipping task ':classes' as it has no actions.
+Resolve mutations for :jar (Thread[#199,Execution worker,5,main]) started.
+:jar (Thread[#199,Execution worker,5,main]) started.
+
+> Task :jar
+Custom actions are attached to task ':jar'.
+Caching disabled for task ':jar' because:
+  Build cache is disabled
+  Not worth caching
+Task ':jar' is not up-to-date because:
+  Output property 'archiveFile' file C:\Development\Bazaar Flipper\mod\build\libs\bazaar-flipper-0.1.0-beta.1.jar has been removed.
+file or directory 'C:\Development\Bazaar Flipper\mod\build\classes\java\main', not found
+Resolve mutations for :compileTestKotlin (Thread[#199,Execution worker,5,main]) started.
+:compileTestKotlin (Thread[#199,Execution worker,5,main]) started.
+Resolve mutations for :assemble (Thread[#205,Execution worker Thread 7,5,main]) started.
+:assemble (Thread[#205,Execution worker Thread 7,5,main]) started.
+
+> Task :assemble
+Skipping task ':assemble' as it has no actions.
+
+> Task :compileTestKotlin
+Caching disabled for task ':compileTestKotlin' because:
+  Build cache is disabled
+Task ':compileTestKotlin' is not up-to-date because:
+  Output property 'destinationDirectory' file C:\Development\Bazaar Flipper\mod\build\classes\kotlin\test has been removed.
+  Output property 'destinationDirectory' file C:\Development\Bazaar Flipper\mod\build\classes\kotlin\test\com has been removed.
+  Output property 'destinationDirectory' file C:\Development\Bazaar Flipper\mod\build\classes\kotlin\test\com\bazaarflipper has been removed.
+  and more...
+The input changes require a full rebuild for incremental task ':compileTestKotlin'.
+file or directory 'C:\Development\Bazaar Flipper\mod\src\test\java', not found
+file or directory 'C:\Development\Bazaar Flipper\mod\src\test\java', not found
+file or directory 'C:\Development\Bazaar Flipper\mod\src\test\java', not found
+file or directory 'C:\Development\Bazaar Flipper\mod\src\test\java', not found
+Kotlin source files: C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\client\BazaarAutomationEngineTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\client\CompactNumberParserTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\client\ScreenCaptureCodecTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\client\SignSearchCapTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\client\Stage03PolishSafetyTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\config\ConfigAndTaxTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\config\ConfigStoreTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\config\LegacyConfigMigrationTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\config\SettingRegistryTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\EndToEndLifecycleTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\engine\FlipScorerTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\EngineThroughputAndProfitTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\market\BazaarCatalogAndGardenExclusionTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\market\BazaarDataRulesTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\market\CoflnetSourceTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\market\GuiBazaarMarketSourceTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\market\HypixelApiParserTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\ui\screens\AboutDebugRedactionTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\ui\screens\SettingsSessionTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\ui\theme\ColorMathAndWidgetStateTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\ui\theme\ThemeContrastTest.kt
+Java source files: 
+Script source files: 
+Script file extensions: 
+Using Kotlin/JVM incremental compilation
+[KOTLIN] Kotlin compilation 'jdkHome' argument: C:\Program Files\Zulu\zulu-25
+i: Options for KOTLIN DAEMON: IncrementalCompilationOptions(super=CompilationOptions(compilerMode=INCREMENTAL_COMPILER, targetPlatform=JVM, reportCategories=[0], reportSeverity=2, requestedCompilationResults=[0], kotlinScriptExtensions=[], generateCompilerRefIndex=true), sourceChanges=org.jetbrains.kotlin.buildtools.api.SourcesChanges$Unknown@2f01938, classpathChanges=NotAvailableDueToMissingClasspathSnapshot, workingDir=C:\Development\Bazaar Flipper\mod\build\kotlin\compileTestKotlin\cacheable, multiModuleICSettings=null, icFeatures=IncrementalCompilationFeatures(usePreciseJavaTracking=true, withAbiSnapshot=false, preciseCompilationResultsBackup=true, keepIncrementalCompilationCachesInMemory=true, enableUnsafeIncrementalCompilationForMultiplatform=false, enableMonotonousIncrementalCompileSetExpansion=true), outputFiles=[C:\Development\Bazaar Flipper\mod\build\classes\kotlin\test, C:\Development\Bazaar Flipper\mod\build\kotlin\compileTestKotlin\cacheable, C:\Development\Bazaar Flipper\mod\build\kotlin\compileTestKotlin\local-state])
+w: file:///C:/Development/Bazaar%20Flipper/mod/src/test/kotlin/com/bazaarflipper/ui/screens/SettingsSessionTest.kt:129:48 Unnecessary non-null assertion (!!) on a non-null receiver of type 'LayoutRect'.
+i: Finished executing kotlin compiler using DAEMON strategy
+Resolve mutations for :compileTestJava (Thread[#199,Execution worker,5,main]) started.
+:compileTestJava (Thread[#199,Execution worker,5,main]) started.
+
+> Task :compileTestJava NO-SOURCE
+Skipping task ':compileTestJava' as it has no source files and no previous output files.
+Resolve mutations for :testClasses (Thread[#199,Execution worker,5,main]) started.
+:testClasses (Thread[#205,Execution worker Thread 7,5,main]) started.
+
+> Task :testClasses
+Skipping task ':testClasses' as it has no actions.
+Resolve mutations for :test (Thread[#205,Execution worker Thread 7,5,main]) started.
+:test (Thread[#205,Execution worker Thread 7,5,main]) started.
+Gradle Test Executor 1 started executing tests.
+Gradle Test Executor 1 finished executing tests.
+
+> Task :test
+Caching disabled for task ':test' because:
+  Build cache is disabled
+Task ':test' is not up-to-date because:
+  Task has failed previously.
+file or directory 'C:\Development\Bazaar Flipper\mod\build\classes\java\test', not found
+Starting process 'Gradle Test Executor 1'. Working directory: C:\Development\Bazaar Flipper\mod Command: C:\Program Files\Zulu\zulu-25\bin\java.exe -Dorg.gradle.internal.worker.tmpdir=C:\Development\Bazaar Flipper\mod\build\tmp\test\work @C:\Users\gavin\.gradle\.tmp\gradle-worker-classpath4925420693014254603txt -Xmx512m -Dfile.encoding=UTF-8 -Duser.country=US -Duser.language=en -Duser.variant -ea worker.org.gradle.process.internal.worker.GradleWorkerMain 'Gradle Test Executor 1'
+Successfully started process 'Gradle Test Executor 1'
+
+EngineThroughputAndProfitTest > migrates v2 config to v3 preserving custom values, adding new v3 fields, backing up v2, and staying idempotent() STANDARD_OUT
+    [20:07:52] [Test worker/WARN]: [config] Migrated config schema v2->v3 (added purse budget fraction, outbid relist cooldown, Flip Order toggle, daily Bazaar limit)
+    [20:07:52] [Test worker/INFO]: [config] Migrated config v2->v3 (backup: config.json.v2.bak).
+
+SignSearchCapTest > all 1317 items in bazaar_routes json fit sign limits and shortened queries land on page 1() STANDARD_OUT
+    SignSearchCapTest: verified 1317 items; worst shortened match count = 12 (Enchanted Diamond -> Diamond)
+
+ConfigAndTaxTest > malformed json backs up corrupt file as bak and loads defaults() STANDARD_OUT
+    [20:07:52] [Test worker/WARN]: Corrupt config at C:\Users\gavin\AppData\Local\Temp\junit-9297193002979600369\config.json; preserving as .bak and loading defaults
+    kotlinx.serialization.json.JsonDecodingException: Unexpected JSON token at offset 1: Expected quotation mark '"', but had 'n' instead at path: $
+    JSON input: {not valid json
+    	at kotlinx.serialization.json.internal.JsonExceptionsKt.decodingExceptionOf(JsonExceptions.kt:48)
+    	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail(AbstractJsonLexer.kt:583)
+    	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail$default(AbstractJsonLexer.kt:582)
+    	at kotlinx.serialization.json.internal.AbstractJsonLexer.unexpectedToken(AbstractJsonLexer.kt:785)
+    	at kotlinx.serialization.json.internal.StringJsonLexer.consumeNextToken(StringJsonLexer.kt:81)
+    	at kotlinx.serialization.json.internal.StringJsonLexer.consumeKeyString(StringJsonLexer.kt:93)
+    	at kotlinx.serialization.json.internal.AbstractJsonLexer.consumeString(AbstractJsonLexer.kt:372)
+    	at kotlinx.serialization.json.internal.JsonTreeReader.readObject(JsonTreeReader.kt:155)
+    	at kotlinx.serialization.json.internal.JsonTreeReader.read(JsonTreeReader.kt:111)
+    	at kotlinx.serialization.json.internal.StreamingJsonDecoder.decodeJsonElement(StreamingJsonDecoder.kt:52)
+    	at kotlinx.serialization.json.JsonElementSerializer.deserialize(JsonElementSerializers.kt:50)
+    	at kotlinx.serialization.json.JsonElementSerializer.deserialize(JsonElementSerializers.kt:27)
+    	at kotlinx.serialization.json.internal.StreamingJsonDecoder.decodeSerializableValue(StreamingJsonDecoder.kt:71)
+    	at kotlinx.serialization.json.Json.decodeFromString(Json.kt:149)
+    	at kotlinx.serialization.json.Json.parseToJsonElement(Json.kt:179)
+    	at com.bazaarflipper.config.storage.ConfigStore.load(ConfigStore.kt:222)
+    	at com.bazaarflipper.config.ConfigManager.load(ConfigManager.kt:31)
+    	at com.bazaarflipper.config.ConfigAndTaxTest.malformed json backs up corrupt file as bak and loads defaults(ConfigAndTaxTest.kt:121)
+    	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+    	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+    	at org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:786)
+    	at org.junit.platform.commons.support.ReflectionSupport.invokeMethod(ReflectionSupport.java:514)
+    	at org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131)
+    	at org.junit.jupiter.engine.extension.TimeoutExtension.intercept(TimeoutExtension.java:161)
+    	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptTestableMethod(TimeoutExtension.java:152)
+    	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptTestMethod(TimeoutExtension.java:91)
+    	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker$ReflectiveInterceptorCall.lambda$ofVoidMethod$0(InterceptingExecutableInvoker.java:112)
+    	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker.lambda$invoke$0(InterceptingExecutableInvoker.java:94)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$InterceptedInvocation.proceed(InvocationInterceptorChain.java:106)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.proceed(InvocationInterceptorChain.java:64)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.chainAndInvoke(InvocationInterceptorChain.java:45)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.invoke(InvocationInterceptorChain.java:37)
+    	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker.invoke(InterceptingExecutableInvoker.java:93)
+    	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker.invoke(InterceptingExecutableInvoker.java:87)
+    	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.lambda$invokeTestMethod$4(TestMethodTestDescriptor.java:221)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.invokeTestMethod(TestMethodTestDescriptor.java:217)
+    	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:159)
+    	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:70)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:157)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:147)
+    	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:145)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:144)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:101)
+    	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+    	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:161)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:147)
+    	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:145)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:144)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:101)
+    	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+    	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:161)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:147)
+    	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:145)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:144)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:101)
+    	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.submit(SameThreadHierarchicalTestExecutorService.java:35)
+    	at org.junit.platform.engine.support.hierarchical.HierarchicalTestExecutor.execute(HierarchicalTestExecutor.java:57)
+    	at org.junit.platform.engine.support.hierarchical.HierarchicalTestEngine.execute(HierarchicalTestEngine.java:54)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.executeEngine(EngineExecutionOrchestrator.java:230)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.failOrExecuteEngine(EngineExecutionOrchestrator.java:204)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:172)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:101)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.lambda$execute$0(EngineExecutionOrchestrator.java:64)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.withInterceptedStreams(EngineExecutionOrchestrator.java:150)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:63)
+    	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:109)
+    	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:91)
+    	at org.junit.platform.launcher.core.DelegatingLauncher.execute(DelegatingLauncher.java:47)
+    	at org.junit.platform.launcher.core.InterceptingLauncher.lambda$execute$1(InterceptingLauncher.java:39)
+    	at org.junit.platform.launcher.core.ClasspathAlignmentCheckingLauncherInterceptor.intercept(ClasspathAlignmentCheckingLauncherInterceptor.java:25)
+    	at org.junit.platform.launcher.core.InterceptingLauncher.execute(InterceptingLauncher.java:38)
+    	at org.junit.platform.launcher.core.DelegatingLauncher.execute(DelegatingLauncher.java:47)
+    	at org.gradle.api.internal.tasks.testing.junitplatform.JUnitPlatformTestDefinitionProcessor$CollectThenExecuteTestDefinitionConsumer.processAllTestDefinitions(JUnitPlatformTestDefinitionProcessor.java:206)
+    	at org.gradle.api.internal.tasks.testing.junitplatform.JUnitPlatformTestDefinitionProcessor$CollectThenExecuteTestDefinitionConsumer.access$000(JUnitPlatformTestDefinitionProcessor.java:123)
+    	at org.gradle.api.internal.tasks.testing.junitplatform.JUnitPlatformTestDefinitionProcessor.stop(JUnitPlatformTestDefinitionProcessor.java:117)
+    	at org.gradle.api.internal.tasks.testing.SuiteTestDefinitionProcessor.stop(SuiteTestDefinitionProcessor.java:63)
+    	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+    	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+    	at org.gradle.internal.dispatch.MethodInvocation.invokeOn(MethodInvocation.java:77)
+    	at org.gradle.internal.dispatch.ReflectionDispatch.dispatch(ReflectionDispatch.java:28)
+    	at org.gradle.internal.dispatch.ReflectionDispatch.dispatch(ReflectionDispatch.java:19)
+    	at org.gradle.internal.dispatch.ContextClassLoaderDispatch.dispatch(ContextClassLoaderDispatch.java:33)
+    	at org.gradle.internal.dispatch.ProxyDispatchAdapter$DispatchingInvocationHandler.invoke(ProxyDispatchAdapter.java:88)
+    	at jdk.proxy1/jdk.proxy1.$Proxy4.stop(Unknown Source)
+    	at org.gradle.api.internal.tasks.testing.worker.TestWorker$3.run(TestWorker.java:195)
+    	at org.gradle.api.internal.tasks.testing.worker.TestWorker.executeAndMaintainThreadName(TestWorker.java:126)
+    	at org.gradle.api.internal.tasks.testing.worker.TestWorker.execute(TestWorker.java:103)
+    	at org.gradle.api.internal.tasks.testing.worker.TestWorker.execute(TestWorker.java:63)
+    	at org.gradle.process.internal.worker.child.ActionExecutionWorker.execute(ActionExecutionWorker.java:56)
+    	at org.gradle.process.internal.worker.child.SystemApplicationClassLoaderWorker.call(SystemApplicationClassLoaderWorker.java:122)
+    	at org.gradle.process.internal.worker.child.SystemApplicationClassLoaderWorker.call(SystemApplicationClassLoaderWorker.java:72)
+    	at worker.org.gradle.process.internal.worker.GradleWorkerMain.run(GradleWorkerMain.java:69)
+    	at worker.org.gradle.process.internal.worker.GradleWorkerMain.main(GradleWorkerMain.java:74)
+
+ConfigStoreTest > single bad-typed field resets only that field while preserving valid fields and ignoring unknown keys() STANDARD_OUT
+    [20:07:52] [Test worker/WARN]: [config] Field 'filters.minMarginCoins' had invalid value "not_a_number"; reset to default
+    [20:07:52] [Test worker/WARN]: [config] filters.maxResults clamped from 9999 to 200
+    [20:07:52] [Test worker/WARN]: [config] dataSource.coflnetApiBaseUrl 'ftp://invalid.example' invalid; reset to https://sky.coflnet.com
+
+ConfigStoreTest > corrupt config is backed up to bak, defaults loaded, and one-time notice queued() STANDARD_OUT
+    [20:07:52] [Test worker/WARN]: Corrupt config at C:\Users\gavin\AppData\Local\Temp\junit-15244365382628574664\bazaar_flipper\config.json; preserving as .bak and loading defaults
+    kotlinx.serialization.json.JsonDecodingException: Unexpected JSON token at offset 1: Expected quotation mark '"', but had 'b' instead at path: $
+    JSON input: {broken json!!!
+    	at kotlinx.serialization.json.internal.JsonExceptionsKt.decodingExceptionOf(JsonExceptions.kt:48)
+    	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail(AbstractJsonLexer.kt:583)
+    	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail$default(AbstractJsonLexer.kt:582)
+    	at kotlinx.serialization.json.internal.AbstractJsonLexer.unexpectedToken(AbstractJsonLexer.kt:785)
+    	at kotlinx.serialization.json.internal.StringJsonLexer.consumeNextToken(StringJsonLexer.kt:81)
+    	at kotlinx.serialization.json.internal.StringJsonLexer.consumeKeyString(StringJsonLexer.kt:93)
+    	at kotlinx.serialization.json.internal.AbstractJsonLexer.consumeString(AbstractJsonLexer.kt:372)
+    	at kotlinx.serialization.json.internal.JsonTreeReader.readObject(JsonTreeReader.kt:155)
+    	at kotlinx.serialization.json.internal.JsonTreeReader.read(JsonTreeReader.kt:111)
+    	at kotlinx.serialization.json.internal.StreamingJsonDecoder.decodeJsonElement(StreamingJsonDecoder.kt:52)
+    	at kotlinx.serialization.json.JsonElementSerializer.deserialize(JsonElementSerializers.kt:50)
+    	at kotlinx.serialization.json.JsonElementSerializer.deserialize(JsonElementSerializers.kt:27)
+    	at kotlinx.serialization.json.internal.StreamingJsonDecoder.decodeSerializableValue(StreamingJsonDecoder.kt:71)
+    	at kotlinx.serialization.json.Json.decodeFromString(Json.kt:149)
+    	at kotlinx.serialization.json.Json.parseToJsonElement(Json.kt:179)
+    	at com.bazaarflipper.config.storage.ConfigStore.load(ConfigStore.kt:222)
+    	at com.bazaarflipper.config.ConfigStoreTest.corrupt config is backed up to bak, defaults loaded, and one-time notice queued(ConfigStoreTest.kt:52)
+    	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+    	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+    	at org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:786)
+    	at org.junit.platform.commons.support.ReflectionSupport.invokeMethod(ReflectionSupport.java:514)
+    	at org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131)
+    	at org.junit.jupiter.engine.extension.TimeoutExtension.intercept(TimeoutExtension.java:161)
+    	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptTestableMethod(TimeoutExtension.java:152)
+    	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptTestMethod(TimeoutExtension.java:91)
+    	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker$ReflectiveInterceptorCall.lambda$ofVoidMethod$0(InterceptingExecutableInvoker.java:112)
+    	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker.lambda$invoke$0(InterceptingExecutableInvoker.java:94)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$InterceptedInvocation.proceed(InvocationInterceptorChain.java:106)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.proceed(InvocationInterceptorChain.java:64)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.chainAndInvoke(InvocationInterceptorChain.java:45)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.invoke(InvocationInterceptorChain.java:37)
+    	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker.invoke(InterceptingExecutableInvoker.java:93)
+    	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker.invoke(InterceptingExecutableInvoker.java:87)
+    	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.lambda$invokeTestMethod$4(TestMethodTestDescriptor.java:221)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.invokeTestMethod(TestMethodTestDescriptor.java:217)
+    	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:159)
+    	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:70)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:157)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:147)
+    	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:145)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:144)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:101)
+    	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+    	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:161)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:147)
+    	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:145)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:144)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:101)
+    	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+    	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:161)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:147)
+    	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:145)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:144)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:101)
+    	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.submit(SameThreadHierarchicalTestExecutorService.java:35)
+    	at org.junit.platform.engine.support.hierarchical.HierarchicalTestExecutor.execute(HierarchicalTestExecutor.java:57)
+    	at org.junit.platform.engine.support.hierarchical.HierarchicalTestEngine.execute(HierarchicalTestEngine.java:54)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.executeEngine(EngineExecutionOrchestrator.java:230)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.failOrExecuteEngine(EngineExecutionOrchestrator.java:204)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:172)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:101)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.lambda$execute$0(EngineExecutionOrchestrator.java:64)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.withInterceptedStreams(EngineExecutionOrchestrator.java:150)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:63)
+    	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:109)
+    	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:91)
+    	at org.junit.platform.launcher.core.DelegatingLauncher.execute(DelegatingLauncher.java:47)
+    	at org.junit.platform.launcher.core.InterceptingLauncher.lambda$execute$1(InterceptingLauncher.java:39)
+    	at org.junit.platform.launcher.core.ClasspathAlignmentCheckingLauncherInterceptor.intercept(ClasspathAlignmentCheckingLauncherInterceptor.java:25)
+    	at org.junit.platform.launcher.core.InterceptingLauncher.execute(InterceptingLauncher.java:38)
+    	at org.junit.platform.launcher.core.DelegatingLauncher.execute(DelegatingLauncher.java:47)
+    	at org.gradle.api.internal.tasks.testing.junitplatform.JUnitPlatformTestDefinitionProcessor$CollectThenExecuteTestDefinitionConsumer.processAllTestDefinitions(JUnitPlatformTestDefinitionProcessor.java:206)
+    	at org.gradle.api.internal.tasks.testing.junitplatform.JUnitPlatformTestDefinitionProcessor$CollectThenExecuteTestDefinitionConsumer.access$000(JUnitPlatformTestDefinitionProcessor.java:123)
+    	at org.gradle.api.internal.tasks.testing.junitplatform.JUnitPlatformTestDefinitionProcessor.stop(JUnitPlatformTestDefinitionProcessor.java:117)
+    	at org.gradle.api.internal.tasks.testing.SuiteTestDefinitionProcessor.stop(SuiteTestDefinitionProcessor.java:63)
+    	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+    	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+    	at org.gradle.internal.dispatch.MethodInvocation.invokeOn(MethodInvocation.java:77)
+    	at org.gradle.internal.dispatch.ReflectionDispatch.dispatch(ReflectionDispatch.java:28)
+    	at org.gradle.internal.dispatch.ReflectionDispatch.dispatch(ReflectionDispatch.java:19)
+    	at org.gradle.internal.dispatch.ContextClassLoaderDispatch.dispatch(ContextClassLoaderDispatch.java:33)
+    	at org.gradle.internal.dispatch.ProxyDispatchAdapter$DispatchingInvocationHandler.invoke(ProxyDispatchAdapter.java:88)
+    	at jdk.proxy1/jdk.proxy1.$Proxy4.stop(Unknown Source)
+    	at org.gradle.api.internal.tasks.testing.worker.TestWorker$3.run(TestWorker.java:195)
+    	at org.gradle.api.internal.tasks.testing.worker.TestWorker.executeAndMaintainThreadName(TestWorker.java:126)
+    	at org.gradle.api.internal.tasks.testing.worker.TestWorker.execute(TestWorker.java:103)
+    	at org.gradle.api.internal.tasks.testing.worker.TestWorker.execute(TestWorker.java:63)
+    	at org.gradle.process.internal.worker.child.ActionExecutionWorker.execute(ActionExecutionWorker.java:56)
+    	at org.gradle.process.internal.worker.child.SystemApplicationClassLoaderWorker.call(SystemApplicationClassLoaderWorker.java:122)
+    	at org.gradle.process.internal.worker.child.SystemApplicationClassLoaderWorker.call(SystemApplicationClassLoaderWorker.java:72)
+    	at worker.org.gradle.process.internal.worker.GradleWorkerMain.run(GradleWorkerMain.java:69)
+    	at worker.org.gradle.process.internal.worker.GradleWorkerMain.main(GradleWorkerMain.java:74)
+
+LegacyConfigMigrationTest > migrates all 35 active v1 fields losslessly, drops autoActionEnabled, backs up v1, and is idempotent() STANDARD_OUT
+    [20:07:52] [Test worker/WARN]: [config] Dropped unused legacy key 'autoActionEnabled' during v1->v2 migration
+    [20:07:52] [Test worker/WARN]: [config] Migrated config schema v2->v3 (added purse budget fraction, outbid relist cooldown, Flip Order toggle, daily Bazaar limit)
+    [20:07:52] [Test worker/INFO]: [config] Migrated config v1->v3 (backup: config.json.v1.bak). Dropped unused: autoActionEnabled.
+Generating HTML test report...
+Finished generating test html results (0.039 secs) into: C:\Development\Bazaar Flipper\mod\build\reports\tests\test
+Finished generating test XML results (0.007 secs) into: C:\Development\Bazaar Flipper\mod\build\test-results\test
+Resolve mutations for :check (Thread[#205,Execution worker Thread 7,5,main]) started.
+:check (Thread[#205,Execution worker Thread 7,5,main]) started.
+
+> Task :check
+Skipping task ':check' as it has no actions.
+Resolve mutations for :build (Thread[#205,Execution worker Thread 7,5,main]) started.
+:build (Thread[#205,Execution worker Thread 7,5,main]) started.
+
+> Task :build
+Skipping task ':build' as it has no actions.
+Build 766623f6-38d2-4193-89b1-08dfcab244a5 is closed
+
+[Incubating] Problems report is available at: file:///C:/Development/Bazaar%20Flipper/mod/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 27s
+9 actionable tasks: 9 executed
+Watched directory hierarchies: [C:\Development\Bazaar Flipper\mod]
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.8.1/userguide/configuration_cache_enabling.html

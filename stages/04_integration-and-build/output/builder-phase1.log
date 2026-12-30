@@ -1,0 +1,1163 @@
+﻿Initialized native services in: C:\Users\gavin\.gradle\native
+Initialized jansi services in: C:\Users\gavin\.gradle\native
+Removing daemon from the registry due to communication failure. Daemon information: DaemonInfo{pid=31772, address=[171bfbe4-c597-4ccb-a1e5-f259222207b7 port:57015, addresses:[/127.0.0.1]], state=Idle, lastBusy=1798184032093, context=DefaultDaemonContext[uid=fb0fe5b2-02bb-41f0-9630-c2f224365914,javaHome=C:\Program Files\Zulu\zulu-25,javaVersion=25,javaVendor=Azul Systems, Inc.,daemonRegistryDir=C:\Users\gavin\.gradle\daemon,pid=31772,idleTimeout=10800000,priority=NORMAL,applyInstrumentationAgent=true,nativeServicesMode=ENABLED,daemonOpts=-Xmx2G,-Dfile.encoding=UTF-8,-Duser.country=US,-Duser.language=en,-Duser.variant]}
+Removing 0 daemon stop events from registry
+Previous Daemon (6740) stopped at Thu Dec 24 23:13:38 PST 2026 by user or operating system
+Previous Daemon (24640) stopped at Thu Dec 24 23:14:44 PST 2026 by user or operating system
+Previous Daemon (28260) stopped at Thu Dec 24 23:15:52 PST 2026 by user or operating system
+Previous Daemon (23860) stopped at Thu Dec 24 23:17:50 PST 2026 by user or operating system
+Previous Daemon (27940) stopped at Thu Dec 24 23:23:02 PST 2026 by user or operating system
+Previous Daemon (508) stopped at Thu Dec 24 23:24:39 PST 2026 by user or operating system
+Previous Daemon (7776) stopped at Thu Dec 24 23:32:06 PST 2026 by user or operating system
+Previous Daemon (22800) stopped at Thu Dec 24 23:33:48 PST 2026 by user or operating system
+Previous Daemon (31772) stopped at Thu Dec 24 23:50:10 PST 2026 by user or operating system
+Starting a Gradle Daemon, 1 incompatible and 9 stopped Daemons could not be reused, use --status for details
+Starting process 'command 'C:\Program Files\Zulu\zulu-25\bin\java.exe''. Working directory: C:\Users\gavin\.gradle\.tmp\tmp-jvm11312565585898596197probe Command: C:\Program Files\Zulu\zulu-25\bin\java.exe -Xmx32m -Xms32m -cp . JavaProbe
+Successfully started process 'command 'C:\Program Files\Zulu\zulu-25\bin\java.exe''
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-25': {JAVA_HOME=C:\Program Files\Zulu\zulu-25, JAVA_VERSION=25.0.1, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=25.0.1+8-LTS, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=25.0.1+8-LTS, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Starting process 'command 'C:\Program Files\Zulu\zulu-8\bin\java.exe''. Working directory: C:\Users\gavin\.gradle\.tmp\tmp-jvm3301442169773040319probe Command: C:\Program Files\Zulu\zulu-8\bin\java.exe -Xmx32m -Xms32m -cp . JavaProbe
+Successfully started process 'command 'C:\Program Files\Zulu\zulu-8\bin\java.exe''
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-8': {JAVA_HOME=C:\Program Files\Zulu\zulu-8\jre, JAVA_VERSION=1.8.0_472, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=1.8.0_472-b08, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=25.472-b08, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-21': {JAVA_HOME=C:\Program Files\Zulu\zulu-21, JAVA_VERSION=21.0.10, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=21.0.10+7-LTS, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=21.0.10+7-LTS, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Starting process 'Gradle build daemon'. Working directory: C:\Users\gavin\.gradle\daemon\9.8.1 Command: C:\Program Files\Zulu\zulu-25\bin\java.exe --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.prefs/java.util.prefs=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED --add-opens=java.base/java.nio.charset=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.util.concurrent=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED --add-opens=java.xml/javax.xml.namespace=ALL-UNNAMED --add-opens=java.base/java.time=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED -Xmx2G -Dfile.encoding=UTF-8 -Duser.country=US -Duser.language=en -Duser.variant -cp C:\Users\gavin\.gradle\wrapper\dists\gradle-9.8.1-bin\a2l6ltp3k1vth6lwipzm5p2jp\gradle-9.8.1\lib\gradle-daemon-main-9.8.1.jar -javaagent:C:\Users\gavin\.gradle\wrapper\dists\gradle-9.8.1-bin\a2l6ltp3k1vth6lwipzm5p2jp\gradle-9.8.1\lib\agents\gradle-instrumentation-agent-9.8.1.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.8.1
+Successfully started process 'Gradle build daemon'
+An attempt to start the daemon took 0.837 secs.
+The client will now receive all logging from the daemon (pid: 25188). The daemon log file: C:\Users\gavin\.gradle\daemon\9.8.1\daemon-25188.out.log
+Starting build in new daemon [memory: 2 GiB]
+Using 16 worker leases.
+Operational build model parameters: {cachingModelBuilding=false, configurationCache=false, configurationCacheDisabledReason=null, configurationCacheParallelLoad=false, configurationCacheParallelStore=false, configureOnDemand=false, invalidateCoupledProjects=false, isolatedProjects=false, isolatedProjectsDiagnostics=false, isolatedProjectsDangerouslyIgnoreProblems=false, modelAsProjectDependency=false, modelBuilding=false, parallelModelBuilding=false, parallelProjectConfiguration=false, parallelProjectExecution=true, vintage=true}
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-25': {JAVA_HOME=C:\Program Files\Zulu\zulu-25, JAVA_VERSION=25.0.1, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=25.0.1+8-LTS, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=25.0.1+8-LTS, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Watching the file system is configured to be enabled if available
+Now considering [C:\Development\Bazaar Flipper\mod] as hierarchies to watch
+File system watching is active
+Starting Build
+Resolved plugin [id: 'org.gradle.toolchains.foojay-resolver-convention', version: '1.0.0']
+Settings evaluated using settings file 'C:\Development\Bazaar Flipper\mod\settings.gradle.kts'.
+Projects loaded. Root project using build file 'C:\Development\Bazaar Flipper\mod\build.gradle.kts'.
+Included projects: [root project 'bazaar-flipper']
+
+> Configure project :
+Evaluating root project 'bazaar-flipper' using build file 'C:\Development\Bazaar Flipper\mod\build.gradle.kts'.
+Caching disabled for Kotlin DSL script compilation (Project/TopLevel/stage1) because:
+  Build cache is disabled
+Resolved plugin [id: 'org.jetbrains.kotlin.jvm', version: '2.5.0']
+Downloading https://plugins.gradle.org/m2/org/jetbrains/kotlin/plugin/serialization/org.jetbrains.kotlin.plugin.serialization.gradle.plugin/2.5.0/org.jetbrains.kotlin.plugin.serialization.gradle.plugin-2.5.0.pom to C:\Users\gavin\.gradle\.tmp\gradle_download2119453693820161868bin
+Resource missing. [HTTP HEAD: https://plugins.gradle.org/m2/org/jetbrains/kotlin/plugin/serialization/org.jetbrains.kotlin.plugin.serialization.gradle.plugin/2.5.0/org.jetbrains.kotlin.plugin.serialization.gradle.plugin-2.5.0.jar]
+Resolved plugin [id: 'org.jetbrains.kotlin.plugin.serialization', version: '2.5.0']
+Resolved plugin [id: 'net.fabricmc.fabric-loom', version: '1.19.7']
+Resolved plugin [id: 'org.gradle.maven-publish']
+Downloading https://plugins.gradle.org/m2/org/jetbrains/kotlin/kotlin-serialization/2.5.0/kotlin-serialization-2.5.0.pom to C:\Users\gavin\.gradle\.tmp\gradle_download6364485040136581819bin
+Downloading https://plugins.gradle.org/m2/org/jetbrains/kotlin/kotlin-serialization/2.5.0/kotlin-serialization-2.5.0.module to C:\Users\gavin\.gradle\.tmp\gradle_download2820732045230008564bin
+Downloading https://plugins.gradle.org/m2/org/jetbrains/kotlin/kotlin-serialization/2.5.0/kotlin-serialization-2.5.0-gradle96.jar to C:\Users\gavin\.gradle\.tmp\gradle_download12146676896075946758bin
+Caching disabled for InstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-serialization\2.5.0\4aeb86a91560efedb66b42b7e4555f5c4027dec6\kotlin-serialization-2.5.0-gradle96.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\31b928334cdf9cad916742243c5ef7f6\transformed\.gradle-instrumented-classpath.marker because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\76aeae4340e79e7480281117467e76da\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\c406de30af43c0ce879208f63d7931dd\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\74a6269ab3eba333c751dfdd1250ec8c\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\31b928334cdf9cad916742243c5ef7f6\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\ac6769687b8bf49a48413803306cde0c\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\ca65ef1aac8c5aade49fcc232712eef2\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\c5d85b5c34bfa9996df31e8d2404724d\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\50a2228918c01fb1d279be97d1f779a4\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\f6bdfffb4738d11d6a79ea60ed2d09a9\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\d594b857aef3047011e305ef15d2757e\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\ebb22758a18385b4a48d633297b82ece\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\d594bcef6931e61540e3e1a7968a852f\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\50c219c441cae158a70a4d2c3425dabb\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\28b0f69c9abf3e77f5e25a6173ce9c84\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\c555b881eaf630aefccdaad82cab19a5\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\7e51aa611c0ff124484165d54187bb6c\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\76aeae4340e79e7480281117467e76da\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\c406de30af43c0ce879208f63d7931dd\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\74a6269ab3eba333c751dfdd1250ec8c\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\31b928334cdf9cad916742243c5ef7f6\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\50a2228918c01fb1d279be97d1f779a4\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\ca65ef1aac8c5aade49fcc232712eef2\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\f6bdfffb4738d11d6a79ea60ed2d09a9\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\ac6769687b8bf49a48413803306cde0c\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\ebb22758a18385b4a48d633297b82ece\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\c5d85b5c34bfa9996df31e8d2404724d\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\d594b857aef3047011e305ef15d2757e\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\d594bcef6931e61540e3e1a7968a852f\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\7e51aa611c0ff124484165d54187bb6c\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\c555b881eaf630aefccdaad82cab19a5\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\28b0f69c9abf3e77f5e25a6173ce9c84\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\50c219c441cae158a70a4d2c3425dabb\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-serialization\2.5.0\4aeb86a91560efedb66b42b7e4555f5c4027dec6\kotlin-serialization-2.5.0-gradle96.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc\stitch\0.6.2\258353092961557791208c9653e7d93610dfe74a\stitch-0.6.2.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc\tiny-remapper\0.15.0\25df4de29d20b4627d7e9fa2a25e356d000da8c0\tiny-remapper-0.15.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\fus-statistics-gradle-plugin\2.5.0\e5f738c81a559fbb854e5534ddf1ba3aab22f978\fus-statistics-gradle-plugin-2.5.0-gradle96.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for ExternalDependencyInstrumentingArtifactTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\608d4b7990296c768793e5616657c7bf\transformed\merge\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.unpick\unpick\3.0.0-beta.13\29de601c914d8cbf5aa0af3b63c852e2d143248d\unpick-3.0.0-beta.13.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-klib-commonizer-api\2.5.0\6d61ff73955679e960b81b48b51745b738aab3e4\kotlin-klib-commonizer-api-2.5.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-util-klib-metadata\2.5.0\bf35bbe27f0ca8f427b72c2c0f7f171083acf6c0\kotlin-util-klib-metadata-2.5.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-compiler-runner\2.5.0\dc3465370e39e3d3e60b89a9e4ba11c525d7efba\kotlin-compiler-runner-2.5.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc\fabric-loom\1.19.7\de01de9cbe977a25b64aab1c15c235a5770ae54b\fabric-loom-1.19.7.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-gradle-plugin-idea\2.5.0\b7ba869e4ca9a5516538bff826d0cf4bea28a7a\kotlin-gradle-plugin-idea-2.5.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.google.code.gson\gson\2.14.0\efc0e34ede4e3204eaefb84a00e55e8c86634382\gson-2.14.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc\class-tweaker\0.3.0\364ac7a79bc6a7eb73ecefe4008e71172ed30a12\class-tweaker-0.3.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-gradle-plugin-idea-proto\2.5.0\9cf2168056b1aab2b6b00472fceaa0d31b2f5ff2\kotlin-gradle-plugin-idea-proto-2.5.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-statistics\2.5.0\d0bd0ff15b9ff50cfb2f32cc47681b7138d8cd10\kotlin-build-statistics-2.5.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-gradle-plugin-api\2.5.0\6d2497f1f55c0838353e77cb1726233e62296ddd\kotlin-gradle-plugin-api-2.5.0-gradle96.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-gradle-plugin\2.5.0\219db1daace23586008c902ff5347d19dcdba35d\kotlin-gradle-plugin-2.5.0-gradle96.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\dd7a6cec28bd9ab5eb76c3dd700523d4\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\1e916803c6bde70585cf396c8f2920ae\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\0cea01f2a9cb915f28cc5ba65247c494\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\82bc4d5ad1e9aac8f485708f95c5e053\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\a2ab60e6cf3c7ca0d2b397526fed8ff8\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\44343f0bed2c676d23703e288d58addd\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\aeb56d17830f9356d5bc47e7436ed0e4\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\4b95fc40502857766497014089744ce7\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\df4508adb6b7ccc81c7a4d21c74a01b8\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\1c4b8e1d88cc020e9bbe643f24cfc5a4\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\703a01075249512cc63287f6e3eed716\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\aae943f3e851cae07ab16f015e1e5964\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\dd7a6cec28bd9ab5eb76c3dd700523d4\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\ce637efd9e657f0fd6785b7990947855\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\aeac64e1bb6e71dd8f03fe703a945ed6\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\1e916803c6bde70585cf396c8f2920ae\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\0cea01f2a9cb915f28cc5ba65247c494\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\82bc4d5ad1e9aac8f485708f95c5e053\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\9538f3e0effa912da14d9119b04598a0\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\a2ab60e6cf3c7ca0d2b397526fed8ff8\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for ExternalDependencyInstrumentingArtifactTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-serialization\2.5.0\4aeb86a91560efedb66b42b7e4555f5c4027dec6\kotlin-serialization-2.5.0-gradle96.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\aeb56d17830f9356d5bc47e7436ed0e4\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\44343f0bed2c676d23703e288d58addd\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\4b95fc40502857766497014089744ce7\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\df4508adb6b7ccc81c7a4d21c74a01b8\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\aae943f3e851cae07ab16f015e1e5964\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\ce637efd9e657f0fd6785b7990947855\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\1c4b8e1d88cc020e9bbe643f24cfc5a4\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\703a01075249512cc63287f6e3eed716\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\aeac64e1bb6e71dd8f03fe703a945ed6\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\9538f3e0effa912da14d9119b04598a0\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.unpick\unpick-format-utils\3.0.0-beta.13\7a5ee3ff320e973a6a53f3d8557f17db6b92e698\unpick-format-utils-3.0.0-beta.13.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.ow2.asm\asm-analysis\9.10.1\8d49f14d51f632cb1d87c88d1ceaf50db0d8af1b\asm-analysis-9.10.1.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.ow2.asm\asm-util\9.10.1\7bb9d450e8d4cbf9f9e04096c44bbfe7fba80b15\asm-util-9.10.1.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\b65d2d36c910445d852dfd8743d0e6c7\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.ow2.asm\asm-commons\9.10.1\4229e4c55fd8e01c23f9fe9884075cc628aacc50\asm-commons-9.10.1.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.ow2.asm\asm\9.10.1\ada2141c0cc52ee8f5c48cd5fa4ce0e794f22236\asm-9.10.1.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc\mapping-io\0.8.0\6e572f573c1fcd4916a5a3f457f2a8a950eb31b9\mapping-io-0.8.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc\lorenz-tiny\4.0.2\1f5e748f1ff977a9ccbb3bdb35b2ec6a6e78d04a\lorenz-tiny-4.0.2.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.ow2.asm\asm-tree\9.10.1\e244332a17564c1d1572449399a842de35881be2\asm-tree-9.10.1.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-tooling-core\2.5.0\5028a3cd40ccc1f450cb3fbde6d6c83d2015c955\kotlin-tooling-core-2.5.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-gradle-plugin-annotations\2.5.0\85d8ab559362126f1d49576cfe9f5010c1b3599b\kotlin-gradle-plugin-annotations-2.5.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-native-utils\2.5.0\fc55aa511d004bf0ba98592210f116dfa3b91c28\kotlin-native-utils-2.5.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc\mercurymixin\0.2.2\801fbebdd6a9ab19d142ba16bfd16cd15a8e4ebd\mercurymixin-0.2.2.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-api\2.5.0\dc8c0427050fc6c4013f3c7c4e8ad5b328beba6d\kotlin-build-tools-api-2.5.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\00d32cee40f56fbba75281471416cf5f\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-metadata-jvm\2.4.10\6bbc294143523b1d327772bd3a09d4a18a7ac837\kotlin-metadata-jvm-2.4.10.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\b65d2d36c910445d852dfd8743d0e6c7\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\c5c652e27bcbe29dd3d5f2659a486326\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc\mercury\0.4.3\e007ec37a7e64ff6eaaa38413c202d38ea4f63bd\mercury-0.4.3.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\56149e986a9d2f5c73fe0658e1d54577\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\8a5d89eb4db099f142c06bb7a5a3e843\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\3821f249576f714d47904089779e125c\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\38fc652fc243764b94e7f600c1657fa2\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\ea855961dfb66f0f98a04b64c62e56e6\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\f2178442d6348b7bd20c0258796007d4\transformed\analysis\instrumentation-hierarchy.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\00d32cee40f56fbba75281471416cf5f\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\c5c652e27bcbe29dd3d5f2659a486326\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\8a5d89eb4db099f142c06bb7a5a3e843\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\3821f249576f714d47904089779e125c\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\ea855961dfb66f0f98a04b64c62e56e6\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\38fc652fc243764b94e7f600c1657fa2\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-util-klib\2.5.0\a14050f8f7147699f21962e89a8bc2be8cff0953\kotlin-util-klib-2.5.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\9.8.1\transforms\f2178442d6348b7bd20c0258796007d4\transformed\analysis\instrumentation-dependencies.bin because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.google.errorprone\error_prone_annotations\2.48.0\bbe30942a31d1778c74cb272321267eca82dc708\error_prone_annotations-2.48.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-util-io\2.5.0\831ddbd8e18c9a6fd9fb487730c439da9406740a\kotlin-util-io-2.5.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-daemon-client\2.5.0\f038132ff2c8db9a7e3b567f5751fed671d4bfff\kotlin-daemon-client-2.5.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.cadixdev\lorenz\0.5.7\68b615cec8ca89db6e55789b63046ccf363c8698\lorenz-0.5.7.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlinx\kotlinx-coroutines-core-jvm\1.8.0\ac1dc37a30a93150b704022f8d895ee1bd3a36b3\kotlinx-coroutines-core-jvm-1.8.0.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.cadixdev\bombe\0.3.4\5025aa95f382f9eeadc87eeb88dd2be0e08f17ec\bombe-0.3.4.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc\tiny-mappings-parser\0.3.0+build.17\2f10540a290e382a7cd35c16ec3900046a4e252\tiny-mappings-parser-0.3.0+build.17.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Caching disabled for MergeInstrumentationAnalysisTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.cadixdev\at\0.1.0-rc1\5265fad46414922d093c124dc3a6d247c1314ec3\at-0.1.0-rc1.jar because:
+  Build cache is disabled
+  Caching not enabled.
+Build 3e326c3f-e8d3-402c-8db3-abdadc62eced is started
+Using Kotlin Gradle Plugin gradle96 variant
+kotlin scripting plugin: created the scripting discovery configuration: kotlinScriptDef
+kotlin scripting plugin: created the scripting discovery configuration: testKotlinScriptDef
+Fabric Loom: 1.19.7
+(kotlin.metadata.jvm.KotlinClassMetadata) with version (2.4.10-release-377) was loaded from (/C:/Users/gavin/.gradle/wrapper/dists/gradle-9.8.1-bin/a2l6ltp3k1vth6lwipzm5p2jp/gradle-9.8.1/lib/kotlin-build-tools-impl-2.4.10.jar)
+(org.objectweb.asm.ClassVisitor) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm/9.10.1/ada2141c0cc52ee8f5c48cd5fa4ce0e794f22236/asm-9.10.1.jar)
+(org.objectweb.asm.tree.analysis.Analyzer) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-analysis/9.10.1/8d49f14d51f632cb1d87c88d1ceaf50db0d8af1b/asm-analysis-9.10.1.jar)
+(org.objectweb.asm.commons.ClassRemapper) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-commons/9.10.1/4229e4c55fd8e01c23f9fe9884075cc628aacc50/asm-commons-9.10.1.jar)
+(org.objectweb.asm.tree.ClassNode) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-tree/9.10.1/e244332a17564c1d1572449399a842de35881be2/asm-tree-9.10.1.jar)
+(org.objectweb.asm.util.ASMifier) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-util/9.10.1/7bb9d450e8d4cbf9f9e04096c44bbfe7fba80b15/asm-util-9.10.1.jar)
+(com.google.gson.Gson) with version (null) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson/2.14.0/efc0e34ede4e3204eaefb84a00e55e8c86634382/gson-2.14.0.jar)
+Caching disabled for Kotlin DSL accessors for root project 'bazaar-flipper' because:
+  Build cache is disabled
+  Build caching of Kotlin script accessor generation disabled by property
+Caching disabled for Kotlin DSL script compilation (Project/TopLevel/stage2) because:
+  Build cache is disabled
+Using cached Minecraft jars
+:Extracting server jar from bootstrap
+Mod-provided javadoc from mod fabric-content-registries-v0 should have the markdown metadata entry
+
+Found installer in mod fabricloader version 0.20.1
+
+> Configure project :
+Applying installer data from configuration 'mainCompileDependencyResolve'
+All projects evaluated.
+Task name matched 'clean'
+Task name matched 'test'
+Task name matched 'build'
+Selected primary task 'clean' from project :
+Selected primary task 'test' from project :
+Starting process 'command 'C:\Program Files\Zulu\zulu-8\bin\java.exe''. Working directory: C:\Users\gavin\.gradle\.tmp\tmp-jvm4502656456639229331probe Command: C:\Program Files\Zulu\zulu-8\bin\java.exe -Xmx32m -Xms32m -cp . JavaProbe
+Successfully started process 'command 'C:\Program Files\Zulu\zulu-8\bin\java.exe''
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-8': {JAVA_HOME=C:\Program Files\Zulu\zulu-8\jre, JAVA_VERSION=1.8.0_472, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=1.8.0_472-b08, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=25.472-b08, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Starting process 'command 'C:\Program Files\Zulu\zulu-21\bin\java.exe''. Working directory: C:\Users\gavin\.gradle\.tmp\tmp-jvm5667166840696165368probe Command: C:\Program Files\Zulu\zulu-21\bin\java.exe -Xmx32m -Xms32m -cp . JavaProbe
+Successfully started process 'command 'C:\Program Files\Zulu\zulu-21\bin\java.exe''
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-21': {JAVA_HOME=C:\Program Files\Zulu\zulu-21, JAVA_VERSION=21.0.10, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=21.0.10+7-LTS, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=21.0.10+7-LTS, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Selected primary task 'build' from project :
+Tasks to be executed: [task ':clean', task ':checkKotlinGradlePluginConfigurationErrors', task ':compileKotlin', task ':compileJava', task ':processResources', task ':classes', task ':processIncludeJars', task ':jar', task ':sourcesJar', task ':compileTestKotlin', task ':compileTestJava', task ':processTestResources', task ':testClasses', task ':test', task ':assemble', task ':validateAccessWidener', task ':check', task ':build']
+Tasks that were excluded: []
+Resolve mutations for :clean (Thread[#202,Execution worker Thread 3,5,main]) started.
+:clean (Thread[#202,Execution worker Thread 3,5,main]) started.
+destroyer locations for task group 0 (Thread[#199,included builds,5,main]) started.
+destroyer locations for task group 1 (Thread[#199,included builds,5,main]) started.
+
+> Task :clean
+Caching disabled for task ':clean' because:
+  Build cache is disabled
+Task ':clean' is not up-to-date because:
+  Task has not declared any outputs despite executing actions.
+Resolve mutations for :checkKotlinGradlePluginConfigurationErrors (Thread[#199,included builds,5,main]) started.
+:checkKotlinGradlePluginConfigurationErrors (Thread[#199,included builds,5,main]) started.
+
+> Task :checkKotlinGradlePluginConfigurationErrors SKIPPED
+Skipping task ':checkKotlinGradlePluginConfigurationErrors' as task onlyIf 'errorDiagnostics are present' is false.
+Resolve mutations for :compileKotlin (Thread[#199,included builds,5,main]) started.
+:compileKotlin (Thread[#199,included builds,5,main]) started.
+
+> Task :compileKotlin
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc\fabric-language-kotlin\1.14.4+kotlin.2.5.0\f6486d270a42d8004139b593fee2367756a3b2b\fabric-language-kotlin-1.14.4+kotlin.2.5.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-reflect\2.5.0\85936c8b9ffee1509be8f481db33399b42ef67cd\kotlin-reflect-2.5.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlinx\kotlinx-serialization-json-jvm\1.13.0\a7ce65c3e758a382e0b7e0394521746a18a81123\kotlinx-serialization-json-jvm-1.13.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlinx\kotlinx-coroutines-core-jvm\1.11.0\3d57dc678bd8d72a60e7adf0eca5c54e3f4f4b79\kotlinx-coroutines-core-jvm-1.11.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlinx\kotlinx-coroutines-jdk8\1.11.0\e470357f495c20ec5bccc6b97d90f8291f7969f8\kotlinx-coroutines-jdk8-1.11.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlinx\kotlinx-serialization-cbor-jvm\1.13.0\6ecc6517a668791d5f28e4a8e7af9f692e10dfe7\kotlinx-serialization-cbor-jvm-1.13.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlinx\kotlinx-serialization-core-jvm\1.13.0\cc5dbade7ca684dbd2cf8d19926ea054bd36b429\kotlinx-serialization-core-jvm-1.13.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlinx\kotlinx-datetime-jvm\0.8.0\316346a7d44778581ff91154f72dfa576bce4ee2\kotlinx-datetime-jvm-0.8.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlinx\kotlinx-io-core-jvm\0.9.3\3b351883ecb5a90cc93e33825f51cd59ea8d5fb5\kotlinx-io-core-jvm-0.9.3.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlinx\kotlinx-io-bytestring-jvm\0.9.3\17152d501c4dcb2a333cc01d56313e77a7ad0030\kotlinx-io-bytestring-jvm-0.9.3.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-stdlib-jdk8\2.5.0\aed90be171885b9916187e75fd92a45ce9a99648\kotlin-stdlib-jdk8-2.5.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-stdlib\2.5.0\79dede92923d18faac0c7e49539cdbde2691f6c8\kotlin-stdlib-2.5.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains\annotations\26.0.2\c7ce3cdeda3d18909368dfe5977332dfad326c6d\annotations-26.0.2.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc\fabric-loader\0.20.1\7c7f9831e9f27b303d5d08decb5f4258a9f03296\fabric-loader-0.20.1.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-stdlib-jdk7\2.5.0\f2c3c66278bdce56583cd0135aaca0ab77243fbf\kotlin-stdlib-jdk7-2.5.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-api\0.170.0+26.3\da692dc95948b14896fa9b1dc1e16b6dcfeff7c9\fabric-api-0.170.0+26.3.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.ow2.asm\asm-tree\9.10.1\e244332a17564c1d1572449399a842de35881be2\asm-tree-9.10.1.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.ow2.asm\asm-commons\9.10.1\4229e4c55fd8e01c23f9fe9884075cc628aacc50\asm-commons-9.10.1.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.ow2.asm\asm\9.10.1\ada2141c0cc52ee8f5c48cd5fa4ce0e794f22236\asm-9.10.1.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.ow2.asm\asm-analysis\9.10.1\8d49f14d51f632cb1d87c88d1ceaf50db0d8af1b\asm-analysis-9.10.1.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.ow2.asm\asm-util\9.10.1\7bb9d450e8d4cbf9f9e04096c44bbfe7fba80b15\asm-util-9.10.1.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc\sponge-mixin\0.17.5+mixin.0.8.7\cef8519a91129d0c21fa03bb9378f0e8ca810e5\sponge-mixin-0.17.5+mixin.0.8.7.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\io.github.llamalad7\mixinextras-fabric\0.5.5\d1055b99c0ab08a8403fe2da3d79ca28e6340a76\mixinextras-fabric-0.5.5.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\at.yawk.lz4\lz4-java\1.10.1\f541d7f910fe3d76f38f799c507c48cc81b12ecb\lz4-java-1.10.1.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.azure\azure-json\1.4.0\fcc1d354dbc3e0300e5276b1bf124d0247799cd8\azure-json-1.4.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.github.oshi\oshi-core\6.9.0\3224870731860cfcd7744581a05b559e94291e7\oshi-core-6.9.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.google.code.gson\gson\2.14.0\efc0e34ede4e3204eaefb84a00e55e8c86634382\gson-2.14.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.google.guava\failureaccess\1.0.3\aeaffd00d57023a2c947393ed251f0354f0985fc\failureaccess-1.0.3.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.google.guava\guava\33.6.0-jre\c376b13067cc99a5774403530953f7b05a91e218\guava-33.6.0-jre.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.ibm.icu\icu4j\78.3\6a851a53bb1f25689fc418dcc8935b0d93580adf\icu4j-78.3.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.microsoft.azure\msal4j\1.24.1\c233f2d047b9755f7041adf21a858c680e4c9242\msal4j-1.24.1.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.mojang\authlib\10.0.77\add8754cda96cf0cd840441632875648836f8a71\authlib-10.0.77.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.mojang\blocklist\1.0.10\5c685c5ffa94c4cd39496c7184c1d122e515ecef\blocklist-1.0.10.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.mojang\brigadier\1.3.11\3373d1e7bf00c8b99bed1ea4efb8c47344e4a887\brigadier-1.3.11.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.mojang\datafixerupper\10.0.21\b6b2ae770c02e0c1eb90f9985b151e9085a38d0b\datafixerupper-10.0.21.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.mojang\logging\1.7.12\351cea64a5233361327d8d54c44277041beed97f\logging-1.7.12.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.mojang\jtracy\1.14.38\cc2ad81342001b4281c305a298d7f50332354058\jtracy-1.14.38.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.mojang\patchy\2.2.10\da05971b07cbb379d002cf7eaec6a2048211fefc\patchy-2.2.10.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\commons-codec\commons-codec\1.22.0\6b3eb4beb7058c2a638f5f17bcb388649fd339dd\commons-codec-1.22.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\com.mojang\text2speech\1.19.12\2e517a75c79d34d32de2b5d68422150836c2133e\text2speech-1.19.12.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\commons-io\commons-io\2.20.0\36f3474daec2849c149e877614e7f979b2082cd2\commons-io-2.20.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\io.netty\netty-buffer\4.2.16.Final\5397ef65dcb60670e0e0dba4854522873af3070\netty-buffer-4.2.16.Final.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\io.netty\netty-codec-base\4.2.16.Final\1a01d45a9efc228c6d747525848b065e0656b5f\netty-codec-base-4.2.16.Final.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\io.netty\netty-codec-compression\4.2.16.Final\bdbbcfcdbe217b95c14a04df4fc5d31213d5c27c\netty-codec-compression-4.2.16.Final.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\io.netty\netty-codec-http\4.2.16.Final\b5e0715df90047ee5a0138c8f704f43c751009e4\netty-codec-http-4.2.16.Final.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\io.netty\netty-common\4.2.16.Final\c2bc7fa5acfa2afc777e944d84f0aa65559cc81e\netty-common-4.2.16.Final.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\io.netty\netty-handler\4.2.16.Final\cc82873ae4b6d14effe480740ad838de09add70d\netty-handler-4.2.16.Final.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\io.netty\netty-transport-classes-epoll\4.2.16.Final\cf90c7b892e284ba9f1545dce170168369b3b9d6\netty-transport-classes-epoll-4.2.16.Final.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\io.netty\netty-resolver\4.2.16.Final\fcea6d64273b59ab9127b68c16ae98af34642139\netty-resolver-4.2.16.Final.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\io.netty\netty-transport-classes-kqueue\4.2.16.Final\fa2bcf8c71626510f6fae173f78182117b70f7a\netty-transport-classes-kqueue-4.2.16.Final.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\io.netty\netty-transport-native-unix-common\4.2.16.Final\3cf32390f1b80af890ac44aa0698c2ff58c2a4d7\netty-transport-native-unix-common-4.2.16.Final.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\io.netty\netty-transport\4.2.16.Final\ae87a3bec51d503475a19fbd718bf777f2fc06c6\netty-transport-4.2.16.Final.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\it.unimi.dsi\fastutil\8.5.18\a6cff377eecc19c2037bf31568a6d7106b50ba1f\fastutil-8.5.18.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.java.dev.jna\jna-platform\5.17.0\a4934c44d25a9d8c2ddf4203affd20330cb3426f\jna-platform-5.17.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.java.dev.jna\jna\5.17.0\33d12735bef894440780fce64f9758d420c7bae2\jna-5.17.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.sf.jopt-simple\jopt-simple\5.0.4\4fdac2fbe92dfad86aa6e9301736f6b4342a3f5c\jopt-simple-5.0.4.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.apache.commons\commons-lang3\3.20.0\65897b3e5731220962e659e001904af3c3cbeba9\commons-lang3-3.20.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.apache.commons\commons-compress\1.28.0\e482f2c7a88dac3c497e96aa420b6a769f59c8d7\commons-compress-1.28.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.apache.logging.log4j\log4j-api\2.26.0\ad52af0ecf054a7e3f275a2e180ee06d9c490951\log4j-api-2.26.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.apache.logging.log4j\log4j-core\2.26.0\d267ca60b27ddb075e0b4e75e7875859717bf85f\log4j-core-2.26.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.apache.logging.log4j\log4j-slf4j2-impl\2.26.0\668c0f0e813d83f00a7182533aa658ec7e7a0a0d\log4j-slf4j2-impl-2.26.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jcraft\jorbis\0.0.17\8872d22b293e8f5d7d56ff92be966e6dc28ebdc6\jorbis-0.0.17.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.joml\joml\1.10.9\438e036486bad66b189bff385dd07dea4f74a146\joml-1.10.9.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jspecify\jspecify\1.0.0\7425a601c1c7ec76645a78d22b8c6a627edee507\jspecify-1.0.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.lwjgl\lwjgl-freetype\3.4.3-mojang-2.15.0\134bc57b83e78a7f954a0f078093e319739d42ea\lwjgl-freetype-3.4.3-mojang-2.15.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.lwjgl\lwjgl-jemalloc\3.4.3\350f317eaf5295b1e53f6664ef5fdeeaaa7dcbf0\lwjgl-jemalloc-3.4.3.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.lwjgl\lwjgl-openal\3.4.3\32b52cda5af6937a4e4bd321bdb83082025cb332\lwjgl-openal-3.4.3.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.lwjgl\lwjgl-opengl\3.4.3\b81769ee48050f8c71e70839505f350bf9219d90\lwjgl-opengl-3.4.3.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.lwjgl\lwjgl-sdl\3.4.3\c02146735d6ff70d070c73532b435e5c893a346b\lwjgl-sdl-3.4.3.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.lwjgl\lwjgl-shaderc\3.4.3\ba9fbc8fc4d50b3e4b436cc958ddb4abdb05867c\lwjgl-shaderc-3.4.3.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.lwjgl\lwjgl-spvc\3.4.3\98e5b5ef5159100b26a169a9aed6c24e820e3eaa\lwjgl-spvc-3.4.3.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.lwjgl\lwjgl-vulkan\3.4.3\ffdaf1898192059f059d66f9fa37e3debcac10e0\lwjgl-vulkan-3.4.3.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.lwjgl\lwjgl-stb\3.4.3\cdce54785bd3758e44a81f345d6260774d921c78\lwjgl-stb-3.4.3.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.lwjgl\lwjgl-vma\3.4.3\816a6ac87f1e447e5346ca0e7a1078353f51fbd6\lwjgl-vma-3.4.3.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.lwjgl\lwjgl\3.4.3\7ab5265a73d8a959ed62332d546536ae6be2f0d5\lwjgl-3.4.3.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.slf4j\slf4j-api\2.0.17\d9e58ac9c7779ba3bf8142aff6c830617a7fe60f\slf4j-api-2.0.17.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Development\Bazaar Flipper\mod\.gradle\loom-cache\minecraftMaven\net\minecraft\minecraft-merged-7a85c54fc6\26.3\minecraft-merged-7a85c54fc6-26.3.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\io.netty\netty-transport-native-epoll\4.2.16.Final\439c24f5c27c220deb042b42e4048d606edeb78d\netty-transport-native-epoll-4.2.16.Final-linux-x86_64.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\io.netty\netty-transport-native-epoll\4.2.16.Final\eed34f3b37b4c46a0cbb49456ccc4e3bd7195e4c\netty-transport-native-epoll-4.2.16.Final-linux-aarch_64.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\io.netty\netty-transport-native-kqueue\4.2.16.Final\dd9d41b06355a6a1815d902ee087a693aab83755\netty-transport-native-kqueue-4.2.16.Final-osx-x86_64.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\io.netty\netty-transport-native-kqueue\4.2.16.Final\ddb942cad6c0e978caa2215757512b36c5ffacec\netty-transport-native-kqueue-4.2.16.Final-osx-aarch_64.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-command-api-v2\3.1.6+12f409e25d\7f0c918ccbbf398a830de20748b708d9989a4956\fabric-command-api-v2-3.1.6+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-transfer-api-v1\8.0.31+c8357e785d\470d2f66f948a735178f38a63a7df6bcd2b08abe\fabric-transfer-api-v1-8.0.31+c8357e785d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-block-api-v1\3.1.4+12f409e25d\27f79e91926e81ee78697cd1699a68c1e1e604d1\fabric-block-api-v1-3.1.4+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-api-lookup-api-v1\2.0.28+3434d6d95d\3efab6bf3da92df5bc6b58be7dfb65020c329fdd\fabric-api-lookup-api-v1-2.0.28+3434d6d95d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-data-generation-api-v1\27.4.8+187b64905d\27207a1ecb6fd4cb5d0317d40cdd6f5a47b09dcd\fabric-data-generation-api-v1-27.4.8+187b64905d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-content-registries-v0\15.0.12+842b7aa45d\ec5410fd412c5a16d6ec5569cba2b5ed3dfae404\fabric-content-registries-v0-15.0.12+842b7aa45d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-advancement-api-v1\1.0.5+12f409e25d\4fc1cc1544083964127aaf46ba91a12400dd57ec\fabric-advancement-api-v1-1.0.5+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-convention-tags-v2\4.10.9+187b64905d\9e46ffdbf4e2ba8de0cdfda1a8fadce13b012de1\fabric-convention-tags-v2-4.10.9+187b64905d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-creative-tab-api-v1\5.0.26+12f409e25d\6b94f2d3cac1c04a8a6ab32c41ccf2521c695c22\fabric-creative-tab-api-v1-5.0.26+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-data-attachment-api-v1\2.2.40+af2d4d095d\c6f33387e2a3f7eb2a23e959081e759d5c2014aa\fabric-data-attachment-api-v1-2.2.40+af2d4d095d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-debug-api-v1\1.0.9+5af7744b5d\a07073cca57796157ba3f1b127030a3d5718b642\fabric-debug-api-v1-1.0.9+5af7744b5d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-dimensions-v1\5.1.24+12f409e25d\4fd2f2b086cb82ef59563e5e509699cf674a28f5\fabric-dimensions-v1-5.1.24+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-entity-events-v1\6.0.8+12f409e25d\b968855b5e2d524dc65d17a7a61efecec823b216\fabric-entity-events-v1-6.0.8+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-events-interaction-v0\5.3.15+12f409e25d\93db9a92f4d7350b037a83181c2e00a46be8d0f4\fabric-events-interaction-v0-5.3.15+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-game-rule-api-v1\4.0.14+3434d6d95d\b7ef4c8279414b60128b6d7ff171177e8f3d0e00\fabric-game-rule-api-v1-4.0.14+3434d6d95d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-gametest-api-v1\4.0.41+3434d6d95d\3b8c53fdd1383e4ec02e4fbdf81a53144b16a33c\fabric-gametest-api-v1-4.0.41+3434d6d95d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-item-api-v1\14.8.5+12f409e25d\6f48b5e9d2f1ddc2fde7bb5ca0ecde914cd6e101\fabric-item-api-v1-14.8.5+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-key-mapping-api-v1\2.1.3+eef706a05d\d2f58481998d10c7c2ca1ab3145351bcc58aa5c0\fabric-key-mapping-api-v1-2.1.3+eef706a05d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-recipe-api-v1\10.0.17+12f409e25d\db50f5f125e75721aa716a3525ed4f6dc03b4dc4\fabric-recipe-api-v1-10.0.17+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-model-loading-api-v1\8.1.5+54bb04825d\d36b2dac0826aec1d82f132f820d63c7a89afd18\fabric-model-loading-api-v1-8.1.5+54bb04825d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-renderer-indigo\9.1.31+b9d63e335d\f169617e5e9d5ffe4fa6b07d698b8e2d4e1a5d19\fabric-renderer-indigo-9.1.31+b9d63e335d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-renderer-api-v1\17.0.23+79385d0b5d\6bf3683d6ddcd09685adcfc5b9ca619d61e8cbe3\fabric-renderer-api-v1-17.0.23+79385d0b5d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-rendering-v1\27.3.5+12f409e25d\58decbce1e351a1032b611959fd74237f003ff17\fabric-rendering-v1-27.3.5+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-lifecycle-events-v1\4.1.13+12f409e25d\edd87907cf2f30b3c71532e12dab25e8f94ecd3a\fabric-lifecycle-events-v1-4.1.13+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-loot-api-v3\4.0.13+12f409e25d\c6bab42c176299161cde958d7467b09af4f26fa1\fabric-loot-api-v3-4.0.13+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-menu-api-v1\2.0.36+ed66f0a35d\f199bf80d2131570dd1dfbe3c5ad9bc1e20bd0ee\fabric-menu-api-v1-2.0.36+ed66f0a35d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-message-api-v1\7.1.4+12f409e25d\407918b17d52dea59d31ad313dd4162d53e0e6a0\fabric-message-api-v1-7.1.4+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-client-gametest-api-v1\6.0.17+131f8d475d\f0d3a70d0b87aa259ae44a74befe3e6018c52cdd\fabric-client-gametest-api-v1-6.0.17+131f8d475d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-biome-api-v1\20.2.5+423307765d\53d755f5d41284c9a606e3cd5b9881d537df5297\fabric-biome-api-v1-20.2.5+423307765d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-particles-v1\5.0.33+12f409e25d\9919869ec4d7ff941edd9a6023d5582e14a47aa\fabric-particles-v1-5.0.33+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-object-builder-api-v1\24.1.18+12f409e25d\399015dbdf3ade174154fedb1907e4abb92d740c\fabric-object-builder-api-v1-24.1.18+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-registry-sync-v0\8.0.10+12f409e25d\766df52847b8f623b9c6f688add5fc7cccef155\fabric-registry-sync-v0-8.0.10+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-networking-api-v1\6.4.6+4db312d15d\db6cdee6777e59673821e4e9f467935cb74c48df\fabric-networking-api-v1-6.4.6+4db312d15d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-permission-api-v1\1.0.13+79ffa0b75d\c9fd2ba600daa0c354c9c731a169fcea0bf851fd\fabric-permission-api-v1-1.0.13+79ffa0b75d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-rendering-fluids-v1\6.0.10+3434d6d95d\9894f211ecb1027d0027f16624dc1c677cef88cf\fabric-rendering-fluids-v1-6.0.10+3434d6d95d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-mod-protocol-api-v1\1.0.4+35b73b605d\6ce68596d260ebf1184a1d291a2f4e2e4f08715f\fabric-mod-protocol-api-v1-1.0.4+35b73b605d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-tag-api-v1\2.1.15+fcdff87f5d\ac8524804a2580cc1b0884cf6e138aa324892d8a\fabric-tag-api-v1-2.1.15+fcdff87f5d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-resource-loader-v0\3.3.31+4fc5413f5d\4973dabe7a3d82814a70490e5e7b726dbbe7fb8d\fabric-resource-loader-v0-3.3.31+4fc5413f5d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-resource-loader-v1\3.1.4+67333dbc5d\84ad999b0e860546aff4a6630797184ec4933dbb\fabric-resource-loader-v1-3.1.4+67333dbc5d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-screen-api-v1\5.2.8+12f409e25d\a047f966f7773fe082dd535303568e25bc67c503\fabric-screen-api-v1-5.2.8+12f409e25d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-api-base\2.2.0+f7acb1155d\c2d284c44f81a2203568c459a43766e74cfbafb9\fabric-api-base-2.2.0+f7acb1155d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-crash-report-info-v1\1.0.9+fcdff87f5d\a24fea7db9360615cafbcdae3b9853e37f21ac32\fabric-crash-report-info-v1-1.0.9+fcdff87f5d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-block-getter-api-v2\2.0.12+ac417a8a5d\a4168e61d919d82533d796226eeecf3b1150dbe\fabric-block-getter-api-v2-2.0.12+ac417a8a5d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-serialization-api-v1\2.0.10+bb0d41e65d\3ebb3a3766aea38eebeb159afab7b2ede0925432\fabric-serialization-api-v1-2.0.10+bb0d41e65d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-sound-api-v1\2.0.9+3434d6d95d\4df70feb5469c06eb79c6c0f4446dfdf4ca90ffd\fabric-sound-api-v1-2.0.9+3434d6d95d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-transitive-access-wideners-v1\8.1.19+e2f63d3e5d\1de79211998030cc7a0f7fdb4fdf65dcae79c4ec\fabric-transitive-access-wideners-v1-8.1.19+e2f63d3e5d.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlinx\atomicfu-jvm\0.33.0\14e6733dc860a3fdc41ce7e358b21cc49dea23d7\atomicfu-jvm-0.33.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\net.fabricmc.fabric-api\fabric-resource-conditions-api-v1\6.2.3+fd3b1d565d\d7aaa25cf07f986b42ec26b9f65e1f35182eea1f\fabric-resource-conditions-api-v1-6.2.3+fd3b1d565d.jar because:
+  Build cache is disabled
+Resource missing. [HTTP GET: https://maven.fabricmc.net/org/jetbrains/kotlin/kotlin-serialization-compiler-plugin-embeddable/2.5.0/kotlin-serialization-compiler-plugin-embeddable-2.5.0.pom]
+Resource missing. [HTTP GET: https://libraries.minecraft.net/org/jetbrains/kotlin/kotlin-serialization-compiler-plugin-embeddable/2.5.0/kotlin-serialization-compiler-plugin-embeddable-2.5.0.pom]
+Resource missing. [HTTP HEAD: https://libraries.minecraft.net/org/jetbrains/kotlin/kotlin-serialization-compiler-plugin-embeddable/2.5.0/kotlin-serialization-compiler-plugin-embeddable-2.5.0.jar]
+Downloading https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-serialization-compiler-plugin-embeddable/2.5.0/kotlin-serialization-compiler-plugin-embeddable-2.5.0.pom to C:\Users\gavin\.gradle\.tmp\gradle_download10107053652660349207bin
+Downloading https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-serialization-compiler-plugin-embeddable/2.5.0/kotlin-serialization-compiler-plugin-embeddable-2.5.0.jar to C:\Users\gavin\.gradle\.tmp\gradle_download11070963479029925181bin
+Caching disabled for task ':compileKotlin' because:
+  Build cache is disabled
+Task ':compileKotlin' is not up-to-date because:
+  Class path of task ':compileKotlin' has changed from 4d44c74daa401fa7fb884cacad3ebce7 to 41cf8503c6197676fc0c3577f8be7fc1.
+The input changes require a full rebuild for incremental task ':compileKotlin'.
+file or directory 'C:\Development\Bazaar Flipper\mod\src\main\java', not found
+file or directory 'C:\Development\Bazaar Flipper\mod\src\main\java', not found
+file or directory 'C:\Development\Bazaar Flipper\mod\src\main\java', not found
+file or directory 'C:\Development\Bazaar Flipper\mod\src\main\java', not found
+Kotlin source files: C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\BazaarFlipperClient.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\BazaarAutomationEngine.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\BazaarClientController.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\BazaarOrderTracker.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\BazaarRouteIndex.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\BazaarScreenClassifier.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\ScoreboardPurseReader.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\ScreenCaptureController.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\ScreenCaptureDump.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\ScreenCaptureSession.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\client\TextSanitizer.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\config\ConfigManager.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\config\definitions\SettingRegistry.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\config\definitions\SettingSpec.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\config\ModConfig.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\config\model\AppConfig.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\config\storage\ConfigStore.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\config\storage\LegacyConfigMigrator.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\engine\FlipCandidate.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\engine\FlipScorer.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\engine\UnstackableItems.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\CoflnetBazaarSource.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\CoflnetWebSocketClient.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\GuiBazaarMarketSource.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\HybridMarketSource.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\HypixelAuctionApiSource.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\HypixelBazaarApiSource.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\MarketSource.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\telemetry\ModTelemetry.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\BazaarSettingsScreen.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\FlipHudOverlay.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\ui\SettingsDraft.kt
+Java source files: 
+Script source files: 
+Script file extensions: 
+Using Kotlin/JVM incremental compilation
+[KOTLIN] Kotlin compilation 'jdkHome' argument: C:\Program Files\Zulu\zulu-25
+
+Resolve mutations for :processResources (Thread[#206,Execution worker Thread 7,5,main]) started.
+:processResources (Thread[#206,Execution worker Thread 7,5,main]) started.
+
+> Task :processResources
+Caching disabled for task ':processResources' because:
+  Build cache is disabled
+  Not worth caching
+Task ':processResources' is not up-to-date because:
+  Output property 'destinationDir' file C:\Development\Bazaar Flipper\mod\build\resources\main has been removed.
+  Output property 'destinationDir' file C:\Development\Bazaar Flipper\mod\build\resources\main\bazaar_routes.json has been removed.
+  Output property 'destinationDir' file C:\Development\Bazaar Flipper\mod\build\resources\main\fabric.mod.json has been removed.
+  and more...
+Resolve mutations for :processIncludeJars (Thread[#206,Execution worker Thread 7,5,main]) started.
+:processIncludeJars (Thread[#206,Execution worker Thread 7,5,main]) started.
+
+> Task :processIncludeJars
+Caching disabled for task ':processIncludeJars' because:
+  Build cache is disabled
+  Caching has been disabled for the task
+Task ':processIncludeJars' is not up-to-date because:
+  Class path of task ':processIncludeJars' has changed from 4d44c74daa401fa7fb884cacad3ebce7 to 41cf8503c6197676fc0c3577f8be7fc1.
+Resolve mutations for :sourcesJar (Thread[#206,Execution worker Thread 7,5,main]) started.
+:sourcesJar (Thread[#206,Execution worker Thread 7,5,main]) started.
+
+> Task :sourcesJar
+Caching disabled for task ':sourcesJar' because:
+  Build cache is disabled
+  Not worth caching
+Task ':sourcesJar' is not up-to-date because:
+  Output property 'archiveFile' file C:\Development\Bazaar Flipper\mod\build\libs\bazaar-flipper-0.1.0-beta.1-sources.jar has been removed.
+file or directory 'C:\Development\Bazaar Flipper\mod\src\main\java', not found
+Resolve mutations for :processTestResources (Thread[#206,Execution worker Thread 7,5,main]) started.
+:processTestResources (Thread[#206,Execution worker Thread 7,5,main]) started.
+
+> Task :compileKotlin
+i: cannot connect to registry: Connection refused: connect
+i: cannot connect to registry: Connection refused: connect
+i: cannot connect to registry: Connection refused: connect
+i: cannot connect to registry: Connection refused: connect
+i: cannot connect to registry: Connection refused: connect
+i: starting the daemon as: C:\Program Files\Zulu\zulu-25\bin\java -cp C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-compat\2.5.0\a6871d30d0e50cd635718cb4df17da26d5024ff2\kotlin-build-tools-compat-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-impl\2.5.0\12c2fdcdd320842a83a6df4c10ddf44b7f765f76\kotlin-build-tools-impl-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-tooling-core\2.5.0\5028a3cd40ccc1f450cb3fbde6d6c83d2015c955\kotlin-tooling-core-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-cri-impl\2.5.0\26491c0cf6fb7ee2cba6878ae9122f92dc3f5e98\kotlin-build-tools-cri-impl-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-compiler-runner\2.5.0\dc3465370e39e3d3e60b89a9e4ba11c525d7efba\kotlin-compiler-runner-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-compiler-embeddable\2.5.0\96536691f24083c05dc81db67b863b68e1b66371\kotlin-compiler-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-api\2.5.0\dc8c0427050fc6c4013f3c7c4e8ad5b328beba6d\kotlin-build-tools-api-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-daemon-client\2.5.0\f038132ff2c8db9a7e3b567f5751fed671d4bfff\kotlin-daemon-client-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-stdlib\2.5.0\79dede92923d18faac0c7e49539cdbde2691f6c8\kotlin-stdlib-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\typescript-export-standalone-embeddable\2.5.0\a292eeb2bfa739b9908f72fa6a4870f424b25487\typescript-export-standalone-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains\annotations\13.0\919f0dfe192fb4e063e7dacadee7f8bb9a2672a9\annotations-13.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-reflect\1.6.10\1cbe9c92c12a94eea200d23c2bbaedaf3daf5132\kotlin-reflect-1.6.10.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-daemon-embeddable\2.5.0\3da6b7f6284b53e5d964af2230321d508abd2846\kotlin-daemon-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlinx\kotlinx-coroutines-core-jvm\1.8.0\ac1dc37a30a93150b704022f8d895ee1bd3a36b3\kotlinx-coroutines-core-jvm-1.8.0.jar -Djava.awt.headless=true -Djava.rmi.server.hostname=127.0.0.1 -Xmx2G -XX:ReservedCodeCacheSize=320m -Dkotlin.environment.keepalive -ea -Dkotlin.daemon.custom.run.files.path.for.tests=C:\Users\gavin\AppData\Local\kotlin\daemon -XX:+UseCodeCacheFlushing -XX:+UseParallelGC -Dkotlin.daemon.initiator.marker.file=C:\Users\gavin\AppData\Local\Temp\kotlin-compiler-client-4055859847257355496-is-running --add-exports java.base/sun.nio.ch=ALL-UNNAMED org.jetbrains.kotlin.daemon.KotlinCompileDaemon --daemon-logsPath C:\Users\gavin\AppData\Local\Temp --daemon-logsFileSizeLimit=1048576 --daemon-logsFileCountLimit=3 --daemon-runFilesPath C:\Users\gavin\AppData\Local\kotlin\daemon --daemon-autoshutdownIdleSeconds=7200 --daemon-compilerClasspath C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-compat\2.5.0\a6871d30d0e50cd635718cb4df17da26d5024ff2\kotlin-build-tools-compat-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-impl\2.5.0\12c2fdcdd320842a83a6df4c10ddf44b7f765f76\kotlin-build-tools-impl-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-tooling-core\2.5.0\5028a3cd40ccc1f450cb3fbde6d6c83d2015c955\kotlin-tooling-core-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-cri-impl\2.5.0\26491c0cf6fb7ee2cba6878ae9122f92dc3f5e98\kotlin-build-tools-cri-impl-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-compiler-runner\2.5.0\dc3465370e39e3d3e60b89a9e4ba11c525d7efba\kotlin-compiler-runner-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-compiler-embeddable\2.5.0\96536691f24083c05dc81db67b863b68e1b66371\kotlin-compiler-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-api\2.5.0\dc8c0427050fc6c4013f3c7c4e8ad5b328beba6d\kotlin-build-tools-api-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-daemon-client\2.5.0\f038132ff2c8db9a7e3b567f5751fed671d4bfff\kotlin-daemon-client-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-stdlib\2.5.0\79dede92923d18faac0c7e49539cdbde2691f6c8\kotlin-stdlib-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\typescript-export-standalone-embeddable\2.5.0\a292eeb2bfa739b9908f72fa6a4870f424b25487\typescript-export-standalone-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains\annotations\13.0\919f0dfe192fb4e063e7dacadee7f8bb9a2672a9\annotations-13.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-reflect\1.6.10\1cbe9c92c12a94eea200d23c2bbaedaf3daf5132\kotlin-reflect-1.6.10.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-daemon-embeddable\2.5.0\3da6b7f6284b53e5d964af2230321d508abd2846\kotlin-daemon-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlinx\kotlinx-coroutines-core-jvm\1.8.0\ac1dc37a30a93150b704022f8d895ee1bd3a36b3\kotlinx-coroutines-core-jvm-1.8.0.jar
+i: #1 retrying connecting to the daemon 
+i: Options for KOTLIN DAEMON: IncrementalCompilationOptions(super=CompilationOptions(compilerMode=INCREMENTAL_COMPILER, targetPlatform=JVM, reportCategories=[0], reportSeverity=2, requestedCompilationResults=[0], kotlinScriptExtensions=[], generateCompilerRefIndex=true), sourceChanges=org.jetbrains.kotlin.buildtools.api.SourcesChanges$Unknown@6067b1f0, classpathChanges=NotAvailableDueToMissingClasspathSnapshot, workingDir=C:\Development\Bazaar Flipper\mod\build\kotlin\compileKotlin\cacheable, multiModuleICSettings=null, icFeatures=IncrementalCompilationFeatures(usePreciseJavaTracking=true, withAbiSnapshot=false, preciseCompilationResultsBackup=true, keepIncrementalCompilationCachesInMemory=true, enableUnsafeIncrementalCompilationForMultiplatform=false, enableMonotonousIncrementalCompileSetExpansion=true), outputFiles=[C:\Development\Bazaar Flipper\mod\build\classes\kotlin\main, C:\Development\Bazaar Flipper\mod\build\kotlin\compileKotlin\cacheable, C:\Development\Bazaar Flipper\mod\build\kotlin\compileKotlin\local-state])
+
+> Task :processTestResources
+Caching disabled for task ':processTestResources' because:
+  Build cache is disabled
+  Not worth caching
+Task ':processTestResources' is not up-to-date because:
+  Output property 'destinationDir' file C:\Development\Bazaar Flipper\mod\build\resources\test has been removed.
+  Output property 'destinationDir' file C:\Development\Bazaar Flipper\mod\build\resources\test\fixtures has been removed.
+  Output property 'destinationDir' file C:\Development\Bazaar Flipper\mod\build\resources\test\fixtures\bazaar-captures has been removed.
+  and more...
+Resolve mutations for :validateAccessWidener (Thread[#206,Execution worker Thread 7,5,main]) started.
+:validateAccessWidener (Thread[#206,Execution worker Thread 7,5,main]) started.
+
+> Task :validateAccessWidener NO-SOURCE
+Skipping task ':validateAccessWidener' as it has no source files and no previous output files.
+
+> Task :compileKotlin
+w: file:///C:/Development/Bazaar%20Flipper/mod/src/main/kotlin/com/bazaarflipper/BazaarFlipperClient.kt:149:45 Unnecessary safe call on a receiver of non-null type 'User'.
+w: file:///C:/Development/Bazaar%20Flipper/mod/src/main/kotlin/com/bazaarflipper/client/BazaarScreenClassifier.kt:296:104 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Int'.
+w: file:///C:/Development/Bazaar%20Flipper/mod/src/main/kotlin/com/bazaarflipper/client/BazaarScreenClassifier.kt:296:121 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Int'.
+w: file:///C:/Development/Bazaar%20Flipper/mod/src/main/kotlin/com/bazaarflipper/config/storage/ConfigStore.kt:138:31 Unused return value of 'decodeFromJsonElement'.
+i: Finished executing kotlin compiler using DAEMON strategy
+Resolve mutations for :compileJava (Thread[#199,included builds,5,main]) started.
+:compileJava (Thread[#199,included builds,5,main]) started.
+
+> Task :compileJava NO-SOURCE
+Skipping task ':compileJava' as it has no source files and no previous output files.
+Resolve mutations for :classes (Thread[#199,included builds,5,main]) started.
+:classes (Thread[#199,included builds,5,main]) started.
+
+> Task :classes
+Skipping task ':classes' as it has no actions.
+Resolve mutations for :jar (Thread[#199,included builds,5,main]) started.
+:jar (Thread[#199,included builds,5,main]) started.
+
+> Task :jar
+Custom actions are attached to task ':jar'.
+Caching disabled for task ':jar' because:
+  Build cache is disabled
+  Not worth caching
+Task ':jar' is not up-to-date because:
+  One or more additional actions for task ':jar' have changed.
+file or directory 'C:\Development\Bazaar Flipper\mod\build\classes\java\main', not found
+Resolve mutations for :compileTestKotlin (Thread[#199,included builds,5,main]) started.
+:compileTestKotlin (Thread[#199,included builds,5,main]) started.
+Resolve mutations for :assemble (Thread[#209,Execution worker Thread 10,5,main]) started.
+:assemble (Thread[#209,Execution worker Thread 10,5,main]) started.
+
+> Task :assemble
+Skipping task ':assemble' as it has no actions.
+
+> Task :compileTestKotlin
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Development\Bazaar Flipper\mod\build\classes\kotlin\main because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Development\Bazaar Flipper\mod\build\resources\main because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.junit.jupiter\junit-jupiter\5.14.2\392a384d249ae881f6f19ea78f0f7f5ec45c08c9\junit-jupiter-5.14.2.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.junit.jupiter\junit-jupiter-params\5.14.2\668403dfa3c1d92103c687b1a790250fddc3073\junit-jupiter-params-5.14.2.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.junit.jupiter\junit-jupiter-api\5.14.2\325b3221dd5af0b410f7c9914cce93e3281b5a66\junit-jupiter-api-5.14.2.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.junit.platform\junit-platform-commons\1.14.2\1a9cee008f6a4377609dd45d31aed4ca2fa6ab15\junit-platform-commons-1.14.2.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.opentest4j\opentest4j\1.3.0\152ea56b3a72f655d4fd677fc0ef2596c3dd5e6e\opentest4j-1.3.0.jar because:
+  Build cache is disabled
+Caching disabled for ClasspathEntrySnapshotTransform: C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.apiguardian\apiguardian-api\1.1.2\a231e0d844d2721b0fa1b238006d15c6ded6842a\apiguardian-api-1.1.2.jar because:
+  Build cache is disabled
+Caching disabled for task ':compileTestKotlin' because:
+  Build cache is disabled
+Task ':compileTestKotlin' is not up-to-date because:
+  Class path of task ':compileTestKotlin' has changed from 4d44c74daa401fa7fb884cacad3ebce7 to 41cf8503c6197676fc0c3577f8be7fc1.
+The input changes require a full rebuild for incremental task ':compileTestKotlin'.
+file or directory 'C:\Development\Bazaar Flipper\mod\src\test\java', not found
+file or directory 'C:\Development\Bazaar Flipper\mod\src\test\java', not found
+file or directory 'C:\Development\Bazaar Flipper\mod\src\test\java', not found
+file or directory 'C:\Development\Bazaar Flipper\mod\src\test\java', not found
+Kotlin source files: C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\client\BazaarAutomationEngineTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\client\ScreenCaptureCodecTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\client\Stage03PolishSafetyTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\config\ConfigAndTaxTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\config\ConfigStoreTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\config\LegacyConfigMigrationTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\config\SettingRegistryTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\EndToEndLifecycleTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\engine\FlipScorerTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\market\BazaarDataRulesTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\market\CoflnetSourceTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\market\GuiBazaarMarketSourceTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\market\HypixelApiParserTest.kt, C:\Development\Bazaar Flipper\mod\src\test\kotlin\com\bazaarflipper\ui\SettingsDraftTest.kt
+Java source files: 
+Script source files: 
+Script file extensions: 
+Using Kotlin/JVM incremental compilation
+[KOTLIN] Kotlin compilation 'jdkHome' argument: C:\Program Files\Zulu\zulu-25
+i: Options for KOTLIN DAEMON: IncrementalCompilationOptions(super=CompilationOptions(compilerMode=INCREMENTAL_COMPILER, targetPlatform=JVM, reportCategories=[0], reportSeverity=2, requestedCompilationResults=[0], kotlinScriptExtensions=[], generateCompilerRefIndex=true), sourceChanges=org.jetbrains.kotlin.buildtools.api.SourcesChanges$Unknown@6067b1f0, classpathChanges=NotAvailableDueToMissingClasspathSnapshot, workingDir=C:\Development\Bazaar Flipper\mod\build\kotlin\compileTestKotlin\cacheable, multiModuleICSettings=null, icFeatures=IncrementalCompilationFeatures(usePreciseJavaTracking=true, withAbiSnapshot=false, preciseCompilationResultsBackup=true, keepIncrementalCompilationCachesInMemory=true, enableUnsafeIncrementalCompilationForMultiplatform=false, enableMonotonousIncrementalCompileSetExpansion=true), outputFiles=[C:\Development\Bazaar Flipper\mod\build\classes\kotlin\test, C:\Development\Bazaar Flipper\mod\build\kotlin\compileTestKotlin\cacheable, C:\Development\Bazaar Flipper\mod\build\kotlin\compileTestKotlin\local-state])
+i: Finished executing kotlin compiler using DAEMON strategy
+Resolve mutations for :compileTestJava (Thread[#199,included builds,5,main]) started.
+:compileTestJava (Thread[#199,included builds,5,main]) started.
+
+> Task :compileTestJava NO-SOURCE
+Skipping task ':compileTestJava' as it has no source files and no previous output files.
+Resolve mutations for :testClasses (Thread[#199,included builds,5,main]) started.
+:testClasses (Thread[#199,included builds,5,main]) started.
+
+> Task :testClasses
+Skipping task ':testClasses' as it has no actions.
+Resolve mutations for :test (Thread[#199,included builds,5,main]) started.
+:test (Thread[#199,included builds,5,main]) started.
+Gradle Test Executor 1 started executing tests.
+Gradle Test Executor 1 finished executing tests.
+
+> Task :test
+Caching disabled for task ':test' because:
+  Build cache is disabled
+Task ':test' is not up-to-date because:
+  Output property 'binaryResultsDirectory' file C:\Development\Bazaar Flipper\mod\build\test-results\test\binary has been removed.
+  Output property 'binaryResultsDirectory' file C:\Development\Bazaar Flipper\mod\build\test-results\test\binary\output-events.bin has been removed.
+  Output property 'binaryResultsDirectory' file C:\Development\Bazaar Flipper\mod\build\test-results\test\binary\results-generic.bin has been removed.
+  and more...
+file or directory 'C:\Development\Bazaar Flipper\mod\build\classes\java\test', not found
+Starting process 'Gradle Test Executor 1'. Working directory: C:\Development\Bazaar Flipper\mod Command: C:\Program Files\Zulu\zulu-25\bin\java.exe -Dorg.gradle.internal.worker.tmpdir=C:\Development\Bazaar Flipper\mod\build\tmp\test\work @C:\Users\gavin\.gradle\.tmp\gradle-worker-classpath13693911545483038507txt -Xmx512m -Dfile.encoding=UTF-8 -Duser.country=US -Duser.language=en -Duser.variant -ea worker.org.gradle.process.internal.worker.GradleWorkerMain 'Gradle Test Executor 1'
+Successfully started process 'Gradle Test Executor 1'
+
+ConfigAndTaxTest > malformed json backs up corrupt file as bak and loads defaults() STANDARD_OUT
+    [23:51:01] [Test worker/WARN]: Corrupt config at C:\Users\gavin\AppData\Local\Temp\junit-1831013812408264950\config.json; preserving as .bak and loading defaults
+    kotlinx.serialization.json.JsonDecodingException: Unexpected JSON token at offset 1: Expected quotation mark '"', but had 'n' instead at path: $
+    JSON input: {not valid json
+    	at kotlinx.serialization.json.internal.JsonExceptionsKt.decodingExceptionOf(JsonExceptions.kt:48)
+    	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail(AbstractJsonLexer.kt:583)
+    	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail$default(AbstractJsonLexer.kt:582)
+    	at kotlinx.serialization.json.internal.AbstractJsonLexer.unexpectedToken(AbstractJsonLexer.kt:785)
+    	at kotlinx.serialization.json.internal.StringJsonLexer.consumeNextToken(StringJsonLexer.kt:81)
+    	at kotlinx.serialization.json.internal.StringJsonLexer.consumeKeyString(StringJsonLexer.kt:93)
+    	at kotlinx.serialization.json.internal.AbstractJsonLexer.consumeString(AbstractJsonLexer.kt:372)
+    	at kotlinx.serialization.json.internal.JsonTreeReader.readObject(JsonTreeReader.kt:155)
+    	at kotlinx.serialization.json.internal.JsonTreeReader.read(JsonTreeReader.kt:111)
+    	at kotlinx.serialization.json.internal.StreamingJsonDecoder.decodeJsonElement(StreamingJsonDecoder.kt:52)
+    	at kotlinx.serialization.json.JsonElementSerializer.deserialize(JsonElementSerializers.kt:50)
+    	at kotlinx.serialization.json.JsonElementSerializer.deserialize(JsonElementSerializers.kt:27)
+    	at kotlinx.serialization.json.internal.StreamingJsonDecoder.decodeSerializableValue(StreamingJsonDecoder.kt:71)
+    	at kotlinx.serialization.json.Json.decodeFromString(Json.kt:149)
+    	at kotlinx.serialization.json.Json.parseToJsonElement(Json.kt:179)
+    	at com.bazaarflipper.config.storage.ConfigStore.load(ConfigStore.kt:222)
+    	at com.bazaarflipper.config.ConfigManager.load(ConfigManager.kt:31)
+    	at com.bazaarflipper.config.ConfigAndTaxTest.malformed json backs up corrupt file as bak and loads defaults(ConfigAndTaxTest.kt:114)
+    	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+    	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+    	at org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:786)
+    	at org.junit.platform.commons.support.ReflectionSupport.invokeMethod(ReflectionSupport.java:514)
+    	at org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131)
+    	at org.junit.jupiter.engine.extension.TimeoutExtension.intercept(TimeoutExtension.java:161)
+    	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptTestableMethod(TimeoutExtension.java:152)
+    	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptTestMethod(TimeoutExtension.java:91)
+    	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker$ReflectiveInterceptorCall.lambda$ofVoidMethod$0(InterceptingExecutableInvoker.java:112)
+    	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker.lambda$invoke$0(InterceptingExecutableInvoker.java:94)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$InterceptedInvocation.proceed(InvocationInterceptorChain.java:106)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.proceed(InvocationInterceptorChain.java:64)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.chainAndInvoke(InvocationInterceptorChain.java:45)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.invoke(InvocationInterceptorChain.java:37)
+    	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker.invoke(InterceptingExecutableInvoker.java:93)
+    	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker.invoke(InterceptingExecutableInvoker.java:87)
+    	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.lambda$invokeTestMethod$4(TestMethodTestDescriptor.java:221)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.invokeTestMethod(TestMethodTestDescriptor.java:217)
+    	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:159)
+    	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:70)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:157)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:147)
+    	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:145)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:144)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:101)
+    	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+    	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:161)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:147)
+    	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:145)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:144)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:101)
+    	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+    	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:161)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:147)
+    	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:145)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:144)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:101)
+    	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.submit(SameThreadHierarchicalTestExecutorService.java:35)
+    	at org.junit.platform.engine.support.hierarchical.HierarchicalTestExecutor.execute(HierarchicalTestExecutor.java:57)
+    	at org.junit.platform.engine.support.hierarchical.HierarchicalTestEngine.execute(HierarchicalTestEngine.java:54)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.executeEngine(EngineExecutionOrchestrator.java:230)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.failOrExecuteEngine(EngineExecutionOrchestrator.java:204)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:172)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:101)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.lambda$execute$0(EngineExecutionOrchestrator.java:64)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.withInterceptedStreams(EngineExecutionOrchestrator.java:150)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:63)
+    	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:109)
+    	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:91)
+    	at org.junit.platform.launcher.core.DelegatingLauncher.execute(DelegatingLauncher.java:47)
+    	at org.junit.platform.launcher.core.InterceptingLauncher.lambda$execute$1(InterceptingLauncher.java:39)
+    	at org.junit.platform.launcher.core.ClasspathAlignmentCheckingLauncherInterceptor.intercept(ClasspathAlignmentCheckingLauncherInterceptor.java:25)
+    	at org.junit.platform.launcher.core.InterceptingLauncher.execute(InterceptingLauncher.java:38)
+    	at org.junit.platform.launcher.core.DelegatingLauncher.execute(DelegatingLauncher.java:47)
+    	at org.gradle.api.internal.tasks.testing.junitplatform.JUnitPlatformTestDefinitionProcessor$CollectThenExecuteTestDefinitionConsumer.processAllTestDefinitions(JUnitPlatformTestDefinitionProcessor.java:206)
+    	at org.gradle.api.internal.tasks.testing.junitplatform.JUnitPlatformTestDefinitionProcessor$CollectThenExecuteTestDefinitionConsumer.access$000(JUnitPlatformTestDefinitionProcessor.java:123)
+    	at org.gradle.api.internal.tasks.testing.junitplatform.JUnitPlatformTestDefinitionProcessor.stop(JUnitPlatformTestDefinitionProcessor.java:117)
+    	at org.gradle.api.internal.tasks.testing.SuiteTestDefinitionProcessor.stop(SuiteTestDefinitionProcessor.java:63)
+    	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+    	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+    	at org.gradle.internal.dispatch.MethodInvocation.invokeOn(MethodInvocation.java:77)
+    	at org.gradle.internal.dispatch.ReflectionDispatch.dispatch(ReflectionDispatch.java:28)
+    	at org.gradle.internal.dispatch.ReflectionDispatch.dispatch(ReflectionDispatch.java:19)
+    	at org.gradle.internal.dispatch.ContextClassLoaderDispatch.dispatch(ContextClassLoaderDispatch.java:33)
+    	at org.gradle.internal.dispatch.ProxyDispatchAdapter$DispatchingInvocationHandler.invoke(ProxyDispatchAdapter.java:88)
+    	at jdk.proxy1/jdk.proxy1.$Proxy4.stop(Unknown Source)
+    	at org.gradle.api.internal.tasks.testing.worker.TestWorker$3.run(TestWorker.java:195)
+    	at org.gradle.api.internal.tasks.testing.worker.TestWorker.executeAndMaintainThreadName(TestWorker.java:126)
+    	at org.gradle.api.internal.tasks.testing.worker.TestWorker.execute(TestWorker.java:103)
+    	at org.gradle.api.internal.tasks.testing.worker.TestWorker.execute(TestWorker.java:63)
+    	at org.gradle.process.internal.worker.child.ActionExecutionWorker.execute(ActionExecutionWorker.java:56)
+    	at org.gradle.process.internal.worker.child.SystemApplicationClassLoaderWorker.call(SystemApplicationClassLoaderWorker.java:122)
+    	at org.gradle.process.internal.worker.child.SystemApplicationClassLoaderWorker.call(SystemApplicationClassLoaderWorker.java:72)
+    	at worker.org.gradle.process.internal.worker.GradleWorkerMain.run(GradleWorkerMain.java:69)
+    	at worker.org.gradle.process.internal.worker.GradleWorkerMain.main(GradleWorkerMain.java:74)
+
+ConfigStoreTest > single bad-typed field resets only that field while preserving valid fields and ignoring unknown keys() STANDARD_OUT
+    [23:51:01] [Test worker/WARN]: [config] Field 'filters.minMarginCoins' had invalid value "not_a_number"; reset to default
+    [23:51:01] [Test worker/WARN]: [config] filters.maxResults clamped from 9999 to 200
+    [23:51:01] [Test worker/WARN]: [config] dataSource.coflnetApiBaseUrl 'ftp://invalid.example' invalid; reset to https://sky.coflnet.com
+
+ConfigStoreTest > corrupt config is backed up to bak, defaults loaded, and one-time notice queued() STANDARD_OUT
+    [23:51:01] [Test worker/WARN]: Corrupt config at C:\Users\gavin\AppData\Local\Temp\junit-8813148707033046322\bazaar_flipper\config.json; preserving as .bak and loading defaults
+    kotlinx.serialization.json.JsonDecodingException: Unexpected JSON token at offset 1: Expected quotation mark '"', but had 'b' instead at path: $
+    JSON input: {broken json!!!
+    	at kotlinx.serialization.json.internal.JsonExceptionsKt.decodingExceptionOf(JsonExceptions.kt:48)
+    	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail(AbstractJsonLexer.kt:583)
+    	at kotlinx.serialization.json.internal.AbstractJsonLexer.fail$default(AbstractJsonLexer.kt:582)
+    	at kotlinx.serialization.json.internal.AbstractJsonLexer.unexpectedToken(AbstractJsonLexer.kt:785)
+    	at kotlinx.serialization.json.internal.StringJsonLexer.consumeNextToken(StringJsonLexer.kt:81)
+    	at kotlinx.serialization.json.internal.StringJsonLexer.consumeKeyString(StringJsonLexer.kt:93)
+    	at kotlinx.serialization.json.internal.AbstractJsonLexer.consumeString(AbstractJsonLexer.kt:372)
+    	at kotlinx.serialization.json.internal.JsonTreeReader.readObject(JsonTreeReader.kt:155)
+    	at kotlinx.serialization.json.internal.JsonTreeReader.read(JsonTreeReader.kt:111)
+    	at kotlinx.serialization.json.internal.StreamingJsonDecoder.decodeJsonElement(StreamingJsonDecoder.kt:52)
+    	at kotlinx.serialization.json.JsonElementSerializer.deserialize(JsonElementSerializers.kt:50)
+    	at kotlinx.serialization.json.JsonElementSerializer.deserialize(JsonElementSerializers.kt:27)
+    	at kotlinx.serialization.json.internal.StreamingJsonDecoder.decodeSerializableValue(StreamingJsonDecoder.kt:71)
+    	at kotlinx.serialization.json.Json.decodeFromString(Json.kt:149)
+    	at kotlinx.serialization.json.Json.parseToJsonElement(Json.kt:179)
+    	at com.bazaarflipper.config.storage.ConfigStore.load(ConfigStore.kt:222)
+    	at com.bazaarflipper.config.ConfigStoreTest.corrupt config is backed up to bak, defaults loaded, and one-time notice queued(ConfigStoreTest.kt:52)
+    	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+    	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+    	at org.junit.platform.commons.util.ReflectionUtils.invokeMethod(ReflectionUtils.java:786)
+    	at org.junit.platform.commons.support.ReflectionSupport.invokeMethod(ReflectionSupport.java:514)
+    	at org.junit.jupiter.engine.execution.MethodInvocation.proceed(MethodInvocation.java:60)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$ValidatingInvocation.proceed(InvocationInterceptorChain.java:131)
+    	at org.junit.jupiter.engine.extension.TimeoutExtension.intercept(TimeoutExtension.java:161)
+    	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptTestableMethod(TimeoutExtension.java:152)
+    	at org.junit.jupiter.engine.extension.TimeoutExtension.interceptTestMethod(TimeoutExtension.java:91)
+    	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker$ReflectiveInterceptorCall.lambda$ofVoidMethod$0(InterceptingExecutableInvoker.java:112)
+    	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker.lambda$invoke$0(InterceptingExecutableInvoker.java:94)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain$InterceptedInvocation.proceed(InvocationInterceptorChain.java:106)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.proceed(InvocationInterceptorChain.java:64)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.chainAndInvoke(InvocationInterceptorChain.java:45)
+    	at org.junit.jupiter.engine.execution.InvocationInterceptorChain.invoke(InvocationInterceptorChain.java:37)
+    	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker.invoke(InterceptingExecutableInvoker.java:93)
+    	at org.junit.jupiter.engine.execution.InterceptingExecutableInvoker.invoke(InterceptingExecutableInvoker.java:87)
+    	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.lambda$invokeTestMethod$4(TestMethodTestDescriptor.java:221)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.invokeTestMethod(TestMethodTestDescriptor.java:217)
+    	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:159)
+    	at org.junit.jupiter.engine.descriptor.TestMethodTestDescriptor.execute(TestMethodTestDescriptor.java:70)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:157)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:147)
+    	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:145)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:144)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:101)
+    	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+    	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:161)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:147)
+    	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:145)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:144)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:101)
+    	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+    	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.invokeAll(SameThreadHierarchicalTestExecutorService.java:41)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$6(NodeTestTask.java:161)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$8(NodeTestTask.java:147)
+    	at org.junit.platform.engine.support.hierarchical.Node.around(Node.java:137)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.lambda$executeRecursively$9(NodeTestTask.java:145)
+    	at org.junit.platform.engine.support.hierarchical.ThrowableCollector.execute(ThrowableCollector.java:73)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.executeRecursively(NodeTestTask.java:144)
+    	at org.junit.platform.engine.support.hierarchical.NodeTestTask.execute(NodeTestTask.java:101)
+    	at org.junit.platform.engine.support.hierarchical.SameThreadHierarchicalTestExecutorService.submit(SameThreadHierarchicalTestExecutorService.java:35)
+    	at org.junit.platform.engine.support.hierarchical.HierarchicalTestExecutor.execute(HierarchicalTestExecutor.java:57)
+    	at org.junit.platform.engine.support.hierarchical.HierarchicalTestEngine.execute(HierarchicalTestEngine.java:54)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.executeEngine(EngineExecutionOrchestrator.java:230)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.failOrExecuteEngine(EngineExecutionOrchestrator.java:204)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:172)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:101)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.lambda$execute$0(EngineExecutionOrchestrator.java:64)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.withInterceptedStreams(EngineExecutionOrchestrator.java:150)
+    	at org.junit.platform.launcher.core.EngineExecutionOrchestrator.execute(EngineExecutionOrchestrator.java:63)
+    	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:109)
+    	at org.junit.platform.launcher.core.DefaultLauncher.execute(DefaultLauncher.java:91)
+    	at org.junit.platform.launcher.core.DelegatingLauncher.execute(DelegatingLauncher.java:47)
+    	at org.junit.platform.launcher.core.InterceptingLauncher.lambda$execute$1(InterceptingLauncher.java:39)
+    	at org.junit.platform.launcher.core.ClasspathAlignmentCheckingLauncherInterceptor.intercept(ClasspathAlignmentCheckingLauncherInterceptor.java:25)
+    	at org.junit.platform.launcher.core.InterceptingLauncher.execute(InterceptingLauncher.java:38)
+    	at org.junit.platform.launcher.core.DelegatingLauncher.execute(DelegatingLauncher.java:47)
+    	at org.gradle.api.internal.tasks.testing.junitplatform.JUnitPlatformTestDefinitionProcessor$CollectThenExecuteTestDefinitionConsumer.processAllTestDefinitions(JUnitPlatformTestDefinitionProcessor.java:206)
+    	at org.gradle.api.internal.tasks.testing.junitplatform.JUnitPlatformTestDefinitionProcessor$CollectThenExecuteTestDefinitionConsumer.access$000(JUnitPlatformTestDefinitionProcessor.java:123)
+    	at org.gradle.api.internal.tasks.testing.junitplatform.JUnitPlatformTestDefinitionProcessor.stop(JUnitPlatformTestDefinitionProcessor.java:117)
+    	at org.gradle.api.internal.tasks.testing.SuiteTestDefinitionProcessor.stop(SuiteTestDefinitionProcessor.java:63)
+    	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)
+    	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+    	at org.gradle.internal.dispatch.MethodInvocation.invokeOn(MethodInvocation.java:77)
+    	at org.gradle.internal.dispatch.ReflectionDispatch.dispatch(ReflectionDispatch.java:28)
+    	at org.gradle.internal.dispatch.ReflectionDispatch.dispatch(ReflectionDispatch.java:19)
+    	at org.gradle.internal.dispatch.ContextClassLoaderDispatch.dispatch(ContextClassLoaderDispatch.java:33)
+    	at org.gradle.internal.dispatch.ProxyDispatchAdapter$DispatchingInvocationHandler.invoke(ProxyDispatchAdapter.java:88)
+    	at jdk.proxy1/jdk.proxy1.$Proxy4.stop(Unknown Source)
+    	at org.gradle.api.internal.tasks.testing.worker.TestWorker$3.run(TestWorker.java:195)
+    	at org.gradle.api.internal.tasks.testing.worker.TestWorker.executeAndMaintainThreadName(TestWorker.java:126)
+    	at org.gradle.api.internal.tasks.testing.worker.TestWorker.execute(TestWorker.java:103)
+    	at org.gradle.api.internal.tasks.testing.worker.TestWorker.execute(TestWorker.java:63)
+    	at org.gradle.process.internal.worker.child.ActionExecutionWorker.execute(ActionExecutionWorker.java:56)
+    	at org.gradle.process.internal.worker.child.SystemApplicationClassLoaderWorker.call(SystemApplicationClassLoaderWorker.java:122)
+    	at org.gradle.process.internal.worker.child.SystemApplicationClassLoaderWorker.call(SystemApplicationClassLoaderWorker.java:72)
+    	at worker.org.gradle.process.internal.worker.GradleWorkerMain.run(GradleWorkerMain.java:69)
+    	at worker.org.gradle.process.internal.worker.GradleWorkerMain.main(GradleWorkerMain.java:74)
+
+LegacyConfigMigrationTest > migrates all 35 active v1 fields losslessly, drops autoActionEnabled, backs up v1, and is idempotent() STANDARD_OUT
+    [23:51:01] [Test worker/WARN]: [config] Dropped unused legacy key 'autoActionEnabled' during v1->v2 migration
+    [23:51:01] [Test worker/INFO]: [config] Migrated config v1->v2 (backup: config.json.v1.bak). Dropped unused: autoActionEnabled.
+Generating HTML test report...
+Finished generating test html results (0.043 secs) into: C:\Development\Bazaar Flipper\mod\build\reports\tests\test
+Finished generating test XML results (0.011 secs) into: C:\Development\Bazaar Flipper\mod\build\test-results\test
+Resolve mutations for :check (Thread[#199,included builds,5,main]) started.
+:check (Thread[#199,included builds,5,main]) started.
+
+> Task :check
+Skipping task ':check' as it has no actions.
+Resolve mutations for :build (Thread[#199,included builds,5,main]) started.
+:build (Thread[#199,included builds,5,main]) started.
+
+> Task :build
+Skipping task ':build' as it has no actions.
+Build 3e326c3f-e8d3-402c-8db3-abdadc62eced is closed
+
+[Incubating] Problems report is available at: file:///C:/Development/Bazaar%20Flipper/mod/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 52s
+9 actionable tasks: 9 executed
+Watched directory hierarchies: [C:\Development\Bazaar Flipper\mod]
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.8.1/userguide/configuration_cache_enabling.html

@@ -1,0 +1,231 @@
+=== gradlew --version ===
+
+------------------------------------------------------------
+Gradle 9.8.1
+------------------------------------------------------------
+
+Build time:    2026-10-07 16:57:46 UTC
+Revision:      39daf39feb60a18b1b6ddccde53366522fef516f
+
+Kotlin:        2.4.10
+Groovy:        4.0.33
+Ant:           Apache Ant(TM) version 1.10.17 compiled on April 6 2026
+Launcher JVM:  21.0.10 (Azul Systems, Inc. 21.0.10+7-LTS)
+Daemon JVM:    Compatible with Java 25, any vendor, nativeImageCapable=false (from gradle/gradle-daemon-jvm.properties)
+OS:            Windows 11 10.0 amd64
+
+
+=== gradlew clean build --info ===
+Initialized native services in: C:\Users\gavin\.gradle\native
+Initialized jansi services in: C:\Users\gavin\.gradle\native
+Removing daemon from the registry due to communication failure. Daemon information: DaemonInfo{pid=31628, address=[cea861ce-bf18-432b-ac11-9adb0b5e624a port:65301, addresses:[/127.0.0.1]], state=Idle, lastBusy=1798162309763, context=DefaultDaemonContext[uid=c6318574-7655-4c76-9502-9bb6c0927523,javaHome=C:\Program Files\Zulu\zulu-25,javaVersion=25,javaVendor=Azul Systems, Inc.,daemonRegistryDir=C:\Users\gavin\.gradle\daemon,pid=31628,idleTimeout=10800000,priority=NORMAL,applyInstrumentationAgent=true,nativeServicesMode=ENABLED,daemonOpts=-Xmx2G,-Dfile.encoding=UTF-8,-Duser.country=US,-Duser.language=en,-Duser.variant]}
+Removing 0 daemon stop events from registry
+Previous Daemon (17516) stopped at Thu Dec 24 17:31:48 PST 2026 by user or operating system
+Previous Daemon (31628) stopped at Thu Dec 24 17:32:33 PST 2026 by user or operating system
+Starting a Gradle Daemon, 1 incompatible and 2 stopped Daemons could not be reused, use --status for details
+Starting process 'command 'C:\Program Files\Zulu\zulu-25\bin\java.exe''. Working directory: C:\Users\gavin\.gradle\.tmp\tmp-jvm1810472892542200884probe Command: C:\Program Files\Zulu\zulu-25\bin\java.exe -Xmx32m -Xms32m -cp . JavaProbe
+Starting process 'command 'C:\Program Files\Zulu\zulu-8\bin\java.exe''. Working directory: C:\Users\gavin\.gradle\.tmp\tmp-jvm15874776507917681532probe Command: C:\Program Files\Zulu\zulu-8\bin\java.exe -Xmx32m -Xms32m -cp . JavaProbe
+Successfully started process 'command 'C:\Program Files\Zulu\zulu-25\bin\java.exe''
+Successfully started process 'command 'C:\Program Files\Zulu\zulu-8\bin\java.exe''
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-25': {JAVA_HOME=C:\Program Files\Zulu\zulu-25, JAVA_VERSION=25.0.1, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=25.0.1+8-LTS, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=25.0.1+8-LTS, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-8': {JAVA_HOME=C:\Program Files\Zulu\zulu-8\jre, JAVA_VERSION=1.8.0_472, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=1.8.0_472-b08, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=25.472-b08, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-21': {JAVA_HOME=C:\Program Files\Zulu\zulu-21, JAVA_VERSION=21.0.10, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=21.0.10+7-LTS, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=21.0.10+7-LTS, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Starting process 'Gradle build daemon'. Working directory: C:\Users\gavin\.gradle\daemon\9.8.1 Command: C:\Program Files\Zulu\zulu-25\bin\java.exe --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.prefs/java.util.prefs=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED --add-opens=java.base/java.nio.charset=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.util.concurrent=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED --add-opens=java.xml/javax.xml.namespace=ALL-UNNAMED --add-opens=java.base/java.time=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED -Xmx2G -Dfile.encoding=UTF-8 -Duser.country=US -Duser.language=en -Duser.variant -cp C:\Users\gavin\.gradle\wrapper\dists\gradle-9.8.1-bin\a2l6ltp3k1vth6lwipzm5p2jp\gradle-9.8.1\lib\gradle-daemon-main-9.8.1.jar -javaagent:C:\Users\gavin\.gradle\wrapper\dists\gradle-9.8.1-bin\a2l6ltp3k1vth6lwipzm5p2jp\gradle-9.8.1\lib\agents\gradle-instrumentation-agent-9.8.1.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.8.1
+Successfully started process 'Gradle build daemon'
+An attempt to start the daemon took 0.75 secs.
+The client will now receive all logging from the daemon (pid: 31512). The daemon log file: C:\Users\gavin\.gradle\daemon\9.8.1\daemon-31512.out.log
+Starting build in new daemon [memory: 2 GiB]
+Using 16 worker leases.
+Operational build model parameters: {cachingModelBuilding=false, configurationCache=false, configurationCacheDisabledReason=null, configurationCacheParallelLoad=false, configurationCacheParallelStore=false, configureOnDemand=false, invalidateCoupledProjects=false, isolatedProjects=false, isolatedProjectsDiagnostics=false, isolatedProjectsDangerouslyIgnoreProblems=false, modelAsProjectDependency=false, modelBuilding=false, parallelModelBuilding=false, parallelProjectConfiguration=false, parallelProjectExecution=true, vintage=true}
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-25': {JAVA_HOME=C:\Program Files\Zulu\zulu-25, JAVA_VERSION=25.0.1, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=25.0.1+8-LTS, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=25.0.1+8-LTS, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Watching the file system is configured to be enabled if available
+Now considering [C:\Development\Bazaar Flipper\mod] as hierarchies to watch
+File system watching is active
+Starting Build
+Resolved plugin [id: 'org.gradle.toolchains.foojay-resolver-convention', version: '1.0.0']
+Settings evaluated using settings file 'C:\Development\Bazaar Flipper\mod\settings.gradle.kts'.
+Projects loaded. Root project using build file 'C:\Development\Bazaar Flipper\mod\build.gradle.kts'.
+Included projects: [root project 'bazaar-flipper']
+
+> Configure project :
+Evaluating root project 'bazaar-flipper' using build file 'C:\Development\Bazaar Flipper\mod\build.gradle.kts'.
+Resolved plugin [id: 'org.jetbrains.kotlin.jvm', version: '2.5.0']
+Resolved plugin [id: 'net.fabricmc.fabric-loom', version: '1.19.7']
+Resolved plugin [id: 'org.gradle.maven-publish']
+Build 9d615cab-fb19-49ed-a66c-91aa1f210773 is started
+Using Kotlin Gradle Plugin gradle96 variant
+kotlin scripting plugin: created the scripting discovery configuration: kotlinScriptDef
+kotlin scripting plugin: created the scripting discovery configuration: testKotlinScriptDef
+Fabric Loom: 1.19.7
+(kotlin.metadata.jvm.KotlinClassMetadata) with version (2.4.10-release-377) was loaded from (/C:/Users/gavin/.gradle/wrapper/dists/gradle-9.8.1-bin/a2l6ltp3k1vth6lwipzm5p2jp/gradle-9.8.1/lib/kotlin-build-tools-impl-2.4.10.jar)
+(org.objectweb.asm.ClassVisitor) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm/9.10.1/ada2141c0cc52ee8f5c48cd5fa4ce0e794f22236/asm-9.10.1.jar)
+(org.objectweb.asm.tree.analysis.Analyzer) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-analysis/9.10.1/8d49f14d51f632cb1d87c88d1ceaf50db0d8af1b/asm-analysis-9.10.1.jar)
+(org.objectweb.asm.commons.ClassRemapper) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-commons/9.10.1/4229e4c55fd8e01c23f9fe9884075cc628aacc50/asm-commons-9.10.1.jar)
+(org.objectweb.asm.tree.ClassNode) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-tree/9.10.1/e244332a17564c1d1572449399a842de35881be2/asm-tree-9.10.1.jar)
+(org.objectweb.asm.util.ASMifier) with version (9.10.1) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-util/9.10.1/7bb9d450e8d4cbf9f9e04096c44bbfe7fba80b15/asm-util-9.10.1.jar)
+(com.google.gson.Gson) with version (null) was loaded from (/C:/Users/gavin/.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson/2.14.0/efc0e34ede4e3204eaefb84a00e55e8c86634382/gson-2.14.0.jar)
+Using cached Minecraft jars
+:Extracting server jar from bootstrap
+Mod-provided javadoc from mod fabric-content-registries-v0 should have the markdown metadata entry
+Found installer in mod fabricloader version 0.20.1
+Applying installer data from configuration 'mainCompileDependencyResolve'
+All projects evaluated.
+Task name matched 'clean'
+Task name matched 'build'
+Selected primary task 'clean' from project :
+Selected primary task 'build' from project :
+Starting process 'command 'C:\Program Files\Zulu\zulu-21\bin\java.exe''. Working directory: C:\Users\gavin\.gradle\.tmp\tmp-jvm8750535886185375058probe Command: C:\Program Files\Zulu\zulu-21\bin\java.exe -Xmx32m -Xms32m -cp . JavaProbe
+Successfully started process 'command 'C:\Program Files\Zulu\zulu-21\bin\java.exe''
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-21': {JAVA_HOME=C:\Program Files\Zulu\zulu-21, JAVA_VERSION=21.0.10, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=21.0.10+7-LTS, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=21.0.10+7-LTS, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Starting process 'command 'C:\Program Files\Zulu\zulu-8\bin\java.exe''. Working directory: C:\Users\gavin\.gradle\.tmp\tmp-jvm9493255731994618462probe Command: C:\Program Files\Zulu\zulu-8\bin\java.exe -Xmx32m -Xms32m -cp . JavaProbe
+Successfully started process 'command 'C:\Program Files\Zulu\zulu-8\bin\java.exe''
+Received JVM installation metadata from 'C:\Program Files\Zulu\zulu-8': {JAVA_HOME=C:\Program Files\Zulu\zulu-8\jre, JAVA_VERSION=1.8.0_472, JAVA_VENDOR=Azul Systems, Inc., RUNTIME_NAME=OpenJDK Runtime Environment, RUNTIME_VERSION=1.8.0_472-b08, VM_NAME=OpenJDK 64-Bit Server VM, VM_VERSION=25.472-b08, VM_VENDOR=Azul Systems, Inc., OS_ARCH=amd64}
+Tasks to be executed: [task ':clean', task ':checkKotlinGradlePluginConfigurationErrors', task ':compileKotlin', task ':compileJava', task ':processResources', task ':classes', task ':processIncludeJars', task ':jar', task ':sourcesJar', task ':assemble', task ':compileTestKotlin', task ':compileTestJava', task ':processTestResources', task ':testClasses', task ':test', task ':validateAccessWidener', task ':check', task ':build']
+Tasks that were excluded: []
+Resolve mutations for :clean (Thread[#201,Execution worker Thread 3,5,main]) started.
+:clean (Thread[#201,Execution worker Thread 3,5,main]) started.
+destroyer locations for task group 0 (Thread[#198,included builds,5,main]) started.
+
+> Task :clean
+Caching disabled for task ':clean' because:
+  Build cache is disabled
+Task ':clean' is not up-to-date because:
+  Task has not declared any outputs despite executing actions.
+Resolve mutations for :checkKotlinGradlePluginConfigurationErrors (Thread[#201,Execution worker Thread 3,5,main]) started.
+:checkKotlinGradlePluginConfigurationErrors (Thread[#201,Execution worker Thread 3,5,main]) started.
+
+> Task :checkKotlinGradlePluginConfigurationErrors SKIPPED
+Skipping task ':checkKotlinGradlePluginConfigurationErrors' as task onlyIf 'errorDiagnostics are present' is false.
+Resolve mutations for :compileKotlin (Thread[#201,Execution worker Thread 3,5,main]) started.
+:compileKotlin (Thread[#201,Execution worker Thread 3,5,main]) started.
+Resolve mutations for :processResources (Thread[#208,Execution worker Thread 10,5,main]) started.
+:processResources (Thread[#208,Execution worker Thread 10,5,main]) started.
+
+> Task :processResources
+Caching disabled for task ':processResources' because:
+  Build cache is disabled
+  Not worth caching
+Task ':processResources' is not up-to-date because:
+  Output property 'destinationDir' file C:\Development\Bazaar Flipper\mod\build\resources\main has been removed.
+  Output property 'destinationDir' file C:\Development\Bazaar Flipper\mod\build\resources\main\fabric.mod.json has been removed.
+  Output property 'destinationDirectory' file C:\Development\Bazaar Flipper\mod\build\resources\main has been removed.
+  and more...
+Resolve mutations for :processIncludeJars (Thread[#208,Execution worker Thread 10,5,main]) started.
+:processIncludeJars (Thread[#208,Execution worker Thread 10,5,main]) started.
+
+> Task :processIncludeJars
+Caching disabled for task ':processIncludeJars' because:
+  Build cache is disabled
+  Caching has been disabled for the task
+Task ':processIncludeJars' is not up-to-date because:
+  Output property 'outputDirectory' file C:\Development\Bazaar Flipper\mod\build\processIncludeJars has been removed.
+Resolve mutations for :sourcesJar (Thread[#208,Execution worker Thread 10,5,main]) started.
+:sourcesJar (Thread[#208,Execution worker Thread 10,5,main]) started.
+
+> Task :sourcesJar
+Caching disabled for task ':sourcesJar' because:
+  Build cache is disabled
+  Not worth caching
+Task ':sourcesJar' is not up-to-date because:
+  Output property 'archiveFile' file C:\Development\Bazaar Flipper\mod\build\libs\bazaar-flipper-0.1.0-alpha.1-sources.jar has been removed.
+file or directory 'C:\Development\Bazaar Flipper\mod\src\main\java', not found
+Resolve mutations for :processTestResources (Thread[#208,Execution worker Thread 10,5,main]) started.
+:processTestResources (Thread[#208,Execution worker Thread 10,5,main]) started.
+
+> Task :processTestResources NO-SOURCE
+Skipping task ':processTestResources' as it has no source files and no previous output files.
+Resolve mutations for :validateAccessWidener (Thread[#208,Execution worker Thread 10,5,main]) started.
+:validateAccessWidener (Thread[#208,Execution worker Thread 10,5,main]) started.
+
+> Task :validateAccessWidener NO-SOURCE
+Skipping task ':validateAccessWidener' as it has no source files and no previous output files.
+
+> Task :compileKotlin
+Caching disabled for task ':compileKotlin' because:
+  Build cache is disabled
+Task ':compileKotlin' is not up-to-date because:
+  Output property 'destinationDirectory' file C:\Development\Bazaar Flipper\mod\build\classes\kotlin\main has been removed.
+  Output property 'destinationDirectory' file C:\Development\Bazaar Flipper\mod\build\classes\kotlin\main\com has been removed.
+  Output property 'destinationDirectory' file C:\Development\Bazaar Flipper\mod\build\classes\kotlin\main\com\bazaarflipper has been removed.
+  and more...
+The input changes require a full rebuild for incremental task ':compileKotlin'.
+file or directory 'C:\Development\Bazaar Flipper\mod\src\main\java', not found
+file or directory 'C:\Development\Bazaar Flipper\mod\src\main\java', not found
+file or directory 'C:\Development\Bazaar Flipper\mod\src\main\java', not found
+file or directory 'C:\Development\Bazaar Flipper\mod\src\main\java', not found
+Kotlin source files: C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\BazaarFlipperClient.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\config\ModConfig.kt, C:\Development\Bazaar Flipper\mod\src\main\kotlin\com\bazaarflipper\market\MarketSource.kt
+Java source files: 
+Script source files: 
+Script file extensions: 
+Using Kotlin/JVM incremental compilation
+[KOTLIN] Kotlin compilation 'jdkHome' argument: C:\Program Files\Zulu\zulu-25
+i: cannot connect to registry: Connection refused: connect
+i: cannot connect to registry: Connection refused: connect
+i: starting the daemon as: C:\Program Files\Zulu\zulu-25\bin\java -cp C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-compat\2.5.0\a6871d30d0e50cd635718cb4df17da26d5024ff2\kotlin-build-tools-compat-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-impl\2.5.0\12c2fdcdd320842a83a6df4c10ddf44b7f765f76\kotlin-build-tools-impl-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-tooling-core\2.5.0\5028a3cd40ccc1f450cb3fbde6d6c83d2015c955\kotlin-tooling-core-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-cri-impl\2.5.0\26491c0cf6fb7ee2cba6878ae9122f92dc3f5e98\kotlin-build-tools-cri-impl-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-compiler-runner\2.5.0\dc3465370e39e3d3e60b89a9e4ba11c525d7efba\kotlin-compiler-runner-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-compiler-embeddable\2.5.0\96536691f24083c05dc81db67b863b68e1b66371\kotlin-compiler-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-api\2.5.0\dc8c0427050fc6c4013f3c7c4e8ad5b328beba6d\kotlin-build-tools-api-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-daemon-client\2.5.0\f038132ff2c8db9a7e3b567f5751fed671d4bfff\kotlin-daemon-client-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-stdlib\2.5.0\79dede92923d18faac0c7e49539cdbde2691f6c8\kotlin-stdlib-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\typescript-export-standalone-embeddable\2.5.0\a292eeb2bfa739b9908f72fa6a4870f424b25487\typescript-export-standalone-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains\annotations\13.0\919f0dfe192fb4e063e7dacadee7f8bb9a2672a9\annotations-13.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-reflect\1.6.10\1cbe9c92c12a94eea200d23c2bbaedaf3daf5132\kotlin-reflect-1.6.10.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-daemon-embeddable\2.5.0\3da6b7f6284b53e5d964af2230321d508abd2846\kotlin-daemon-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlinx\kotlinx-coroutines-core-jvm\1.8.0\ac1dc37a30a93150b704022f8d895ee1bd3a36b3\kotlinx-coroutines-core-jvm-1.8.0.jar -Djava.awt.headless=true -Djava.rmi.server.hostname=127.0.0.1 -Xmx2G -XX:ReservedCodeCacheSize=320m -Dkotlin.environment.keepalive -ea -Dkotlin.daemon.custom.run.files.path.for.tests=C:\Users\gavin\AppData\Local\kotlin\daemon -XX:+UseCodeCacheFlushing -XX:+UseParallelGC -Dkotlin.daemon.initiator.marker.file=C:\Users\gavin\AppData\Local\Temp\kotlin-compiler-client-318693025470497291-is-running --add-exports java.base/sun.nio.ch=ALL-UNNAMED org.jetbrains.kotlin.daemon.KotlinCompileDaemon --daemon-logsPath C:\Users\gavin\AppData\Local\Temp --daemon-logsFileSizeLimit=1048576 --daemon-logsFileCountLimit=3 --daemon-runFilesPath C:\Users\gavin\AppData\Local\kotlin\daemon --daemon-autoshutdownIdleSeconds=7200 --daemon-compilerClasspath C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-compat\2.5.0\a6871d30d0e50cd635718cb4df17da26d5024ff2\kotlin-build-tools-compat-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-impl\2.5.0\12c2fdcdd320842a83a6df4c10ddf44b7f765f76\kotlin-build-tools-impl-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-tooling-core\2.5.0\5028a3cd40ccc1f450cb3fbde6d6c83d2015c955\kotlin-tooling-core-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-cri-impl\2.5.0\26491c0cf6fb7ee2cba6878ae9122f92dc3f5e98\kotlin-build-tools-cri-impl-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-compiler-runner\2.5.0\dc3465370e39e3d3e60b89a9e4ba11c525d7efba\kotlin-compiler-runner-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-compiler-embeddable\2.5.0\96536691f24083c05dc81db67b863b68e1b66371\kotlin-compiler-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-build-tools-api\2.5.0\dc8c0427050fc6c4013f3c7c4e8ad5b328beba6d\kotlin-build-tools-api-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-daemon-client\2.5.0\f038132ff2c8db9a7e3b567f5751fed671d4bfff\kotlin-daemon-client-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-stdlib\2.5.0\79dede92923d18faac0c7e49539cdbde2691f6c8\kotlin-stdlib-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\typescript-export-standalone-embeddable\2.5.0\a292eeb2bfa739b9908f72fa6a4870f424b25487\typescript-export-standalone-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains\annotations\13.0\919f0dfe192fb4e063e7dacadee7f8bb9a2672a9\annotations-13.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-reflect\1.6.10\1cbe9c92c12a94eea200d23c2bbaedaf3daf5132\kotlin-reflect-1.6.10.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-daemon-embeddable\2.5.0\3da6b7f6284b53e5d964af2230321d508abd2846\kotlin-daemon-embeddable-2.5.0.jar;C:\Users\gavin\.gradle\caches\modules-2\files-2.1\org.jetbrains.kotlinx\kotlinx-coroutines-core-jvm\1.8.0\ac1dc37a30a93150b704022f8d895ee1bd3a36b3\kotlinx-coroutines-core-jvm-1.8.0.jar
+i: #1 retrying connecting to the daemon 
+i: cannot connect to registry: Connection refused: connect
+i: cannot connect to registry: Connection refused: connect
+i: Options for KOTLIN DAEMON: IncrementalCompilationOptions(super=CompilationOptions(compilerMode=INCREMENTAL_COMPILER, targetPlatform=JVM, reportCategories=[0], reportSeverity=2, requestedCompilationResults=[0], kotlinScriptExtensions=[], generateCompilerRefIndex=true), sourceChanges=org.jetbrains.kotlin.buildtools.api.SourcesChanges$Unknown@2427ffd8, classpathChanges=NotAvailableDueToMissingClasspathSnapshot, workingDir=C:\Development\Bazaar Flipper\mod\build\kotlin\compileKotlin\cacheable, multiModuleICSettings=null, icFeatures=IncrementalCompilationFeatures(usePreciseJavaTracking=true, withAbiSnapshot=false, preciseCompilationResultsBackup=true, keepIncrementalCompilationCachesInMemory=true, enableUnsafeIncrementalCompilationForMultiplatform=false, enableMonotonousIncrementalCompileSetExpansion=true), outputFiles=[C:\Development\Bazaar Flipper\mod\build\classes\kotlin\main, C:\Development\Bazaar Flipper\mod\build\kotlin\compileKotlin\cacheable, C:\Development\Bazaar Flipper\mod\build\kotlin\compileKotlin\local-state])
+i: Finished executing kotlin compiler using DAEMON strategy
+Resolve mutations for :compileJava (Thread[#201,Execution worker Thread 3,5,main]) started.
+:compileJava (Thread[#201,Execution worker Thread 3,5,main]) started.
+
+> Task :compileJava NO-SOURCE
+Skipping task ':compileJava' as it has no source files and no previous output files.
+Resolve mutations for :classes (Thread[#201,Execution worker Thread 3,5,main]) started.
+:classes (Thread[#201,Execution worker Thread 3,5,main]) started.
+
+> Task :classes
+Skipping task ':classes' as it has no actions.
+Resolve mutations for :jar (Thread[#201,Execution worker Thread 3,5,main]) started.
+:jar (Thread[#201,Execution worker Thread 3,5,main]) started.
+
+> Task :jar
+Custom actions are attached to task ':jar'.
+Caching disabled for task ':jar' because:
+  Build cache is disabled
+  Not worth caching
+Task ':jar' is not up-to-date because:
+  Output property 'archiveFile' file C:\Development\Bazaar Flipper\mod\build\libs\bazaar-flipper-0.1.0-alpha.1.jar has been removed.
+file or directory 'C:\Development\Bazaar Flipper\mod\build\classes\java\main', not found
+Resolve mutations for :assemble (Thread[#201,Execution worker Thread 3,5,main]) started.
+:assemble (Thread[#201,Execution worker Thread 3,5,main]) started.
+
+> Task :assemble
+Skipping task ':assemble' as it has no actions.
+Resolve mutations for :compileTestKotlin (Thread[#201,Execution worker Thread 3,5,main]) started.
+:compileTestKotlin (Thread[#201,Execution worker Thread 3,5,main]) started.
+
+> Task :compileTestKotlin NO-SOURCE
+Skipping task ':compileTestKotlin' as it has no source files and no previous output files.
+Resolve mutations for :compileTestJava (Thread[#201,Execution worker Thread 3,5,main]) started.
+:compileTestJava (Thread[#201,Execution worker Thread 3,5,main]) started.
+
+> Task :compileTestJava NO-SOURCE
+Skipping task ':compileTestJava' as it has no source files and no previous output files.
+Resolve mutations for :testClasses (Thread[#201,Execution worker Thread 3,5,main]) started.
+:testClasses (Thread[#201,Execution worker Thread 3,5,main]) started.
+
+> Task :testClasses UP-TO-DATE
+Skipping task ':testClasses' as it has no actions.
+Resolve mutations for :test (Thread[#201,Execution worker Thread 3,5,main]) started.
+:test (Thread[#201,Execution worker Thread 3,5,main]) started.
+
+> Task :test NO-SOURCE
+Skipping task ':test' as it has no source files and no previous output files.
+Resolve mutations for :check (Thread[#201,Execution worker Thread 3,5,main]) started.
+:check (Thread[#201,Execution worker Thread 3,5,main]) started.
+
+> Task :check UP-TO-DATE
+Skipping task ':check' as it has no actions.
+Resolve mutations for :build (Thread[#201,Execution worker Thread 3,5,main]) started.
+:build (Thread[#201,Execution worker Thread 3,5,main]) started.
+
+> Task :build
+Skipping task ':build' as it has no actions.
+Build 9d615cab-fb19-49ed-a66c-91aa1f210773 is closed
+
+BUILD SUCCESSFUL in 9s
+6 actionable tasks: 6 executed
+Watched directory hierarchies: [C:\Development\Bazaar Flipper\mod]
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.8.1/userguide/configuration_cache_enabling.html

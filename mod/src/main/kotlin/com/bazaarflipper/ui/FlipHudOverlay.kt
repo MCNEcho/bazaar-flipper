@@ -1,0 +1,269 @@
+package com.bazaarflipper.ui
+
+import com.bazaarflipper.BazaarFlipperClient
+import com.bazaarflipper.client.AutomationMode
+import com.bazaarflipper.client.BazaarClientController
+import com.bazaarflipper.config.BazaarNavigationMode
+import com.bazaarflipper.config.model.HudElementConfig
+import com.bazaarflipper.config.model.HudLayoutConfig
+import com.bazaarflipper.telemetry.ModTelemetry
+import com.bazaarflipper.ui.compat.CornerStyle
+import com.bazaarflipper.ui.compat.McGuiCompat
+import com.bazaarflipper.ui.hud.HudLayoutMath
+import com.bazaarflipper.ui.hud.HudRect
+import com.bazaarflipper.ui.theme.ColorMath
+import com.bazaarflipper.ui.theme.ThemePalette
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
+import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.Font
+import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.resources.Identifier
+import java.util.Locale
+
+enum class HudBoxId(val label: String) {
+    STATUS_FLIPS("Status & Flips"),
+    ACTIVE_ORDERS("Active Orders"),
+    SESSION_PROFIT("Profit & Limit"),
+    DATA_AGE("Data Age"),
+}
+
+data class HudBoxRenderData(
+    val id: HudBoxId,
+    val baseWidth: Int,
+    val baseHeight: Int,
+    val lines: List<Pair<String, Int>>,
+    val config: HudElementConfig,
+    val rect: HudRect,
+)
+
+object FlipHudOverlay {
+    private const val PADDING = 5
+    private var registered = false
+    private val failedElements = HashSet<HudBoxId>()
+
+    fun register() {
+        if (registered) return
+        registered = true
+        val id = Identifier.fromNamespaceAndPath(BazaarFlipperClient.MOD_ID, "flip_hud")
+        HudElementRegistry.addLast(id, HudElement { graphics, _ -> render(graphics) })
+    }
+
+    fun resetCircuitBreaker() {
+        failedElements.clear()
+    }
+
+    fun elementConfig(layout: HudLayoutConfig, id: HudBoxId): HudElementConfig = when (id) {
+        HudBoxId.STATUS_FLIPS -> layout.topFlips
+        HudBoxId.ACTIVE_ORDERS -> layout.activeOrders
+        HudBoxId.SESSION_PROFIT -> layout.sessionProfit
+        HudBoxId.DATA_AGE -> layout.dataAge
+    }
+
+    fun withElementConfig(layout: HudLayoutConfig, id: HudBoxId, updated: HudElementConfig): HudLayoutConfig = when (id) {
+        HudBoxId.STATUS_FLIPS -> layout.copy(topFlips = updated)
+        HudBoxId.ACTIVE_ORDERS -> layout.copy(activeOrders = updated)
+        HudBoxId.SESSION_PROFIT -> layout.copy(sessionProfit = updated)
+        HudBoxId.DATA_AGE -> layout.copy(dataAge = updated)
+    }
+
+    fun computeBoxes(
+        screenW: Int,
+        screenH: Int,
+        font: Font,
+        layout: HudLayoutConfig,
+        palette: ThemePalette,
+        includeHidden: Boolean = false,
+        samplePreview: Boolean = false,
+    ): List<HudBoxRenderData> {
+        val result = ArrayList<HudBoxRenderData>(4)
+        for (id in HudBoxId.entries) {
+            val elCfg = elementConfig(layout, id)
+            if (!includeHidden && !elCfg.visible) continue
+            val lines = buildLines(id, palette, elCfg, samplePreview)
+            val contentW = lines.maxOfOrNull { font.width(it.first) } ?: 64
+            val baseW = (contentW + PADDING * 2).coerceIn(96, 268)
+            val lineStep = font.lineHeight + 2
+            val baseH = PADDING * 2 + lines.size * lineStep - 2
+            val (scaledW, scaledH) = HudLayoutMath.scaledSize(baseW, baseH, elCfg.scale)
+            val (x, y) = HudLayoutMath.resolvePosition(
+                anchor = elCfg.anchor,
+                offsetX = elCfg.offsetX,
+                offsetY = elCfg.offsetY,
+                boxW = scaledW,
+                boxH = scaledH,
+                screenW = screenW,
+                screenH = screenH,
+            )
+            result.add(
+                HudBoxRenderData(
+                    id = id,
+                    baseWidth = baseW,
+                    baseHeight = baseH,
+                    lines = lines,
+                    config = elCfg,
+                    rect = HudRect(x, y, scaledW, scaledH),
+                ),
+            )
+        }
+        return result
+    }
+
+    fun renderBox(
+        graphics: GuiGraphicsExtractor,
+        font: Font,
+        box: HudBoxRenderData,
+        palette: ThemePalette,
+        cornerStyle: CornerStyle,
+        highlightBorder: Boolean = false,
+        dimmed: Boolean = false,
+    ) {
+        val bgAlpha = if (dimmed) (box.config.opacity * 0.45) else box.config.opacity
+        val bg = ColorMath.multiplyAlpha(palette.surface, bgAlpha)
+        val border = when {
+            highlightBorder -> palette.accent
+            dimmed -> ColorMath.multiplyAlpha(palette.border, 0.5)
+            else -> palette.border
+        }
+        val scale = box.config.scale.coerceIn(0.5, 2.5).toFloat()
+        val lineStep = font.lineHeight + 2
+
+        McGuiCompat.withPose(graphics) {
+            val pose = graphics.pose()
+            pose.translate(box.rect.x.toFloat(), box.rect.y.toFloat())
+            pose.scale(scale, scale)
+            McGuiCompat.drawRoundedRect(graphics, 0, 0, box.baseWidth, box.baseHeight, bg, cornerStyle)
+            if (box.config.showBorder || highlightBorder) {
+                McGuiCompat.drawRoundedOutline(graphics, 0, 0, box.baseWidth, box.baseHeight, border, cornerStyle)
+            }
+            var textY = PADDING
+            for ((text, color) in box.lines) {
+                val drawCol = if (dimmed) ColorMath.multiplyAlpha(color, 0.5) else color
+                val clipped = McGuiCompat.ellipsize(font, text, box.baseWidth - PADDING * 2)
+                McGuiCompat.text(graphics, font, clipped, PADDING, textY, drawCol, shadow = false)
+                textY += lineStep
+            }
+        }
+    }
+
+    private fun render(graphics: GuiGraphicsExtractor) {
+        val appCfg = BazaarFlipperClient.appConfig
+        val hudCfg = appCfg.hud
+        if (!hudCfg.enabled) return
+
+        val client = Minecraft.getInstance()
+        if (client.player == null) return
+        if (hudCfg.hideInF1 && McGuiCompat.isHudHidden(client)) return
+        if (hudCfg.hideInF3 && McGuiCompat.isDebugScreenShown(client)) return
+        if (hudCfg.hideInMenus && client.gui.screen() != null) return
+
+        val palette = BazaarClientController.activeThemePalette()
+        val cornerStyle = if (appCfg.appearance.roundedCorners) CornerStyle.ROUNDED else CornerStyle.SQUARE
+        val font = client.font
+        val screenW = client.window.guiScaledWidth
+        val screenH = client.window.guiScaledHeight
+
+        val boxes = computeBoxes(screenW, screenH, font, hudCfg, palette, includeHidden = false, samplePreview = false)
+        for (box in boxes) {
+            if (box.id in failedElements) continue
+            try {
+                renderBox(graphics, font, box, palette, cornerStyle)
+            } catch (ex: Exception) {
+                failedElements.add(box.id)
+                ModTelemetry.error("hud", "Disabled failing HUD element ${box.id}: ${ex.message}", ex)
+            }
+        }
+    }
+
+    private fun buildLines(
+        id: HudBoxId,
+        palette: ThemePalette,
+        elCfg: HudElementConfig,
+        samplePreview: Boolean,
+    ): List<Pair<String, Int>> {
+        val cfg = BazaarFlipperClient.config
+        val analysis = BazaarClientController.latestAnalysis()
+        val autoStatus = BazaarClientController.automation.status()
+        val profit = BazaarClientController.profitLedger.snapshot(cfg.dailyBazaarLimitCoins)
+        val pred = BazaarClientController.latestPrediction()
+        val purseLabel = BazaarClientController.livePurse()?.let { BazaarClientController.formatCompact(it) } ?: if (samplePreview) "120M" else "?"
+        val navShort = when (cfg.bazaarNavigationMode) {
+            BazaarNavigationMode.DIRECT_COMMAND -> "DIR"
+            BazaarNavigationMode.MENU_TRAVERSAL -> "MENU"
+            BazaarNavigationMode.SEARCH_SIGN -> "SRCH"
+        }
+
+        return when (id) {
+            HudBoxId.STATUS_FLIPS -> {
+                val lines = ArrayList<Pair<String, Int>>(elCfg.rowCount + 2)
+                val stateTag = when {
+                    autoStatus.paused -> "PAUSED"
+                    autoStatus.thinkRemainingSec > 0 -> "THINK ${autoStatus.thinkRemainingSec}s"
+                    autoStatus.cooldownRemainingSec > 0 -> "CD ${autoStatus.cooldownRemainingSec}s"
+                    autoStatus.mode == AutomationMode.IDLE -> "IDLE"
+                    else -> autoStatus.mode.name
+                }
+                lines.add("Bazaar [$stateTag] | $purseLabel | ${cfg.flipStyle}" to palette.accent)
+                val top = analysis?.passingCandidates?.take(elCfg.rowCount.coerceIn(1, 8)).orEmpty()
+                if (top.isEmpty() && samplePreview) {
+                    lines.add("1. Booster Cookie 560k 4% 32M/h" to palette.bazaarProfit)
+                    lines.add("2. Griffin Feather 6.2k 5% 6.1M/h" to palette.primaryText)
+                } else if (top.isEmpty()) {
+                    lines.add("Waiting for verified quotes..." to palette.mutedText)
+                } else {
+                    top.forEachIndexed { idx, c ->
+                        val est = c.estimatedProfitPerHour?.let { "${BazaarClientController.formatCompact(it)}/h" } ?: "?"
+                        val row = String.format(Locale.US, "%d. %s %.1f%% %s", idx + 1, c.displayName, c.netMarginPercent, est)
+                        lines.add(row to if (idx == 0) palette.bazaarProfit else palette.primaryText)
+                    }
+                }
+                lines.add("[G] Start/Stop  [P] Pause  [B] Menu" to palette.mutedText)
+                lines
+            }
+            HudBoxId.ACTIVE_ORDERS -> {
+                val lines = ArrayList<Pair<String, Int>>(4)
+                lines.add("Orders: ${autoStatus.activeOrdersCount}/${cfg.maxActiveOrders} (${cfg.flipSpeed})" to palette.accent)
+                when {
+                    autoStatus.dailyLimitPaused -> lines.add("Daily limit reached" to palette.warning)
+                    autoStatus.paused -> lines.add("Paused — orders kept open" to palette.warning)
+                    autoStatus.cooldownRemainingSec > 0 -> lines.add("Cooldown: ${autoStatus.cooldownRemainingSec}s" to palette.warning)
+                    autoStatus.thinkRemainingSec > 0 -> lines.add("Thinking: ${autoStatus.thinkRemainingSec}s" to palette.info)
+                    else -> lines.add("Step: ${autoStatus.step}" to palette.primaryText)
+                }
+                val slots = BazaarClientController.freeInventorySlots()
+                lines.add(
+                    if (slots <= 0) "Inventory full (buys paused)" to palette.error
+                    else "Free slots: $slots/36" to palette.mutedText,
+                )
+                val outdated = BazaarClientController.outdatedOrders().take(2)
+                for (o in outdated) {
+                    val side = if (o.side.equals("BUY", ignoreCase = true)) "B" else "S"
+                    lines.add(String.format(Locale.US, "OUTDATED %s %s -%.1fc (#%d)", side, o.itemName, o.outbidByCoins, o.ordersAhead) to palette.warning)
+                }
+                lines
+            }
+            HudBoxId.SESSION_PROFIT -> {
+                val lines = ArrayList<Pair<String, Int>>(4)
+                lines.add("Profit: ${BazaarClientController.formatCompact(profit.sessionRealizedProfit)} (${BazaarClientController.formatCompact(profit.realizedProfitPerHour)}/h)" to palette.bazaarProfit)
+                lines.add("Est: ${BazaarClientController.formatCompact(pred.conservativeCoinsPerHour)}-${BazaarClientController.formatCompact(pred.optimisticCoinsPerHour)}/h" to palette.info)
+                val hrsLeft = profit.estimatedHoursToDailyLimit?.let { String.format(Locale.US, " ~%.1fh", it) } ?: ""
+                lines.add("Limit: ${BazaarClientController.formatCompact(profit.dailyLimitRemainingCoins)}$hrsLeft" to palette.mutedText)
+                lines
+            }
+            HudBoxId.DATA_AGE -> {
+                val snap = BazaarClientController.latestSnapshot()
+                val ageText = snap?.let { "${it.ageMillis() / 1_000L}s ago" } ?: if (samplePreview) "4s ago" else "none"
+                val stale = snap?.isStale(staleThresholdSec = BazaarFlipperClient.appConfig.dataSource.staleDataThresholdSec) == true
+                val syncSec = BazaarClientController.secondsUntilNextApiSync()
+                val out = ArrayList<Pair<String, Int>>(3)
+                out.add("${cfg.marketSourceMode}/$navShort • ${cfg.bazaarFlipperUpgrade.taxPercent}%" to palette.accent)
+                out.add("BZ:${BazaarClientController.bazaarCount()} AH:${BazaarClientController.auctionCount()} • $ageText" to if (stale) palette.staleData else palette.mutedText)
+                if (syncSec > 0 || samplePreview) {
+                    val s = if (syncSec > 0) syncSec else 11
+                    out.add("Next API sync in ${s}s" to palette.info)
+                }
+                out
+            }
+        }
+    }
+}

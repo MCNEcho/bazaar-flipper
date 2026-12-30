@@ -1,0 +1,398 @@
+package com.bazaarflipper.config.storage
+
+import com.bazaarflipper.config.BazaarNavigationMode
+import com.bazaarflipper.config.BazaarTaxTier
+import com.bazaarflipper.config.MarketSourceMode
+import com.bazaarflipper.config.model.AppConfig
+import com.bazaarflipper.config.model.HudAnchor
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import java.io.IOException
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+
+data class MigrationReport(
+    val fromVersion: Int,
+    val toVersion: Int,
+    val migratedKeys: List<String> = emptyList(),
+    val droppedKeys: List<String> = emptyList(),
+    val ignoredKeys: List<String> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    val backupPath: Path? = null,
+)
+
+data class MigrationOutcome(
+    val migrated: Boolean,
+    val json: JsonObject,
+    val report: MigrationReport,
+)
+
+interface MigrationStep {
+    val fromVersion: Int
+    val toVersion: Int
+    fun migrate(root: JsonObject): MigrationStepResult
+}
+
+data class MigrationStepResult(
+    val json: JsonObject,
+    val migratedKeys: List<String> = emptyList(),
+    val droppedKeys: List<String> = emptyList(),
+    val ignoredKeys: List<String> = emptyList(),
+    val warnings: List<String> = emptyList(),
+)
+
+object LegacyConfigMigrator {
+    private val steps: List<MigrationStep> = listOf(V1ToV2MigrationStep, V2ToV3MigrationStep, V3ToV4MigrationStep, V4ToV5MigrationStep)
+
+    fun detectVersion(root: JsonObject): Int {
+        val raw = root["schemaVersion"] as? JsonPrimitive ?: return 1
+        return raw.intOrNull ?: 1
+    }
+
+    fun migrateIfNeeded(
+        rawRoot: JsonObject,
+        sourcePath: Path? = null,
+        rawFileContent: String? = null,
+    ): MigrationOutcome {
+        val startVersion = detectVersion(rawRoot)
+        if (startVersion >= AppConfig.CURRENT_SCHEMA_VERSION) {
+            return MigrationOutcome(
+                migrated = false,
+                json = rawRoot,
+                report = MigrationReport(fromVersion = startVersion, toVersion = startVersion),
+            )
+        }
+
+        var backupPath: Path? = null
+        if (sourcePath != null && rawFileContent != null && startVersion in 1..4) {
+            val suffix = ".v$startVersion.bak"
+            val candidate = sourcePath.resolveSibling("${sourcePath.fileName}$suffix")
+            if (!Files.exists(candidate)) {
+                try {
+                    candidate.parent?.let { Files.createDirectories(it) }
+                    Files.writeString(candidate, rawFileContent, StandardCharsets.UTF_8)
+                    backupPath = candidate
+                } catch (_: IOException) {
+                    backupPath = null
+                }
+            } else {
+                backupPath = candidate
+            }
+        }
+
+        var current = rawRoot
+        var version = startVersion
+        val migratedKeys = ArrayList<String>()
+        val droppedKeys = ArrayList<String>()
+        val ignoredKeys = ArrayList<String>()
+        val warnings = ArrayList<String>()
+
+        while (version < AppConfig.CURRENT_SCHEMA_VERSION) {
+            val step = steps.firstOrNull { it.fromVersion == version } ?: break
+            val res = step.migrate(current)
+            current = res.json
+            version = step.toVersion
+            migratedKeys.addAll(res.migratedKeys)
+            droppedKeys.addAll(res.droppedKeys)
+            ignoredKeys.addAll(res.ignoredKeys)
+            warnings.addAll(res.warnings)
+        }
+
+        return MigrationOutcome(
+            migrated = true,
+            json = current,
+            report = MigrationReport(
+                fromVersion = startVersion,
+                toVersion = version,
+                migratedKeys = migratedKeys,
+                droppedKeys = droppedKeys,
+                ignoredKeys = ignoredKeys,
+                warnings = warnings,
+                backupPath = backupPath,
+            ),
+        )
+    }
+
+    private object V1ToV2MigrationStep : MigrationStep {
+        override val fromVersion: Int = 1
+        override val toVersion: Int = 2
+
+        private val generalKeys = setOf("bazaarFlipperUpgrade")
+        private val filterKeys = setOf(
+            "minMarginCoins",
+            "minMarginPercent",
+            "minHourlyVolume",
+            "preferKnownVolume",
+            "estimatedFillShare",
+            "minEstimatedProfitPerHour",
+            "maxOrderBudgetCoins",
+            "maxSpreadRatio",
+            "minOrderCount",
+            "applyUndercut",
+            "maxResults",
+        )
+        private val orderKeys = setOf(
+            "bazaarNavigationMode",
+            "maxActiveOrders",
+            "requireLivePurseForAutoBuy",
+            "confirmPriceTolerancePercent",
+            "minOrderAgeBeforeCancelSec",
+            "orderCancelMinutesPerMillion",
+            "cancelSuppressSec",
+            "actionDelayMs",
+        )
+        private val dataSourceKeys = setOf(
+            "marketSourceMode",
+            "coflnetApiBaseUrl",
+            "coflnetSessionToken",
+            "coflnetPollIntervalSec",
+            "coflnetBatchSize",
+            "apiBaseUrl",
+            "apiKey",
+            "bazaarApiPollIntervalSec",
+            "auctionApiEnabled",
+            "auctionApiPollIntervalSec",
+            "auctionMaxPagesPerPoll",
+        )
+        private val hudKeys = setOf("hudEnabled", "hudX", "hudY")
+        private val advancedKeys = setOf("debugLogging")
+        private val dropped = setOf("autoActionEnabled")
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val droppedKeys = ArrayList<String>()
+            val ignoredKeys = ArrayList<String>()
+            val warnings = ArrayList<String>()
+
+            val general = LinkedHashMap<String, JsonElement>()
+            val filters = LinkedHashMap<String, JsonElement>()
+            val orders = LinkedHashMap<String, JsonElement>()
+            val dataSource = LinkedHashMap<String, JsonElement>()
+            val hudTopFlips = LinkedHashMap<String, JsonElement>()
+            val hud = LinkedHashMap<String, JsonElement>()
+            val advanced = LinkedHashMap<String, JsonElement>()
+
+            hudTopFlips["anchor"] = JsonPrimitive(HudAnchor.TOP_LEFT.name)
+
+            for ((key, value) in root.entries) {
+                when (key) {
+                    in dropped -> {
+                        droppedKeys.add(key)
+                        warnings.add("Dropped unused legacy key '$key' during v1->v2 migration")
+                    }
+                    in generalKeys -> {
+                        if (key == "bazaarFlipperUpgrade") {
+                            val normalized = normalizeEnum(value, BazaarTaxTier.entries, BazaarTaxTier.NONE, key, warnings)
+                            general[key] = JsonPrimitive(normalized.name)
+                        } else {
+                            general[key] = value
+                        }
+                        migratedKeys.add(key)
+                    }
+                    in filterKeys -> {
+                        filters[key] = value
+                        migratedKeys.add(key)
+                    }
+                    in orderKeys -> {
+                        if (key == "bazaarNavigationMode") {
+                            val normalized = normalizeEnum(value, BazaarNavigationMode.entries, BazaarNavigationMode.SEARCH_SIGN, key, warnings)
+                            orders[key] = JsonPrimitive(normalized.name)
+                        } else {
+                            orders[key] = value
+                        }
+                        migratedKeys.add(key)
+                    }
+                    in dataSourceKeys -> {
+                        if (key == "marketSourceMode") {
+                            val normalized = normalizeEnum(value, MarketSourceMode.entries, MarketSourceMode.HYBRID, key, warnings)
+                            dataSource[key] = JsonPrimitive(normalized.name)
+                        } else {
+                            dataSource[key] = value
+                        }
+                        migratedKeys.add(key)
+                    }
+                    in hudKeys -> {
+                        when (key) {
+                            "hudEnabled" -> hud["enabled"] = value
+                            "hudX" -> hudTopFlips["offsetX"] = value
+                            "hudY" -> hudTopFlips["offsetY"] = value
+                        }
+                        migratedKeys.add(key)
+                    }
+                    in advancedKeys -> {
+                        advanced[key] = value
+                        migratedKeys.add(key)
+                    }
+                    "schemaVersion" -> Unit
+                    else -> {
+                        ignoredKeys.add(key)
+                    }
+                }
+            }
+
+            if (hudTopFlips.size > 1) {
+                hud["topFlips"] = JsonObject(hudTopFlips)
+            }
+
+            val v2 = buildJsonObject {
+                put("schemaVersion", 2)
+                if (general.isNotEmpty()) put("general", JsonObject(general))
+                if (filters.isNotEmpty()) put("filters", JsonObject(filters))
+                if (orders.isNotEmpty()) put("orders", JsonObject(orders))
+                if (dataSource.isNotEmpty()) put("dataSource", JsonObject(dataSource))
+                if (hud.isNotEmpty()) put("hud", JsonObject(hud))
+                if (advanced.isNotEmpty()) put("advanced", JsonObject(advanced))
+            }
+
+            return MigrationStepResult(
+                json = v2,
+                migratedKeys = migratedKeys,
+                droppedKeys = droppedKeys,
+                ignoredKeys = ignoredKeys,
+                warnings = warnings,
+            )
+        }
+
+        private fun <E : Enum<E>> normalizeEnum(
+            value: JsonElement,
+            entries: List<E>,
+            fallback: E,
+            key: String,
+            warnings: MutableList<String>,
+        ): E {
+            val raw = runCatching { value.jsonPrimitive.content.trim() }.getOrNull()
+            if (raw.isNullOrEmpty()) {
+                warnings.add("Invalid enum value for '$key'; defaulted to ${fallback.name}")
+                return fallback
+            }
+            val match = entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+            if (match == null) {
+                warnings.add("Unknown enum value '$raw' for '$key'; defaulted to ${fallback.name}")
+                return fallback
+            }
+            return match
+        }
+    }
+
+    private object V2ToV3MigrationStep : MigrationStep {
+        override val fromVersion: Int = 2
+        override val toVersion: Int = 3
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(3)
+
+            val existingFilters = root["filters"] as? JsonObject
+            val filters = LinkedHashMap<String, JsonElement>(existingFilters ?: emptyMap())
+            if ("budgetFractionOfPurse" !in filters) {
+                filters["budgetFractionOfPurse"] = JsonPrimitive(0.20)
+                migratedKeys.add("filters.budgetFractionOfPurse")
+            }
+            merged["filters"] = JsonObject(filters)
+
+            val existingOrders = root["orders"] as? JsonObject
+            val orders = LinkedHashMap<String, JsonElement>(existingOrders ?: emptyMap())
+            if ("outbidRelistCooldownSec" !in orders) {
+                orders["outbidRelistCooldownSec"] = JsonPrimitive(20L)
+                migratedKeys.add("orders.outbidRelistCooldownSec")
+            }
+            if ("useFlipOrderOnFullFill" !in orders) {
+                orders["useFlipOrderOnFullFill"] = JsonPrimitive(false)
+                migratedKeys.add("orders.useFlipOrderOnFullFill")
+            }
+            if ("dailyBazaarLimitCoins" !in orders) {
+                orders["dailyBazaarLimitCoins"] = JsonPrimitive(15_000_000_000.0)
+                migratedKeys.add("orders.dailyBazaarLimitCoins")
+            }
+            merged["orders"] = JsonObject(orders)
+
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                warnings = listOf("Migrated config schema v2->v3 (added purse budget fraction, outbid relist cooldown, Flip Order toggle, daily Bazaar limit)"),
+            )
+        }
+    }
+
+    private object V3ToV4MigrationStep : MigrationStep {
+        override val fromVersion: Int = 3
+        override val toVersion: Int = 4
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(4)
+
+            val existingOrders = root["orders"] as? JsonObject
+            val orders = LinkedHashMap<String, JsonElement>(existingOrders ?: emptyMap())
+            val prevFlipOrder = runCatching { orders["useFlipOrderOnFullFill"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() }.getOrNull()
+            orders["useFlipOrderOnFullFill"] = JsonPrimitive(false)
+            if (prevFlipOrder != false) {
+                migratedKeys.add("orders.useFlipOrderOnFullFill")
+            }
+            if ("maxRelistLossPercent" !in orders) {
+                orders["maxRelistLossPercent"] = JsonPrimitive(5.0)
+                migratedKeys.add("orders.maxRelistLossPercent")
+            }
+            if ("maxActiveOrdersPerItem" !in orders) {
+                orders["maxActiveOrdersPerItem"] = JsonPrimitive(1)
+                migratedKeys.add("orders.maxActiveOrdersPerItem")
+            }
+            if ("maxSingleItemPursePercent" !in orders) {
+                orders["maxSingleItemPursePercent"] = JsonPrimitive(25.0)
+                migratedKeys.add("orders.maxSingleItemPursePercent")
+            }
+            merged["orders"] = JsonObject(orders)
+
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                warnings = listOf("Migrated config schema v3->v4 (disabled useFlipOrderOnFullFill for inventory-first selling; added stop-loss and single-item exposure caps)"),
+            )
+        }
+    }
+
+    private object V4ToV5MigrationStep : MigrationStep {
+        override val fromVersion: Int = 4
+        override val toVersion: Int = 5
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val warnings = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(5)
+
+            val existingDs = root["dataSource"] as? JsonObject
+            val ds = LinkedHashMap<String, JsonElement>(existingDs ?: emptyMap())
+            val mode = runCatching { ds["marketSourceMode"]?.jsonPrimitive?.content?.trim() }.getOrNull()
+            val token = runCatching { ds["coflnetSessionToken"]?.jsonPrimitive?.content?.trim() }.getOrNull().orEmpty()
+            if (mode.equals(MarketSourceMode.COFLNET.name, ignoreCase = true) && token.isEmpty()) {
+                ds["marketSourceMode"] = JsonPrimitive(MarketSourceMode.HYBRID.name)
+                migratedKeys.add("dataSource.marketSourceMode")
+                warnings.add("Migrated config schema v4->v5 (switched unauthenticated COFLNET -> HYBRID 15s Hypixel API w/ full order-book depth)")
+            } else {
+                warnings.add("Migrated config schema v4->v5 (Scoring Engine v2 & per-quote freshness-preserving HYBRID)")
+            }
+            merged["dataSource"] = JsonObject(ds)
+
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                warnings = warnings,
+            )
+        }
+    }
+
+    val parser: Json = Json {
+        ignoreUnknownKeys = true
+        isLenient = false
+    }
+}

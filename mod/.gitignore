@@ -1,0 +1,18 @@
+# Gradle & Kotlin
+.gradle/
+.kotlin/
+build/
+run/
+logs/
+out/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db

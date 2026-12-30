@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "bazaar_flipper",
+  "version": "${version}",
+  "name": "Bazaar Flipper",
+  "description": "Fabric client-side Bazaar flipper mod for Minecraft 26.3.",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      {
+        "adapter": "kotlin",
+        "value": "com.bazaarflipper.BazaarFlipperClient"
+      }
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": ">=0.170.0+26.3",
+    "fabric-language-kotlin": ">=1.14.4+kotlin.2.5.0"
+  }
+}

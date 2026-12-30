@@ -1,0 +1,137 @@
+package com.bazaarflipper.config
+
+import com.bazaarflipper.config.model.AppConfig
+import com.bazaarflipper.config.model.HudAnchor
+import com.bazaarflipper.config.storage.ConfigStore
+import com.bazaarflipper.config.storage.LegacyConfigMigrator
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+
+class LegacyConfigMigrationTest {
+    @TempDir
+    lateinit var tempDir: Path
+
+    @Test
+    fun `migrates all 35 active v1 fields losslessly, drops autoActionEnabled, backs up v1, and is idempotent`() {
+        val path = ConfigStore.defaultPath(tempDir)
+        Files.createDirectories(path.parent)
+        val v1Json = """
+            {
+              "bazaarFlipperUpgrade": "tier_2",
+              "minMarginCoins": 250.5,
+              "minMarginPercent": 3.5,
+              "minHourlyVolume": 220.0,
+              "preferKnownVolume": false,
+              "estimatedFillShare": 0.08,
+              "minEstimatedProfitPerHour": 80000.0,
+              "maxOrderBudgetCoins": 25000000.0,
+              "maxSpreadRatio": 6.5,
+              "minOrderCount": 4,
+              "applyUndercut": false,
+              "maxResults": 15,
+              "marketSourceMode": "hybrid",
+              "bazaarNavigationMode": "menu_traversal",
+              "coflnetApiBaseUrl": "https://sky.coflnet.com",
+              "coflnetSessionToken": "secret-tok",
+              "coflnetPollIntervalSec": 90,
+              "coflnetBatchSize": 18,
+              "apiBaseUrl": "https://api.hypixel.net",
+              "apiKey": "secret-key",
+              "bazaarApiPollIntervalSec": 45,
+              "auctionApiEnabled": false,
+              "auctionApiPollIntervalSec": 120,
+              "auctionMaxPagesPerPoll": 30,
+              "maxActiveOrders": 7,
+              "requireLivePurseForAutoBuy": false,
+              "confirmPriceTolerancePercent": 7.5,
+              "minOrderAgeBeforeCancelSec": 600,
+              "orderCancelMinutesPerMillion": 12.0,
+              "cancelSuppressSec": 45,
+              "autoActionEnabled": true,
+              "actionDelayMs": 500,
+              "hudEnabled": false,
+              "hudX": 42,
+              "hudY": 64,
+              "debugLogging": false,
+              "unknownOldKey": "ignored"
+            }
+        """.trimIndent()
+        Files.writeString(path, v1Json, StandardCharsets.UTF_8)
+
+        val store = ConfigStore(path)
+        val loaded = store.load()
+        assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, loaded.schemaVersion)
+
+        // All 35 active fields preserved losslessly + v3 defaults populated
+        assertEquals(BazaarTaxTier.TIER_2, loaded.general.bazaarFlipperUpgrade)
+        assertEquals(0.20, loaded.filters.budgetFractionOfPurse, 1e-9)
+        assertEquals(20L, loaded.orders.outbidRelistCooldownSec)
+        assertFalse(loaded.orders.useFlipOrderOnFullFill)
+        assertEquals(15_000_000_000.0, loaded.orders.dailyBazaarLimitCoins, 1e-6)
+        assertEquals(250.5, loaded.filters.minMarginCoins, 1e-9)
+        assertEquals(3.5, loaded.filters.minMarginPercent, 1e-9)
+        assertEquals(220.0, loaded.filters.minHourlyVolume, 1e-9)
+        assertFalse(loaded.filters.preferKnownVolume)
+        assertEquals(0.08, loaded.filters.estimatedFillShare, 1e-9)
+        assertEquals(80_000.0, loaded.filters.minEstimatedProfitPerHour, 1e-9)
+        assertEquals(25_000_000.0, loaded.filters.maxOrderBudgetCoins, 1e-9)
+        assertEquals(6.5, loaded.filters.maxSpreadRatio, 1e-9)
+        assertEquals(4, loaded.filters.minOrderCount)
+        assertFalse(loaded.filters.applyUndercut)
+        assertEquals(15, loaded.filters.maxResults)
+        assertEquals(MarketSourceMode.HYBRID, loaded.dataSource.marketSourceMode)
+        assertEquals(BazaarNavigationMode.MENU_TRAVERSAL, loaded.orders.bazaarNavigationMode)
+        assertEquals("https://sky.coflnet.com", loaded.dataSource.coflnetApiBaseUrl)
+        assertEquals("secret-tok", loaded.dataSource.coflnetSessionToken)
+        assertEquals(90, loaded.dataSource.coflnetPollIntervalSec)
+        assertEquals(18, loaded.dataSource.coflnetBatchSize)
+        assertEquals("https://api.hypixel.net", loaded.dataSource.apiBaseUrl)
+        assertEquals("secret-key", loaded.dataSource.apiKey)
+        assertEquals(45, loaded.dataSource.bazaarApiPollIntervalSec)
+        assertFalse(loaded.dataSource.auctionApiEnabled)
+        assertEquals(120, loaded.dataSource.auctionApiPollIntervalSec)
+        assertEquals(30, loaded.dataSource.auctionMaxPagesPerPoll)
+        assertEquals(7, loaded.orders.maxActiveOrders)
+        assertFalse(loaded.orders.requireLivePurseForAutoBuy)
+        assertEquals(7.5, loaded.orders.confirmPriceTolerancePercent, 1e-9)
+        assertEquals(600L, loaded.orders.minOrderAgeBeforeCancelSec)
+        assertEquals(12.0, loaded.orders.orderCancelMinutesPerMillion, 1e-9)
+        assertEquals(45L, loaded.orders.cancelSuppressSec)
+        assertEquals(500L, loaded.orders.actionDelayMs)
+        assertFalse(loaded.hud.enabled)
+        assertEquals(HudAnchor.TOP_LEFT, loaded.hud.topFlips.anchor)
+        assertEquals(42, loaded.hud.topFlips.offsetX)
+        assertEquals(64, loaded.hud.topFlips.offsetY)
+        assertFalse(loaded.advanced.debugLogging)
+
+        // Backup, dropped autoActionEnabled, ignored unknown key, one-time notice
+        val backup = path.resolveSibling("config.json.v1.bak")
+        assertTrue(Files.exists(backup))
+        assertEquals(v1Json, Files.readString(backup, StandardCharsets.UTF_8))
+
+        val report = store.lastMigrationReport
+        assertNotNull(report)
+        assertEquals(listOf("autoActionEnabled"), report!!.droppedKeys)
+        assertEquals(listOf("unknownOldKey"), report.ignoredKeys)
+
+        val writtenV2 = Files.readString(path, StandardCharsets.UTF_8)
+        assertFalse(writtenV2.contains("autoActionEnabled"))
+        assertNotNull(store.consumePendingNotice())
+        assertNull(store.consumePendingNotice())
+
+        // Running migration a second time is strictly idempotent
+        val parsedV2 = LegacyConfigMigrator.parser.parseToJsonElement(writtenV2) as kotlinx.serialization.json.JsonObject
+        val secondRun = LegacyConfigMigrator.migrateIfNeeded(parsedV2)
+        assertFalse(secondRun.migrated)
+        assertEquals(loaded, store.load())
+        store.close()
+    }
+}

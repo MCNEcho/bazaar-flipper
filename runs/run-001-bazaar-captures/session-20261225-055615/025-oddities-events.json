@@ -1,0 +1,884 @@
+{
+  "capturedAtUtc": "2026-12-25T05:56:42.603350100Z",
+  "label": "oddities-events",
+  "title": "Oddities ➜ Events",
+  "screenClass": "net.minecraft.client.gui.screens.inventory.ContainerScreen",
+  "containerId": 37,
+  "totalSlots": 81,
+  "containerSlotCount": 45,
+  "slots": [
+    {
+      "slotIndex": 0,
+      "containerSlot": 0,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 1,
+      "containerSlot": 1,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 2,
+      "containerSlot": 2,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 3,
+      "containerSlot": 3,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 4,
+      "containerSlot": 4,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 5,
+      "containerSlot": 5,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 6,
+      "containerSlot": 6,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 7,
+      "containerSlot": 7,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 8,
+      "containerSlot": 8,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 9,
+      "containerSlot": 9,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 10,
+      "containerSlot": 10,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:paper",
+      "count": 1,
+      "displayName": "Spooky",
+      "lore": [
+        "12 products",
+        "",
+        "▶ Green Candy 553 | 611",
+        "▶ Purple Candy 11.7k | 12.8k",
+        "▶ Dark Candy 20.5k | 28.1k",
+        "▶ Ectoplasm 243.1k | 288.4k",
+        "▶ Pumpkin Guts 442.1k | 563.2k",
+        "▶ Spooky Fragment 8.3k | 11.9k",
+        "▶ Werewolf Skin 3.1k | 7k",
+        "▶ Soul Fragment 575.8k | 1.3M",
+        "▶ Bat Firework 52k | 93.5k",
+        "▶ Blast o' Lantern 9.6k | 11.3k",
+        "▶ Horseman's Candle 304.3k | 499.1k",
+        "▶ Expired Pumpkin 1.2k | 4.9k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 11,
+      "containerSlot": 11,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:player_head",
+      "count": 1,
+      "displayName": "Winter",
+      "lore": [
+        "8 products",
+        "",
+        "▶ White Gift 2.3k | 2.4k",
+        "▶ Green Gift 5.6k | 6.2k",
+        "▶ Red Gift 18.2k | 19.4k",
+        "▶ Party Gift 58.9k | 105k",
+        "▶ Refined Bottle of Jyrre 607.2k | 960.9k",
+        "▶ Volcanic Rock 500k | 550k",
+        "▶ Walnut 9.4k | 13.7k",
+        "▶ Blizzard in a Bottle Mixin 223k | 400k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 12,
+      "containerSlot": 12,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:paper",
+      "count": 1,
+      "displayName": "Minerals",
+      "lore": [
+        "2 products",
+        "",
+        "▶ Refined Mineral 101.1k | 106.1k",
+        "▶ Glossy Gemstone 1.3M | 1.3M",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 13,
+      "containerSlot": 13,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:paper",
+      "count": 1,
+      "displayName": "Jacob's Ticket",
+      "lore": [
+        "Uncommon commodity",
+        "",
+        "Buy price: 33,312 coins",
+        "167.5k in 214 offers",
+        "832.2k insta-buys in 7d",
+        "",
+        "Sell price: 27,165 coins",
+        "140.3k in 59 orders",
+        "567.1k insta-sells in 7d",
+        "",
+        "7d Avg. price: 22,413 coins",
+        "",
+        "Click to view details!"
+      ]
+    },
+    {
+      "slotIndex": 14,
+      "containerSlot": 14,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:name_tag",
+      "count": 1,
+      "displayName": "Coupons",
+      "lore": [
+        "2 products",
+        "",
+        "▶ Agatha's Coupon 9.7k | 10.3k",
+        "▶ Miria's Coupon 16.6k | 16.8k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 15,
+      "containerSlot": 15,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:feather",
+      "count": 1,
+      "displayName": "Mythological",
+      "lore": [
+        "6 products",
+        "",
+        "▶ Griffin Feather 121.6k | 127.5k",
+        "▶ Braided Griffin Feather 20M | 21.6M",
+        "▶ Daedalus Stick 460k | 543.8k",
+        "▶ Ancient Claw 182 | 200",
+        "▶ Enchanted Ancient Claw 31k | 31.9k",
+        "▶ Mythos Fragment 23k | 27.4k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 16,
+      "containerSlot": 16,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:paper",
+      "count": 1,
+      "displayName": "Fishing Festival",
+      "lore": [
+        "7 products",
+        "",
+        "▶ Nurse Shark Tooth 3.1k | 5.9k",
+        "▶ Blue Shark Tooth 5.3k | 10.3k",
+        "▶ Tiger Shark Tooth 39.6k | 61.5k",
+        "▶ Great White Shark Tooth 4.8M | 5.3M",
+        "▶ Shark Fin 122 | 209",
+        "▶ Enchanted Shark Fin 30k | 37.4k",
+        "▶ Great White Tooth Meal 19.1M | 23M",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 17,
+      "containerSlot": 17,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 18,
+      "containerSlot": 18,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 19,
+      "containerSlot": 19,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:player_head",
+      "count": 1,
+      "displayName": "Jerry Boxes",
+      "lore": [
+        "4 products",
+        "",
+        "▶ Green Jerry Box 200k | 290k",
+        "▶ Blue Jerry Box 195k | 303.6k",
+        "▶ Purple Jerry Box 50k | 362.2k",
+        "▶ Golden Jerry Box 550.2k | 1.1M",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 20,
+      "containerSlot": 20,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:player_head",
+      "count": 1,
+      "displayName": "Diaz",
+      "lore": [
+        "4 products",
+        "",
+        "▶ Avaricious Chalice 231.6M | 247M",
+        "▶ Freshly-Minted Coins 4.2M | 4.9M",
+        "▶ Blood-Stained Coins 4.3M | 7.1M",
+        "▶ Blood-Soaked Coins 1.3M | 10M",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 21,
+      "containerSlot": 21,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:player_head",
+      "count": 1,
+      "displayName": "Hoppity's Hunt",
+      "lore": [
+        "3 products",
+        "",
+        "Items related to Hoppity's Hunt.",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 22,
+      "containerSlot": 22,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:player_head",
+      "count": 1,
+      "displayName": "Year of the Seal",
+      "lore": [
+        "2 products",
+        "",
+        "▶ Bouncy Beach Ball 45.9k | 88.4k",
+        "▶ Giant Bouncy Beach Ball 24.1k | 110.9k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 23,
+      "containerSlot": 23,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:player_head",
+      "count": 1,
+      "displayName": "Feast",
+      "lore": [
+        "14 products",
+        "",
+        "▶ Feast Flask 182.6k | 309.8k",
+        "▶ Aggourdian 55.6k | 95.6k",
+        "▶ Cornucopia 2.1k | 95k",
+        "▶ Cane Knot 317.3k | 386.6k",
+        "▶ Floral Gelatin 125.4k | 171.5k",
+        "▶ Designer Coffee Beans 150k | 220.4k",
+        "▶ Salted Sunflower Seeds 101.8k | 151.1k",
+        "▶ Crystalized Moonlight 227.4k | 300k",
+        "▶ Botroot 101.8k | 115k",
+        "▶ Deepfries 41.9k | 57k",
+        "▶ Carrot Zest 280k | 304.3k",
+        "▶ Feastfungus 48k | 56.6k",
+        "▶ Cactus Flower 108.2k | 180k",
+        "▶ Melon Juice 155.9k | 172.5k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 24,
+      "containerSlot": 24,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 25,
+      "containerSlot": 25,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 26,
+      "containerSlot": 26,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 27,
+      "containerSlot": 27,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 28,
+      "containerSlot": 28,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 29,
+      "containerSlot": 29,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 30,
+      "containerSlot": 30,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 31,
+      "containerSlot": 31,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 32,
+      "containerSlot": 32,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 33,
+      "containerSlot": 33,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 34,
+      "containerSlot": 34,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 35,
+      "containerSlot": 35,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 36,
+      "containerSlot": 36,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 37,
+      "containerSlot": 37,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 38,
+      "containerSlot": 38,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:chest",
+      "count": 1,
+      "displayName": "Sell Inventory Now",
+      "lore": [
+        "Instantly sell all Events derivatives",
+        "in your inventory.",
+        "",
+        "You don't have anything to sell!"
+      ]
+    },
+    {
+      "slotIndex": 39,
+      "containerSlot": 39,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:arrow",
+      "count": 1,
+      "displayName": "Go Back",
+      "lore": [
+        "To Bazaar"
+      ]
+    },
+    {
+      "slotIndex": 40,
+      "containerSlot": 40,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:barrier",
+      "count": 1,
+      "displayName": "Close",
+      "lore": []
+    },
+    {
+      "slotIndex": 41,
+      "containerSlot": 41,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:book",
+      "count": 1,
+      "displayName": "Manage Orders",
+      "lore": [
+        "You don't have any ongoing orders",
+        "for these products.",
+        "",
+        "Click to manage!"
+      ]
+    },
+    {
+      "slotIndex": 42,
+      "containerSlot": 42,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 43,
+      "containerSlot": 43,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:gold_ore",
+      "count": 1,
+      "displayName": "Advanced Mode",
+      "lore": [
+        "Bazaar View",
+        "",
+        "View prices, orders volume, recent",
+        "transactions and graphs for each",
+        "product.",
+        "",
+        "Front page data accounts for",
+        "enchanted recipes.",
+        "",
+        "Click to toggle view!"
+      ]
+    },
+    {
+      "slotIndex": 44,
+      "containerSlot": 44,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:black_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 62,
+      "containerSlot": 26,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:player_head",
+      "count": 1,
+      "displayName": "Dungeon Orb",
+      "lore": [
+        "When entering a Dungeon, this stone",
+        "adapts to its user and allows them to",
+        "use their class abilities.",
+        "",
+        "LEGENDARY DUNGEON ITEM"
+      ]
+    },
+    {
+      "slotIndex": 63,
+      "containerSlot": 27,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:diamond_sword",
+      "count": 1,
+      "displayName": " Fabled Shadow Fury ✪✪✪✪✪",
+      "lore": [
+        "Gear Score: 1144 (2978)",
+        "Damage: +371 (+30) (+1,183.2)",
+        "Strength: +288 (+30) (+75) (+7) (+946.56)",
+        "Crit Damage: +186% (+50%) (+626.4%)",
+        "Speed: +44 (+139.2)",
+        "Magic Find: +20 (+30.6)",
+        "Gemstones: [] [⚔]",
+        "",
+        "Combo V, Bane of Arthropods VI, Butcher VI",
+        "Champion VIII, Cleave V, Critical VI",
+        "Cubism V, Drain III, Ender Slayer VI",
+        "Execute V, Experience IV, Fire Aspect III",
+        "First Strike IV, Giant Killer VI, Gravity V",
+        "Lethality VI, Life Steal IV, Looting VI",
+        "Pyroclasm V, Scavenger V, Sharpness VI",
+        "Smite VII, Thunderlord VII, Vampirism VI",
+        "Venomous VI",
+        "",
+        "Ability: Shadow Fury RIGHT CLICK",
+        "Rapidly teleports you to up to 5 enemies within",
+        "12 blocks, rooting each of them and allowing",
+        "you to hit them.",
+        "Cooldown: 15s",
+        "",
+        "Fabled Bonus",
+        " Crits have a chance to deal up to",
+        "+15% more  Damage.",
+        "",
+        "a MYTHIC DUNGEON SWORD a"
+      ]
+    },
+    {
+      "slotIndex": 64,
+      "containerSlot": 28,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:diamond_shovel",
+      "count": 1,
+      "displayName": "Warped Aspect of the Void",
+      "lore": [
+        "Damage: +285 (+165)",
+        "Strength: +265 (+165)",
+        "Intelligence: +100 (+100)",
+        "Gemstones: []",
+        "",
+        "Ultimate Wise V",
+        "Reduces the ability mana cost of this",
+        "item by 50%.",
+        "",
+        "Ability: Instant Transmission RIGHT CLICK",
+        "Teleport 12 blocks ahead of you and",
+        "gain +50  Speed for 3 seconds.",
+        "Mana Cost: 21",
+        "",
+        "Ability: Ether Transmission SNEAK RIGHT CLICK",
+        "Teleport to your targeted block up",
+        "to 61 blocks away.",
+        "Soulflow Cost: 1",
+        "Mana Cost: 81",
+        "",
+        "* Co-op Soulbound *",
+        "EPIC SWORD"
+      ]
+    },
+    {
+      "slotIndex": 65,
+      "containerSlot": 29,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:diamond_pickaxe",
+      "count": 1,
+      "displayName": "Dungeonbreaker",
+      "lore": [
+        "Speed: +20",
+        "",
+        "Ability: Dungeon Breaker DIG",
+        "While in The Catacombs, consume 1⸕",
+        "charge to break a block. 20 blocks can",
+        "be broken at a time, and re-appear after",
+        "10s. 2⸕ charges are regenerated each",
+        "second.",
+        "",
+        "Charges: 20/20⸕",
+        "",
+        "SPECIAL DUNGEON PICKAXE"
+      ]
+    },
+    {
+      "slotIndex": 66,
+      "containerSlot": 30,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:paper",
+      "count": 1,
+      "displayName": " Heroic Spirit Sceptre ✪✪✪✪✪",
+      "lore": [
+        "Gear Score: 566 (1639)",
+        "Damage: +209 (+661.2)",
+        "Strength: +40 (+40) (+139.2)",
+        "Attack Speed: +5% (+5%) (+7.65%)",
+        "Intelligence: +463 (+100) (+1,496.4)",
+        "Gemstones: []",
+        "",
+        "Ultimate Wise V, Bane of Arthropods V, Cubism V",
+        "Impaling V, Sharpness V",
+        "",
+        "Ability: Guided Bat RIGHT CLICK",
+        "Shoots a guided spirit bat, following your aim",
+        "and exploding for 2,475 damage.",
+        "Mana Cost: 90",
+        "",
+        "LEGENDARY DUNGEON SWORD"
+      ]
+    },
+    {
+      "slotIndex": 67,
+      "containerSlot": 31,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:golden_sword",
+      "count": 1,
+      "displayName": "Florid Zombie Sword",
+      "lore": [
+        "Damage: +150",
+        "Strength: +80",
+        "Intelligence: +100",
+        "Gemstones: [] []",
+        "",
+        "Ability: Instant Heal RIGHT CLICK",
+        "Heal for 500❤ and heal players within 8",
+        "blocks for 100❤.",
+        "Vitality Cost: 25",
+        "",
+        "This item can be reforged!",
+        "* Co-op Soulbound *",
+        "LEGENDARY SWORD"
+      ]
+    },
+    {
+      "slotIndex": 68,
+      "containerSlot": 32,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:stick",
+      "count": 1,
+      "displayName": "Wand of Atonement",
+      "lore": [
+        "Ability: Huge Heal RIGHT CLICK",
+        "Heal 120❤ per second for 6s.",
+        "Wand heals don't stack.",
+        "Vitality Cost: 25",
+        "Cooldown: 1s",
+        "",
+        "* Co-op Soulbound *",
+        "LEGENDARY WAND"
+      ]
+    },
+    {
+      "slotIndex": 69,
+      "containerSlot": 33,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:paper",
+      "count": 2,
+      "displayName": "Superboom TNT",
+      "lore": [
+        "Blows up cracked brick walls and",
+        "crypts, which are typically found in",
+        "Dungeons and the  Crystal Hollows.",
+        "",
+        "RARE"
+      ]
+    },
+    {
+      "slotIndex": 71,
+      "containerSlot": 35,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:paper",
+      "count": 1,
+      "displayName": "Abiphone XIII Jade",
+      "lore": [
+        "A device that can be used to contact",
+        "people! Click NPCs to add them to",
+        "your contacts!",
+        "",
+        "Features:",
+        " Maximum Contacts: 10 (+6)",
+        " Maximum Discs: 15",
+        " Contacts Directory",
+        " Do Not Disturb Mode",
+        " Snake",
+        "",
+        "Right-click to open!",
+        "",
+        "RARE"
+      ]
+    },
+    {
+      "slotIndex": 77,
+      "containerSlot": 5,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:player_head",
+      "count": 1,
+      "displayName": "Overflux Power Orb",
+      "lore": [
+        "Ability: Deploy  RIGHT CLICK",
+        "Place an orb for 1m buffing up to 5",
+        "players within 18 blocks.",
+        "Mana Cost: 40% of max",
+        "Vitality Cost: 50",
+        "",
+        "Orb Buff: Overflux",
+        "• Heal yourself for 50❤ per second.",
+        "• Heal others for 25❤ per second.",
+        "• Gain +100 Health Regen.",
+        "• Grants +100% base mana regen.",
+        "• Grants +25 Strength.",
+        "",
+        "Only one deployable buff applies.",
+        "",
+        "* Co-op Soulbound *",
+        "EPIC DEPLOYABLE"
+      ]
+    },
+    {
+      "slotIndex": 78,
+      "containerSlot": 6,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:paper",
+      "count": 50,
+      "displayName": "Superboom TNT",
+      "lore": [
+        "Blows up cracked brick walls and",
+        "crypts, which are typically found in",
+        "Dungeons and the  Crystal Hollows.",
+        "",
+        "RARE"
+      ]
+    },
+    {
+      "slotIndex": 79,
+      "containerSlot": 7,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:bow",
+      "count": 1,
+      "displayName": "Precise Mosquito Shortbow",
+      "lore": [
+        "Damage: +319",
+        "Strength: +176 (+25)",
+        "Crit Chance: +19% (+13%)",
+        "Crit Damage: +89% (+50%)",
+        "Vitality: +20",
+        "Shot Cooldown: 0.5s",
+        "",
+        "Duplex I",
+        "Flame II",
+        "Gravity V",
+        "Infinite Quiver X",
+        "Piercing I",
+        "Power VI",
+        "Snipe III",
+        "Toxophilite V 505.5k",
+        "",
+        "Ability: Eggsecute",
+        "Arrows fired from this weapon deal",
+        "3x damage to Egg Sacs spawned by",
+        "the Tarantula Broodfather!",
+        "",
+        "Ability: Nasty Bite LEFT CLICK",
+        "Shoot an enhanced shot, healing you",
+        "for 189❤ Health on hit.",
+        "Vitality Cost: 10",
+        "",
+        "Shortbow: Instantly shoots!",
+        "",
+        "Precise Bonus",
+        "Deal +10%  Damage when hitting a",
+        "mob's head.",
+        "",
+        "LEGENDARY BOW"
+      ]
+    },
+    {
+      "slotIndex": 80,
+      "containerSlot": 8,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:nether_star",
+      "count": 1,
+      "displayName": "SkyBlock Menu (Click)",
+      "lore": [
+        "View all of your SkyBlock progress,",
+        "including your Skills, Collections,",
+        "Recipes, and more!",
+        "",
+        "Click to open!"
+      ]
+    }
+  ]
+}

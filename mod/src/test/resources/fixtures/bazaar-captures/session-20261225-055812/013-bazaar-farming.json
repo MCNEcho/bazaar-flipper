@@ -1,0 +1,1036 @@
+{
+  "capturedAtUtc": "2026-12-25T05:58:37.804960Z",
+  "label": "bazaar-farming",
+  "title": "Bazaar ➜ Farming",
+  "screenClass": "net.minecraft.client.gui.screens.inventory.ContainerScreen",
+  "containerId": 26,
+  "totalSlots": 90,
+  "containerSlotCount": 54,
+  "slots": [
+    {
+      "slotIndex": 0,
+      "containerSlot": 0,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:golden_hoe",
+      "count": 1,
+      "displayName": "Farming",
+      "lore": [
+        "Category",
+        "",
+        "Currently viewing!"
+      ]
+    },
+    {
+      "slotIndex": 1,
+      "containerSlot": 1,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 2,
+      "containerSlot": 2,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 3,
+      "containerSlot": 3,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 4,
+      "containerSlot": 4,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 5,
+      "containerSlot": 5,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 6,
+      "containerSlot": 6,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 7,
+      "containerSlot": 7,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 8,
+      "containerSlot": 8,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 9,
+      "containerSlot": 9,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:diamond_pickaxe",
+      "count": 1,
+      "displayName": "Mining",
+      "lore": [
+        "Category",
+        "",
+        "Click to view!"
+      ]
+    },
+    {
+      "slotIndex": 10,
+      "containerSlot": 10,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 11,
+      "containerSlot": 11,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:wheat",
+      "count": 1,
+      "displayName": "Wheat & Seeds",
+      "lore": [
+        "7 products",
+        "",
+        "▶ Wheat 0 | 2",
+        "▶ Enchanted Bread 18 | 189",
+        "▶ Enchanted Wheat 418 | 681",
+        "▶ Enchanted Hay Bale 62.6k | 64k",
+        "▶ Seeds 0 | 13",
+        "▶ Enchanted Seeds 151 | 183",
+        "▶ Box of Seeds 25.1k | 27.3k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 12,
+      "containerSlot": 12,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:carrot",
+      "count": 1,
+      "displayName": "Carrot",
+      "lore": [
+        "3 products",
+        "",
+        "▶ Carrot 1 | 9",
+        "▶ Enchanted Carrot 232 | 276",
+        "▶ Enchanted Golden Carrot 37.6k | 39.5k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 13,
+      "containerSlot": 13,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:potato",
+      "count": 1,
+      "displayName": "Potato",
+      "lore": [
+        "5 products",
+        "",
+        "▶ Potato 1 | 8",
+        "▶ Poisonous Potato 1 | 39",
+        "▶ Enchanted Potato 224 | 284",
+        "▶ Enchanted Poisonous Potato 1.3k | 1.8k",
+        "▶ Enchanted Baked Potato 37.6k | 39.4k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 14,
+      "containerSlot": 14,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:carved_pumpkin",
+      "count": 1,
+      "displayName": "Pumpkin",
+      "lore": [
+        "3 products",
+        "",
+        "▶ Pumpkin 0 | 6",
+        "▶ Enchanted Pumpkin 441 | 519",
+        "▶ Polished Pumpkin 75k | 77.4k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 15,
+      "containerSlot": 15,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:melon_slice",
+      "count": 1,
+      "displayName": "Melon",
+      "lore": [
+        "5 products",
+        "",
+        "▶ Melon Slice 0 | 6",
+        "▶ Enchanted Melon Slice 74 | 93",
+        "▶ Enchanted Glistering Melon Slice 1 | 49.8k",
+        "▶ Melon 10 | 200",
+        "▶ Enchanted Melon 12.3k | 12.9k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 16,
+      "containerSlot": 16,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:red_mushroom",
+      "count": 1,
+      "displayName": "Mushrooms",
+      "lore": [
+        "8 products",
+        "",
+        "▶ Red Mushroom 0 | 4",
+        "▶ Enchanted Red Mushroom 555 | 671",
+        "▶ Red Mushroom Block 0 | 449",
+        "▶ Enchanted Red Mushroom Block 86.2k | 90.3k",
+        "▶ Brown Mushroom 0 | 9",
+        "▶ Enchanted Brown Mushroom 555 | 688",
+        "▶ Brown Mushroom Block 0 | 497",
+        "▶ Enchanted Brown Mushroom Block 88.6k | 98.7k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 17,
+      "containerSlot": 17,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 18,
+      "containerSlot": 18,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:iron_sword",
+      "count": 1,
+      "displayName": "Combat",
+      "lore": [
+        "Category",
+        "",
+        "Click to view!"
+      ]
+    },
+    {
+      "slotIndex": 19,
+      "containerSlot": 19,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 20,
+      "containerSlot": 20,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:cocoa_beans",
+      "count": 1,
+      "displayName": "Cocoa Beans",
+      "lore": [
+        "3 products",
+        "",
+        "▶ Cocoa Beans 0 | 11",
+        "▶ Enchanted Cocoa Beans 129 | 206",
+        "▶ Enchanted Cookie 24.9k | 27.2k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 21,
+      "containerSlot": 21,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:cactus",
+      "count": 1,
+      "displayName": "Cactus",
+      "lore": [
+        "3 products",
+        "",
+        "▶ Cactus 1 | 14",
+        "▶ Enchanted Cactus Green 223 | 333",
+        "▶ Enchanted Cactus 36.6k | 38.6k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 22,
+      "containerSlot": 22,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:sugar_cane",
+      "count": 1,
+      "displayName": "Sugar Cane",
+      "lore": [
+        "4 products",
+        "",
+        "▶ Sugar Cane 0 | 15",
+        "▶ Enchanted Sugar 216 | 367",
+        "▶ Enchanted Paper 2.4k | 4.4k",
+        "▶ Enchanted Sugar Cane 46.1k | 48.6k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 23,
+      "containerSlot": 23,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:sunflower",
+      "count": 1,
+      "displayName": "Sunflower",
+      "lore": [
+        "3 products",
+        "",
+        "▶ Sunflower 1 | 22",
+        "▶ Enchanted Sunflower 299 | 565",
+        "▶ Compacted Sunflower 50k | 51.8k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 24,
+      "containerSlot": 24,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:blue_orchid",
+      "count": 1,
+      "displayName": "Moonflower",
+      "lore": [
+        "3 products",
+        "",
+        "▶ Moonflower 0 | 2",
+        "▶ Enchanted Moonflower 293 | 451",
+        "▶ Compacted Moonflower 50.1k | 51.5k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 25,
+      "containerSlot": 25,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:rose_bush",
+      "count": 1,
+      "displayName": "Wild Rose",
+      "lore": [
+        "3 products",
+        "",
+        "▶ Wild Rose 1 | 49",
+        "▶ Enchanted Wild Rose 300 | 358",
+        "▶ Compacted Wild Rose 50k | 52.2k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 26,
+      "containerSlot": 26,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 27,
+      "containerSlot": 27,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:fishing_rod",
+      "count": 1,
+      "displayName": "Woods & Fishes",
+      "lore": [
+        "Category",
+        "",
+        "Click to view!"
+      ]
+    },
+    {
+      "slotIndex": 28,
+      "containerSlot": 28,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 29,
+      "containerSlot": 29,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:leather",
+      "count": 1,
+      "displayName": "Leather & Beef",
+      "lore": [
+        "4 products",
+        "",
+        "▶ Leather 37 | 117",
+        "▶ Enchanted Leather 1.3k | 1.5k",
+        "▶ Raw Beef 0 | 29",
+        "▶ Enchanted Raw Beef 606 | 707",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 30,
+      "containerSlot": 30,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:porkchop",
+      "count": 1,
+      "displayName": "Pork",
+      "lore": [
+        "3 products",
+        "",
+        "▶ Raw Porkchop 1 | 6",
+        "▶ Enchanted Raw Porkchop 803 | 1.2k",
+        "▶ Enchanted Cooked Porkchop 122.8k | 133.4k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 31,
+      "containerSlot": 31,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:chicken",
+      "count": 1,
+      "displayName": "Chicken & Feather",
+      "lore": [
+        "9 products",
+        "",
+        "▶ Raw Chicken 4 | 24",
+        "▶ Enchanted Raw Chicken 584 | 746",
+        "▶ Egg 10 | 70",
+        "▶ Enchanted Cake 2.5k | 203k",
+        "▶ Enchanted Egg 1k | 4.2k",
+        "▶ Super Enchanted Egg 26.5k | 40.2k",
+        "▶ Omega Enchanted Egg 33.5k | 43.9k",
+        "▶ Feather 0 | 8",
+        "▶ Enchanted Feather 401 | 488",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 32,
+      "containerSlot": 32,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:mutton",
+      "count": 1,
+      "displayName": "Mutton & Wool",
+      "lore": [
+        "5 products",
+        "",
+        "▶ Raw Mutton 13 | 86",
+        "▶ Enchanted Raw Mutton 1.4k | 1.7k",
+        "▶ Enchanted Cooked Mutton 123.5k | 127.4k",
+        "▶ White Wool 0 | 8",
+        "▶ Enchanted Wool 285 | 306",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 33,
+      "containerSlot": 33,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:rabbit",
+      "count": 1,
+      "displayName": "Rabbit",
+      "lore": [
+        "7 products",
+        "",
+        "▶ Rabbit's Foot 0 | 3",
+        "▶ Enchanted Rabbit Foot 687 | 782",
+        "▶ Rabbit Hide 0 | 11",
+        "▶ Enchanted Rabbit Hide 702 | 793",
+        "▶ Raw Rabbit 12 | 143",
+        "▶ Enchanted Raw Rabbit 1.4k | 1.9k",
+        "▶ Enchanted Cooked Rabbit 99.1k | 109.2k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 34,
+      "containerSlot": 34,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:nether_wart",
+      "count": 1,
+      "displayName": "Nether Warts",
+      "lore": [
+        "3 products",
+        "",
+        "▶ Nether Wart 0 | 6",
+        "▶ Enchanted Nether Wart 228 | 303",
+        "▶ Mutant Nether Wart 38k | 40.2k",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 35,
+      "containerSlot": 35,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 36,
+      "containerSlot": 36,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:enchanting_table",
+      "count": 1,
+      "displayName": "Oddities",
+      "lore": [
+        "Category",
+        "",
+        "Click to view!"
+      ]
+    },
+    {
+      "slotIndex": 37,
+      "containerSlot": 37,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 38,
+      "containerSlot": 38,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:player_head",
+      "count": 1,
+      "displayName": "Garden",
+      "lore": [
+        "5 products",
+        "",
+        "▶ Rare Crops",
+        "▶ Sprayonator",
+        "▶ Other",
+        "▶ Garden Chips",
+        "▶ Mutations",
+        "",
+        "Click to view products!"
+      ]
+    },
+    {
+      "slotIndex": 44,
+      "containerSlot": 44,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 45,
+      "containerSlot": 45,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:oak_sign",
+      "count": 1,
+      "displayName": "Search",
+      "lore": [
+        "Find products by name!",
+        "",
+        "Click to search!"
+      ]
+    },
+    {
+      "slotIndex": 46,
+      "containerSlot": 46,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 47,
+      "containerSlot": 47,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:chest",
+      "count": 1,
+      "displayName": "Sell Inventory Now",
+      "lore": [
+        "Instantly sell any items in your",
+        "inventory that can be sold on the",
+        "Bazaar.",
+        "",
+        "You don't have anything to sell!"
+      ]
+    },
+    {
+      "slotIndex": 48,
+      "containerSlot": 48,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 49,
+      "containerSlot": 49,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:barrier",
+      "count": 1,
+      "displayName": "Close",
+      "lore": []
+    },
+    {
+      "slotIndex": 50,
+      "containerSlot": 50,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:book",
+      "count": 1,
+      "displayName": "Manage Orders",
+      "lore": [
+        "Orders: 1",
+        "",
+        "Escrow: 448.0 coins",
+        "",
+        "Click to manage!"
+      ]
+    },
+    {
+      "slotIndex": 51,
+      "containerSlot": 51,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:filled_map",
+      "count": 1,
+      "displayName": "Bazaar History",
+      "lore": [
+        "8s ago Created Buy Order for 640x Wheat",
+        " at 0.7 coins each (total 448) by [MVP+] TruthfulEcho",
+        "",
+        "1m ago Instant Sell of 64x Wheat",
+        " for 38 coins by [MVP+] TruthfulEcho",
+        "",
+        "1m ago Instant Buy of 64x Wheat",
+        " for 185 coins by [MVP+] TruthfulEcho",
+        "",
+        "1m ago Instant Sell of 3x Ancient Rose",
+        " for 566.9k coins by [MVP+] TruthfulEcho",
+        "",
+        "1m ago Instant Sell of 25x Spirit Leap",
+        " for 2.6k coins by [MVP+] TruthfulEcho",
+        "",
+        "1m ago Instant Sell of 10x Fel Pearl",
+        " for 96.3k coins by [MVP+] TruthfulEcho",
+        "",
+        "1m ago Instant Sell of 12x Inflatable Jerry",
+        " for 4.3k coins by [MVP+] TruthfulEcho",
+        "",
+        "1m ago Instant Sell of 6x Trap",
+        " for 2k coins by [MVP+] TruthfulEcho",
+        "",
+        "1m ago Multi-sell for 678k coins",
+        " by [MVP+] TruthfulEcho",
+        "",
+        "1m ago Instant Sell of 8x Decoy",
+        " for 4.4k coins by [MVP+] TruthfulEcho",
+        "",
+        "1m ago Instant Sell of 2x Mimic Fragment",
+        " for 1.5k coins by [MVP+] TruthfulEcho",
+        "",
+        "2m ago Claimed Sell Offer of 2x Feather Falling VI",
+        " worth 62 coins by [MVP+] TruthfulEcho",
+        "",
+        "2m ago Claimed Sell Offer of 3x Infinite Quiver VI",
+        " worth 81 coins by [MVP+] TruthfulEcho",
+        "",
+        "4h ago Created Sell Offer for 2x Feather Falling VI",
+        " at 31.0 coins each (total 62) by [MVP+] TruthfulEcho",
+        "",
+        "4h ago Created Sell Offer for 3x Infinite Quiver VI",
+        " at 27.3 coins each (total 81) by [MVP+] TruthfulEcho",
+        "",
+        "4h ago Instant Sell of 2x Rejuvenate I",
+        " for 20k coins by [MVP+] TruthfulEcho",
+        ""
+      ]
+    },
+    {
+      "slotIndex": 52,
+      "containerSlot": 52,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:redstone_torch",
+      "count": 1,
+      "displayName": "Bazaar Settings",
+      "lore": [
+        "View and edit your Bazaar settings.",
+        "",
+        "Click to view!"
+      ]
+    },
+    {
+      "slotIndex": 53,
+      "containerSlot": 53,
+      "inPlayerInventory": false,
+      "itemId": "minecraft:yellow_stained_glass_pane",
+      "count": 1,
+      "displayName": "",
+      "lore": []
+    },
+    {
+      "slotIndex": 71,
+      "containerSlot": 26,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:player_head",
+      "count": 1,
+      "displayName": "Dungeon Orb",
+      "lore": [
+        "When entering a Dungeon, this stone",
+        "adapts to its user and allows them to",
+        "use their class abilities.",
+        "",
+        "LEGENDARY DUNGEON ITEM"
+      ]
+    },
+    {
+      "slotIndex": 72,
+      "containerSlot": 27,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:diamond_sword",
+      "count": 1,
+      "displayName": " Fabled Shadow Fury ✪✪✪✪✪",
+      "lore": [
+        "Gear Score: 1144 (2978)",
+        "Damage: +371 (+30) (+1,183.2)",
+        "Strength: +288 (+30) (+75) (+7) (+946.56)",
+        "Crit Damage: +186% (+50%) (+626.4%)",
+        "Speed: +44 (+139.2)",
+        "Magic Find: +20 (+30.6)",
+        "Gemstones: [] [⚔]",
+        "",
+        "Combo V, Bane of Arthropods VI, Butcher VI",
+        "Champion VIII, Cleave V, Critical VI",
+        "Cubism V, Drain III, Ender Slayer VI",
+        "Execute V, Experience IV, Fire Aspect III",
+        "First Strike IV, Giant Killer VI, Gravity V",
+        "Lethality VI, Life Steal IV, Looting VI",
+        "Pyroclasm V, Scavenger V, Sharpness VI",
+        "Smite VII, Thunderlord VII, Vampirism VI",
+        "Venomous VI",
+        "",
+        "Ability: Shadow Fury RIGHT CLICK",
+        "Rapidly teleports you to up to 5 enemies within",
+        "12 blocks, rooting each of them and allowing",
+        "you to hit them.",
+        "Cooldown: 15s",
+        "",
+        "Fabled Bonus",
+        " Crits have a chance to deal up to",
+        "+15% more  Damage.",
+        "",
+        "a MYTHIC DUNGEON SWORD a"
+      ]
+    },
+    {
+      "slotIndex": 73,
+      "containerSlot": 28,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:diamond_shovel",
+      "count": 1,
+      "displayName": "Warped Aspect of the Void",
+      "lore": [
+        "Damage: +285 (+165)",
+        "Strength: +265 (+165)",
+        "Intelligence: +100 (+100)",
+        "Gemstones: []",
+        "",
+        "Ultimate Wise V",
+        "Reduces the ability mana cost of this",
+        "item by 50%.",
+        "",
+        "Ability: Instant Transmission RIGHT CLICK",
+        "Teleport 12 blocks ahead of you and",
+        "gain +50  Speed for 3 seconds.",
+        "Mana Cost: 21",
+        "",
+        "Ability: Ether Transmission SNEAK RIGHT CLICK",
+        "Teleport to your targeted block up",
+        "to 61 blocks away.",
+        "Soulflow Cost: 1",
+        "Mana Cost: 81",
+        "",
+        "* Co-op Soulbound *",
+        "EPIC SWORD"
+      ]
+    },
+    {
+      "slotIndex": 74,
+      "containerSlot": 29,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:diamond_pickaxe",
+      "count": 1,
+      "displayName": "Dungeonbreaker",
+      "lore": [
+        "Speed: +20",
+        "",
+        "Ability: Dungeon Breaker DIG",
+        "While in The Catacombs, consume 1⸕",
+        "charge to break a block. 20 blocks can",
+        "be broken at a time, and re-appear after",
+        "10s. 2⸕ charges are regenerated each",
+        "second.",
+        "",
+        "Charges: 20/20⸕",
+        "",
+        "SPECIAL DUNGEON PICKAXE"
+      ]
+    },
+    {
+      "slotIndex": 75,
+      "containerSlot": 30,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:paper",
+      "count": 1,
+      "displayName": " Heroic Spirit Sceptre ✪✪✪✪✪",
+      "lore": [
+        "Gear Score: 566 (1639)",
+        "Damage: +209 (+661.2)",
+        "Strength: +40 (+40) (+139.2)",
+        "Attack Speed: +5% (+5%) (+7.65%)",
+        "Intelligence: +463 (+100) (+1,496.4)",
+        "Gemstones: []",
+        "",
+        "Ultimate Wise V, Bane of Arthropods V, Cubism V",
+        "Impaling V, Sharpness V",
+        "",
+        "Ability: Guided Bat RIGHT CLICK",
+        "Shoots a guided spirit bat, following your aim",
+        "and exploding for 2,475 damage.",
+        "Mana Cost: 90",
+        "",
+        "LEGENDARY DUNGEON SWORD"
+      ]
+    },
+    {
+      "slotIndex": 76,
+      "containerSlot": 31,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:golden_sword",
+      "count": 1,
+      "displayName": "Florid Zombie Sword",
+      "lore": [
+        "Damage: +150",
+        "Strength: +80",
+        "Intelligence: +100",
+        "Gemstones: [] []",
+        "",
+        "Ability: Instant Heal RIGHT CLICK",
+        "Heal for 500❤ and heal players within 8",
+        "blocks for 100❤.",
+        "Vitality Cost: 25",
+        "",
+        "This item can be reforged!",
+        "* Co-op Soulbound *",
+        "LEGENDARY SWORD"
+      ]
+    },
+    {
+      "slotIndex": 77,
+      "containerSlot": 32,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:stick",
+      "count": 1,
+      "displayName": "Wand of Atonement",
+      "lore": [
+        "Ability: Huge Heal RIGHT CLICK",
+        "Heal 120❤ per second for 6s.",
+        "Wand heals don't stack.",
+        "Vitality Cost: 25",
+        "Cooldown: 1s",
+        "",
+        "* Co-op Soulbound *",
+        "LEGENDARY WAND"
+      ]
+    },
+    {
+      "slotIndex": 78,
+      "containerSlot": 33,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:paper",
+      "count": 2,
+      "displayName": "Superboom TNT",
+      "lore": [
+        "Blows up cracked brick walls and",
+        "crypts, which are typically found in",
+        "Dungeons and the  Crystal Hollows.",
+        "",
+        "RARE"
+      ]
+    },
+    {
+      "slotIndex": 80,
+      "containerSlot": 35,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:paper",
+      "count": 1,
+      "displayName": "Abiphone XIII Jade",
+      "lore": [
+        "A device that can be used to contact",
+        "people! Click NPCs to add them to",
+        "your contacts!",
+        "",
+        "Features:",
+        " Maximum Contacts: 10 (+6)",
+        " Maximum Discs: 15",
+        " Contacts Directory",
+        " Do Not Disturb Mode",
+        " Snake",
+        "",
+        "Right-click to open!",
+        "",
+        "RARE"
+      ]
+    },
+    {
+      "slotIndex": 86,
+      "containerSlot": 5,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:player_head",
+      "count": 1,
+      "displayName": "Overflux Power Orb",
+      "lore": [
+        "Ability: Deploy  RIGHT CLICK",
+        "Place an orb for 1m buffing up to 5",
+        "players within 18 blocks.",
+        "Mana Cost: 40% of max",
+        "Vitality Cost: 50",
+        "",
+        "Orb Buff: Overflux",
+        "• Heal yourself for 50❤ per second.",
+        "• Heal others for 25❤ per second.",
+        "• Gain +100 Health Regen.",
+        "• Grants +100% base mana regen.",
+        "• Grants +25 Strength.",
+        "",
+        "Only one deployable buff applies.",
+        "",
+        "* Co-op Soulbound *",
+        "EPIC DEPLOYABLE"
+      ]
+    },
+    {
+      "slotIndex": 87,
+      "containerSlot": 6,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:paper",
+      "count": 50,
+      "displayName": "Superboom TNT",
+      "lore": [
+        "Blows up cracked brick walls and",
+        "crypts, which are typically found in",
+        "Dungeons and the  Crystal Hollows.",
+        "",
+        "RARE"
+      ]
+    },
+    {
+      "slotIndex": 88,
+      "containerSlot": 7,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:bow",
+      "count": 1,
+      "displayName": "Precise Mosquito Shortbow",
+      "lore": [
+        "Damage: +319",
+        "Strength: +176 (+25)",
+        "Crit Chance: +19% (+13%)",
+        "Crit Damage: +89% (+50%)",
+        "Vitality: +20",
+        "Shot Cooldown: 0.5s",
+        "",
+        "Duplex I",
+        "Flame II",
+        "Gravity V",
+        "Infinite Quiver X",
+        "Piercing I",
+        "Power VI",
+        "Snipe III",
+        "Toxophilite V 505.5k",
+        "",
+        "Ability: Eggsecute",
+        "Arrows fired from this weapon deal",
+        "3x damage to Egg Sacs spawned by",
+        "the Tarantula Broodfather!",
+        "",
+        "Ability: Nasty Bite LEFT CLICK",
+        "Shoot an enhanced shot, healing you",
+        "for 189❤ Health on hit.",
+        "Vitality Cost: 10",
+        "",
+        "Shortbow: Instantly shoots!",
+        "",
+        "Precise Bonus",
+        "Deal +10%  Damage when hitting a",
+        "mob's head.",
+        "",
+        "LEGENDARY BOW"
+      ]
+    },
+    {
+      "slotIndex": 89,
+      "containerSlot": 8,
+      "inPlayerInventory": true,
+      "itemId": "minecraft:nether_star",
+      "count": 1,
+      "displayName": "SkyBlock Menu (Click)",
+      "lore": [
+        "View all of your SkyBlock progress,",
+        "including your Skills, Collections,",
+        "Recipes, and more!",
+        "",
+        "Click to open!"
+      ]
+    }
+  ]
+}

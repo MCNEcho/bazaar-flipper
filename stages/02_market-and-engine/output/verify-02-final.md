@@ -1,0 +1,13 @@
+pass
+
+# Stage 02 Finalization Verification Report
+
+Verified independently on 2026-12-25. All Stage 02 finalization checks (Items 1–3, JDK 25 build/tests, `.jar`, links) **PASS**.
+
+| # | Criterion | Verdict | Evidence |
+|---|---|---|---|
+| 1 | Item 1: `preferKnownVolume`, `UNKNOWN_VOLUME` & `needsVolume` | **PASS** | `ModConfig.preferKnownVolume` defaults to `true`. `FilterRejectionReason.UNKNOWN_VOLUME` exists. `FlipScorer.evaluateDetailed` computes `effectiveHourlyVolume = min(buyVolumePerHour, sellVolumePerHour)` when both are non-null/finite and `null` if either is missing; when `volumeUnknown && config.preferKnownVolume`, the item is excluded from `passingCandidates`/`rankedCandidates` and—if `UNKNOWN_VOLUME` is its sole rejection reason—placed in `FlipAnalysis.needsVolume` (sorted by `netProfitPerUnit` DESC, `itemId` ASC). |
+| 2 | Item 2: Tuned defaults & `minEstimatedProfitPerHour` | **PASS** | `ModConfig.kt` defaults verified: `minMarginCoins = 100.0`, `minMarginPercent = 2.0`, `minHourlyVolume = 100.0`, `maxSpreadRatio = 10.0`, `maxOrderBudgetCoins = 10_000_000.0`, `estimatedFillShare = 0.05`, `minEstimatedProfitPerHour = 50_000.0`. `FlipCandidate.estimatedProfitPerHour: Double?` and `FilterRejectionReason.BELOW_MIN_ESTIMATED_PROFIT_PER_HOUR` are implemented (`netProfitPerUnit * effectiveHourlyVolume * estimatedFillShare < minEstimatedProfitPerHour`). |
+| 3 | Item 3: Regenerated `filter-report.md` | **PASS** | `stages/02_market-and-engine/output/filter-report.md` splits all `1,217` quotes into Known Volume (`298`: `47` passed, `251` rejected, `20` ranked + `27` truncated) vs Unknown Volume (`919`: `0` main-list, `919` rejected, `676` in **Needs Volume**), includes a **non-empty new Top 20** (ranks `1`–`20`, all known volume: `Pumpkin Guts` through `Hyper Catalyst`), includes the **Needs Volume** top-20 table, and includes the **Est. Profit/Hr Distribution & Default Proposal** sweep (`50k -> 47` items). |
+| 4 | JDK 25 build, JUnit 5 tests & `.jar` | **PASS** | `.\gradlew.bat test build --info` (`BUILD SUCCESSFUL in 10s`, exit 0) and `.\gradlew.bat test --rerun-tasks --info` (exit 0, `BypassSandbox: true` for user `.gradle` lock) ran on JDK 25 (`C:\Program Files\Zulu\zulu-25`); full output in `stages/02_market-and-engine/output/verify-02-final.log`. JUnit 5 XMLs total **30 tests, 0 failures, 0 errors, 0 skipped** (`ScreenCaptureCodecTest`: 5/0/0/0, `ConfigAndTaxTest`: 6/0/0/0, `FlipScorerTest`: 10/0/0/0, `GuiBazaarMarketSourceTest`: 9/0/0/0). `mod/build/libs/bazaar-flipper-0.1.0-alpha.1.jar` exists (`106,849` B, `43` `.class` files, `fabric.mod.json` present). |
+| 5 | Workspace link check | **PASS** | `python -I _tools/links.py` exited `0` (`31 files, 47 links and inputs checked, 0 broken`). |

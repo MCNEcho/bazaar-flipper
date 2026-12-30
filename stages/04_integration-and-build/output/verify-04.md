@@ -1,0 +1,12 @@
+pass
+
+# Stage 04 (`04_integration-and-build`) Verification Report
+
+Verified independently on 2026-12-25. All Stage 04 acceptance criteria **PASS**.
+
+| # | Criterion | Verdict | Evidence |
+|---|---|---|---|
+| 1 | Lifecycle & version wiring | **PASS** | `mod/gradle.properties` sets `mod_version=0.1.0-beta.1`. `BazaarFlipperClient.kt` wires `ClientPlayConnectionEvents.DISCONNECT`, `ClientLifecycleEvents.CLIENT_STOPPING`, `Runtime` shutdown hook, and idempotent `shutdownAll()` (`AtomicBoolean shutdownRan`). `BazaarClientController.kt` guards `if (player == null \|\| level == null) { onDisconnect(); return }` in `onEndTick` and `onDisconnect()` halts running automation + resets cached state. |
+| 2 | JDK 25 clean build, JUnit 5 tests & `.jar` | **PASS** | `.\gradlew.bat --version` (exit 0) shows `Gradle 9.8.1` and `Daemon JVM: Compatible with Java 25 ...`. `.\gradlew.bat clean test build --info` (`BypassSandbox: true` for user `.gradle` lock) ran on `C:\Program Files\Zulu\zulu-25` and exited `0` (`BUILD SUCCESSFUL in 22s`, `9 actionable tasks: 9 executed`); full log in `stages/04_integration-and-build/output/verify-04.log`. JUnit 5 XMLs total **51 tests, 0 failures, 0 errors, 0 skipped** (`EndToEndLifecycleTest`: 1, `BazaarAutomationEngineTest`: 5, `ScreenCaptureCodecTest`: 5, `Stage03PolishSafetyTest`: 7, `ConfigAndTaxTest`: 6, `FlipScorerTest`: 10, `CoflnetSourceTest`: 4, `GuiBazaarMarketSourceTest`: 9, `HypixelApiParserTest`: 4). `mod/build/libs/bazaar-flipper-0.1.0-beta.1.jar` (`325,080` B) has internal `fabric.mod.json` with `"version": "0.1.0-beta.1"` and `"adapter": "kotlin"`, `105` `.class` files, `bazaar_routes.json`, **0** `fixtures/`, and **0** Mixins. |
+| 3 | Release notes & runs library | **PASS** | `stages/04_integration-and-build/output/release-notes.md` cites `mod/build/libs/bazaar-flipper-0.1.0-beta.1.jar`, MC `26.3` / JDK 25 + Fabric install steps, 5-step live test sequence, and `runs/run-002-live-test/` capture checklist. `runs/_index.md` lists both `run-001-bazaar-captures` (`captured`) and `run-002-live-test` (`awaiting-test`). |
+| 4 | Security, purity, untouched & links | **PASS** | `0` TLS bypasses (`X509TrustManager`/`SSLContext`/`HostnameVerifier`), `mod/src/main/java` does not exist (`False`), `Example Attempts/` contains only the 3 original `.zip` files, `java -version` = `openjdk version "21.0.10" 2026-01-20 LTS`, and `python -I _tools/links.py` exited `0` (`43 files, 52 links and inputs checked, 0 broken`). |

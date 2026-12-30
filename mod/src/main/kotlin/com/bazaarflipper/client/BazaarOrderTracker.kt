@@ -1,0 +1,215 @@
+package com.bazaarflipper.client
+
+import com.bazaarflipper.market.GuiBazaarMarketSource
+import java.util.Locale
+import kotlin.math.max
+
+enum class CancelDecision {
+    OUTBID,
+    STALE,
+}
+
+data class TrackedOrder(
+    val key: String,
+    val side: String,
+    val itemName: String,
+    val expectedPrice: Double,
+    val quantity: Int,
+    val placedAtEpochMs: Long,
+)
+
+data class SessionItemStats(
+    var fillCount: Int = 0,
+    var totalFillMs: Long = 0L,
+    var outbidCancelCount: Int = 0,
+    var staleCancelCount: Int = 0,
+    var lastOutcomeAtMs: Long = 0L,
+) {
+    val averageFillMs: Double?
+        get() = if (fillCount > 0) totalFillMs.toDouble() / fillCount.toDouble() else null
+}
+
+class BazaarOrderTracker(
+    private val clockMs: () -> Long = System::currentTimeMillis,
+) {
+    private val trackedOrders = LinkedHashMap<String, TrackedOrder>()
+    private val suppressedUntilMs = LinkedHashMap<String, Long>()
+    private val itemStats = LinkedHashMap<String, SessionItemStats>()
+
+    companion object {
+        private const val OUTBID_THRESHOLD = 0.095
+        const val SESSION_FEEDBACK_DECAY_MS = 25L * 60_000L
+
+        fun keyFor(side: String, itemName: String): String =
+            "${side.trim().uppercase(Locale.ROOT)}:${GuiBazaarMarketSource.normalizeItemId(itemName)}"
+
+        fun staleTimeoutMs(
+            totalOrderValueCoins: Double,
+            minOrderAgeBeforeCancelSec: Long,
+            orderCancelMinutesPerMillion: Double,
+        ): Long {
+            val minMs = minOrderAgeBeforeCancelSec.coerceAtLeast(0L) * 1_000L
+            val scaledMs = ((totalOrderValueCoins.coerceAtLeast(0.0) / 1_000_000.0) * orderCancelMinutesPerMillion.coerceAtLeast(0.0) * 60_000.0).toLong()
+            return max(minMs, scaledMs)
+        }
+    }
+
+    @Synchronized
+    fun recordOrderPlaced(
+        side: String,
+        itemName: String,
+        expectedPrice: Double,
+        quantity: Int,
+        nowMs: Long = clockMs(),
+    ) {
+        val key = keyFor(side, itemName)
+        trackedOrders[key] = TrackedOrder(
+            key = key,
+            side = side.uppercase(Locale.ROOT),
+            itemName = itemName.trim(),
+            expectedPrice = expectedPrice,
+            quantity = quantity,
+            placedAtEpochMs = nowMs,
+        )
+    }
+
+    @Synchronized
+    fun recordOrderFilled(
+        side: String,
+        itemName: String,
+        nowMs: Long = clockMs(),
+    ) {
+        val key = keyFor(side, itemName)
+        val tracked = trackedOrders.remove(key)
+        val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
+        if (slug.isEmpty()) return
+        val stats = itemStats.getOrPut(slug) { SessionItemStats() }
+        if (tracked != null) {
+            stats.fillCount++
+            stats.totalFillMs += (nowMs - tracked.placedAtEpochMs).coerceAtLeast(0L)
+        }
+        stats.lastOutcomeAtMs = nowMs
+    }
+
+    @Synchronized
+    fun recordCancelled(
+        side: String,
+        itemName: String,
+        cancelSuppressSec: Long = 30L,
+        nowMs: Long = clockMs(),
+        decision: CancelDecision? = null,
+    ) {
+        val key = keyFor(side, itemName)
+        trackedOrders.remove(key)
+        suppressedUntilMs[key] = nowMs + cancelSuppressSec.coerceAtLeast(0L) * 1_000L
+        val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
+        if (slug.isNotEmpty() && decision != null) {
+            val stats = itemStats.getOrPut(slug) { SessionItemStats() }
+            when (decision) {
+                CancelDecision.OUTBID -> stats.outbidCancelCount++
+                CancelDecision.STALE -> stats.staleCancelCount++
+            }
+            stats.lastOutcomeAtMs = nowMs
+        }
+    }
+
+    fun sessionItemStats(itemName: String): SessionItemStats? =
+        itemStats[GuiBazaarMarketSource.normalizeItemId(itemName)]
+
+    @Synchronized
+    fun sessionItemScoreMultipliers(nowMs: Long = clockMs()): Map<String, Double> {
+        if (itemStats.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<String, Double>()
+        for ((slug, stats) in itemStats) {
+            if (stats.lastOutcomeAtMs <= 0L) continue
+            val ageMs = (nowMs - stats.lastOutcomeAtMs).coerceAtLeast(0L)
+            if (ageMs >= SESSION_FEEDBACK_DECAY_MS) continue
+            val decay = (1.0 - ageMs.toDouble() / SESSION_FEEDBACK_DECAY_MS.toDouble()).coerceIn(0.0, 1.0)
+            val raw = when {
+                stats.staleCancelCount >= 2 || (stats.staleCancelCount >= 1 && stats.outbidCancelCount >= 2) -> 0.25
+                stats.staleCancelCount >= 1 || stats.outbidCancelCount >= 2 -> 0.50
+                stats.fillCount > 0 -> {
+                    val avg = stats.averageFillMs ?: Double.MAX_VALUE
+                    when {
+                        avg <= 60_000.0 -> 1.25
+                        avg <= 120_000.0 -> 1.15
+                        avg <= 180_000.0 -> 1.10
+                        else -> 1.0
+                    }
+                }
+                else -> 1.0
+            }
+            if (raw != 1.0) {
+                val multiplier = 1.0 + (raw - 1.0) * decay
+                out[slug] = multiplier
+                out[slug.lowercase(Locale.ROOT)] = multiplier
+            }
+        }
+        return out
+    }
+
+    fun isSuppressed(side: String, itemName: String, nowMs: Long = clockMs()): Boolean {
+        val key = keyFor(side, itemName)
+        val until = suppressedUntilMs[key] ?: return false
+        if (nowMs >= until) {
+            suppressedUntilMs.remove(key)
+            return false
+        }
+        return true
+    }
+
+    @Synchronized
+    fun tracked(side: String, itemName: String): TrackedOrder? =
+        trackedOrders[keyFor(side, itemName)]
+
+    @Synchronized
+    fun allTrackedOrders(): List<TrackedOrder> =
+        trackedOrders.values.toList()
+
+    @Synchronized
+    fun shouldCancel(
+        entry: ActiveOrderEntry,
+        marketTopPrice: Double?,
+        nowMs: Long = clockMs(),
+        minOrderAgeBeforeCancelSec: Long = 300L,
+        outbidRelistCooldownSec: Long = 20L,
+        orderCancelMinutesPerMillion: Double = 15.0,
+    ): CancelDecision? {
+        if (entry.isFilled) return null
+        val key = keyFor(entry.side, entry.itemName)
+        val record = trackedOrders.getOrPut(key) {
+            TrackedOrder(
+                key = key,
+                side = entry.side.uppercase(Locale.ROOT),
+                itemName = entry.itemName,
+                expectedPrice = entry.pricePerUnit ?: 0.0,
+                quantity = entry.orderAmount ?: 1,
+                placedAtEpochMs = nowMs,
+            )
+        }
+
+        val ageMs = nowMs - record.placedAtEpochMs
+        val outbidCooldownMs = outbidRelistCooldownSec.coerceAtLeast(0L) * 1_000L
+
+        val orderPrice = entry.pricePerUnit ?: record.expectedPrice.takeIf { it > 0.0 }
+        if (ageMs >= outbidCooldownMs &&
+            marketTopPrice != null && marketTopPrice > 0.0 &&
+            orderPrice != null && orderPrice > 0.0
+        ) {
+            val isBuy = entry.side.equals("BUY", ignoreCase = true)
+            if (isBuy && marketTopPrice >= orderPrice + OUTBID_THRESHOLD) {
+                return CancelDecision.OUTBID
+            }
+            if (!isBuy && marketTopPrice <= orderPrice - OUTBID_THRESHOLD) {
+                return CancelDecision.OUTBID
+            }
+        }
+
+        val totalVal = (orderPrice ?: 0.0) * (entry.orderAmount ?: record.quantity).coerceAtLeast(1)
+        val staleMs = staleTimeoutMs(totalVal, minOrderAgeBeforeCancelSec, orderCancelMinutesPerMillion)
+        if (ageMs >= staleMs) {
+            return CancelDecision.STALE
+        }
+        return null
+    }
+}

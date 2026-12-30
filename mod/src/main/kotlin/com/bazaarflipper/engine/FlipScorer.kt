@@ -1,0 +1,671 @@
+package com.bazaarflipper.engine
+
+import com.bazaarflipper.config.ModConfig
+import com.bazaarflipper.market.BazaarCatalogResolver
+import com.bazaarflipper.market.BazaarQuote
+import com.bazaarflipper.market.GardenMutations
+import com.bazaarflipper.market.GuiBazaarMarketSource
+import com.bazaarflipper.market.MarketPulse
+import com.bazaarflipper.market.MarketSnapshot
+import com.bazaarflipper.market.PriceTrend
+import java.util.Locale
+import kotlin.math.floor
+import kotlin.math.ln1p
+import kotlin.math.max
+import kotlin.math.min
+
+enum class FilterRejectionReason(val description: String) {
+    BLACKLISTED("Item is blacklisted in Flip Finder"),
+    CATEGORY_EXCLUDED("Item root category not in allowedCategories"),
+    NOT_FAVORITE("favoritesOnly enabled and item is not pinned"),
+    EXCLUDED_GARDEN_MUTATION("Garden/Greenhouse Mutation excluded while excludeGardenMutations=true"),
+    NOT_IN_BAZAAR_CATALOG("Item not found in verified /bz menu catalog while requireVerifiedBazaarCatalog=true"),
+    INVALID_OR_MISSING_PRICE("Missing, N/A, zero, negative, or non-finite price/value"),
+    MANIPULATED_SPREAD("Thin top-of-book order spikes >15% away from level-2 price"),
+    MANIPULATED_EXCLUDED("Flagged by ManipulationDetector while excludeManipulatedFlips=true"),
+    NON_POSITIVE_SPREAD("Exit sell price <= entry buy price after undercut"),
+    NON_POSITIVE_NET_PROFIT("Net profit per unit <= 0 after Bazaar tax"),
+    BELOW_MIN_MARGIN_COINS("Net profit per unit below minMarginCoins"),
+    BELOW_MIN_MARGIN_PERCENT("Net ROI % below minMarginPercent"),
+    UNKNOWN_VOLUME("Hourly volume missing/unknown; excluded from main list while preferKnownVolume=true"),
+    BELOW_MIN_HOURLY_VOLUME("Known effective hourly volume below minHourlyVolume"),
+    SLOW_SELL_LIQUIDITY("Sell-offer liquidity too slow (Sell Trap) or exceeds FlipStyle fill-time/round-trip limit"),
+    BELOW_MIN_ESTIMATED_PROFIT_PER_HOUR("Estimated profit/hr below minEstimatedProfitPerHour"),
+    EXCEEDS_MAX_SPREAD_RATIO("Sell-offer / buy-order ratio exceeds maxSpreadRatio"),
+    BELOW_MIN_ORDER_COUNT("Active buy or sell order count below minOrderCount"),
+    ZERO_RECOMMENDED_QUANTITY("Recommended order quantity <= 0 (budget too small)"),
+}
+
+data class RejectedQuote(
+    val quote: BazaarQuote,
+    val primaryReason: FilterRejectionReason,
+    val allReasons: List<FilterRejectionReason>,
+    val entryBuyPrice: Double?,
+    val exitSellPrice: Double?,
+    val netProfitPerUnit: Double?,
+    val netMarginPercent: Double?,
+    val spreadRatio: Double?,
+    val effectiveHourlyVolume: Double?,
+    val volumeUnknown: Boolean,
+    val recommendedQuantity: Int?,
+    val estimatedProfitPerHour: Double?,
+)
+
+data class FlipAnalysis(
+    val totalQuotes: Int,
+    val knownVolumeCount: Int,
+    val unknownVolumeCount: Int,
+    val knownPassedCount: Int,
+    val knownRejectedCount: Int,
+    val unknownPassedCount: Int,
+    val unknownRejectedCount: Int,
+    val passingCandidates: List<FlipCandidate>,
+    val rankedCandidates: List<FlipCandidate>,
+    val needsVolume: List<FlipCandidate>,
+    val truncatedByMaxResults: Int,
+    val rejectedQuotes: List<RejectedQuote>,
+    val primaryRemovalCounts: Map<FilterRejectionReason, Int>,
+    val totalMatchingCounts: Map<FilterRejectionReason, Int>,
+)
+
+object FlipScorer {
+    const val UNDERCUT_STEP = 0.1
+    const val MAX_ORDER_QUANTITY = 71_680
+
+    private val rankingComparator = compareByDescending<FlipCandidate> { it.score }
+        .thenByDescending { it.netProfitPerUnit }
+        .thenBy { it.itemId }
+
+    private val needsVolumeComparator = compareByDescending<FlipCandidate> { it.netProfitPerUnit }
+        .thenBy { it.itemId }
+
+    fun rankFlips(
+        snapshot: MarketSnapshot,
+        config: ModConfig,
+        livePurse: Double? = null,
+        freeInventorySlots: Int? = null,
+        sessionSlowItemPenalties: Map<String, Double> = emptyMap(),
+        marketPulses: Map<String, MarketPulse> = emptyMap(),
+    ): List<FlipCandidate> =
+        scoreSnapshot(snapshot, config, livePurse, freeInventorySlots, sessionSlowItemPenalties, marketPulses)
+
+    fun scoreSnapshot(
+        snapshot: MarketSnapshot,
+        config: ModConfig,
+        livePurse: Double? = null,
+        freeInventorySlots: Int? = null,
+        sessionSlowItemPenalties: Map<String, Double> = emptyMap(),
+        marketPulses: Map<String, MarketPulse> = emptyMap(),
+    ): List<FlipCandidate> =
+        scoreQuotes(snapshot.quotes.values, config, livePurse, freeInventorySlots, sessionSlowItemPenalties, marketPulses)
+
+    fun scoreQuotes(
+        quotes: Collection<BazaarQuote>,
+        config: ModConfig,
+        livePurse: Double? = null,
+        freeInventorySlots: Int? = null,
+        sessionSlowItemPenalties: Map<String, Double> = emptyMap(),
+        marketPulses: Map<String, MarketPulse> = emptyMap(),
+    ): List<FlipCandidate> {
+        if (config.maxResults <= 0) {
+            return emptyList()
+        }
+        return quotes
+            .mapNotNull { evaluateQuote(it, config, livePurse, freeInventorySlots, sessionSlowItemPenalties, marketPulses) }
+            .let { list ->
+                val pinnedNorm = config.pinnedItems.map { GuiBazaarMarketSource.normalizeItemId(it) }.toSet()
+                FlipPresets.sortCandidates(list, config.sortBy, config.sortAscending, pinnedNorm)
+            }
+            .take(config.maxResults)
+    }
+
+    fun analyzeFlips(
+        snapshot: MarketSnapshot,
+        config: ModConfig,
+        livePurse: Double? = null,
+        freeInventorySlots: Int? = null,
+        sessionSlowItemPenalties: Map<String, Double> = emptyMap(),
+        marketPulses: Map<String, MarketPulse> = emptyMap(),
+    ): FlipAnalysis {
+        val quotes = snapshot.quotes.values
+        val passing = ArrayList<FlipCandidate>()
+        val needsVolume = ArrayList<FlipCandidate>()
+        val rejected = ArrayList<RejectedQuote>()
+
+        var knownVolumeCount = 0
+        var unknownVolumeCount = 0
+        var knownPassedCount = 0
+        var knownRejectedCount = 0
+        var unknownPassedCount = 0
+        var unknownRejectedCount = 0
+
+        val primaryCounts = LinkedHashMap<FilterRejectionReason, Int>()
+        val totalCounts = LinkedHashMap<FilterRejectionReason, Int>()
+        for (reason in FilterRejectionReason.entries) {
+            primaryCounts[reason] = 0
+            totalCounts[reason] = 0
+        }
+
+        for (quote in quotes) {
+            when (val outcome = evaluateDetailed(quote, config, livePurse, freeInventorySlots, sessionSlowItemPenalties, marketPulses)) {
+                is EvaluationOutcome.Accepted -> {
+                    if (outcome.candidate.volumeUnknown) {
+                        unknownVolumeCount++
+                        unknownPassedCount++
+                    } else {
+                        knownVolumeCount++
+                        knownPassedCount++
+                    }
+                    passing.add(outcome.candidate)
+                }
+                is EvaluationOutcome.Rejected -> {
+                    if (outcome.detail.volumeUnknown) {
+                        unknownVolumeCount++
+                        unknownRejectedCount++
+                    } else {
+                        knownVolumeCount++
+                        knownRejectedCount++
+                    }
+                    rejected.add(outcome.detail)
+                    outcome.needsVolumeCandidate?.let { needsVolume.add(it) }
+                    primaryCounts[outcome.detail.primaryReason] =
+                        (primaryCounts[outcome.detail.primaryReason] ?: 0) + 1
+                    for (reason in outcome.detail.allReasons) {
+                        totalCounts[reason] = (totalCounts[reason] ?: 0) + 1
+                    }
+                }
+            }
+        }
+
+        val pinnedNorm = config.pinnedItems.map { GuiBazaarMarketSource.normalizeItemId(it) }.toSet()
+        val sortedPassing = FlipPresets.sortCandidates(passing, config.sortBy, config.sortAscending, pinnedNorm)
+        val sortedNeedsVolume = needsVolume.sortedWith(needsVolumeComparator)
+        val ranked = if (config.maxResults <= 0) emptyList() else sortedPassing.take(config.maxResults)
+
+        return FlipAnalysis(
+            totalQuotes = quotes.size,
+            knownVolumeCount = knownVolumeCount,
+            unknownVolumeCount = unknownVolumeCount,
+            knownPassedCount = knownPassedCount,
+            knownRejectedCount = knownRejectedCount,
+            unknownPassedCount = unknownPassedCount,
+            unknownRejectedCount = unknownRejectedCount,
+            passingCandidates = sortedPassing,
+            rankedCandidates = ranked,
+            needsVolume = sortedNeedsVolume,
+            truncatedByMaxResults = sortedPassing.size - ranked.size,
+            rejectedQuotes = rejected.sortedBy { it.quote.itemId },
+            primaryRemovalCounts = primaryCounts,
+            totalMatchingCounts = totalCounts,
+        )
+    }
+
+    fun evaluateQuote(
+        quote: BazaarQuote,
+        config: ModConfig,
+        livePurse: Double? = null,
+        freeInventorySlots: Int? = null,
+        sessionSlowItemPenalties: Map<String, Double> = emptyMap(),
+        marketPulses: Map<String, MarketPulse> = emptyMap(),
+    ): FlipCandidate? =
+        when (val outcome = evaluateDetailed(quote, config, livePurse, freeInventorySlots, sessionSlowItemPenalties, marketPulses)) {
+            is EvaluationOutcome.Accepted -> outcome.candidate
+            is EvaluationOutcome.Rejected -> null
+        }
+
+    private sealed interface EvaluationOutcome {
+        data class Accepted(val candidate: FlipCandidate) : EvaluationOutcome
+        data class Rejected(
+            val detail: RejectedQuote,
+            val needsVolumeCandidate: FlipCandidate? = null,
+        ) : EvaluationOutcome
+    }
+
+    private fun evaluateDetailed(
+        quote: BazaarQuote,
+        config: ModConfig,
+        livePurse: Double?,
+        freeInventorySlots: Int?,
+        sessionSlowItemPenalties: Map<String, Double>,
+        marketPulses: Map<String, MarketPulse>,
+    ): EvaluationOutcome {
+        val buyVolumePerHour = quote.buyVolumePerHour
+        val sellVolumePerHour = quote.sellVolumePerHour
+        val volumesFinite =
+            (buyVolumePerHour == null || buyVolumePerHour.isFinite()) &&
+                (sellVolumePerHour == null || sellVolumePerHour.isFinite())
+
+        val effectiveHourlyVolume: Double? = if (volumesFinite && buyVolumePerHour != null && sellVolumePerHour != null) {
+            min(buyVolumePerHour, sellVolumePerHour)
+        } else {
+            null
+        }
+        val volumeUnknown = effectiveHourlyVolume == null
+        val normItemId = quote.itemId.uppercase(Locale.ROOT)
+        val normDisplay = GuiBazaarMarketSource.normalizeItemId(quote.displayName)
+        val rootCat = BazaarCatalogResolver.rootCategoryFor(quote.itemId, quote.displayName)
+
+        if (config.blacklistedItems.isNotEmpty()) {
+            val bl = config.blacklistedItems.map { GuiBazaarMarketSource.normalizeItemId(it) }.toSet()
+            if (normItemId in bl || normDisplay in bl) {
+                return EvaluationOutcome.Rejected(
+                    RejectedQuote(quote, FilterRejectionReason.BLACKLISTED, listOf(FilterRejectionReason.BLACKLISTED), null, null, null, null, null, effectiveHourlyVolume, volumeUnknown, null, null)
+                )
+            }
+        }
+        if (config.favoritesOnly) {
+            val favs = config.pinnedItems.map { GuiBazaarMarketSource.normalizeItemId(it) }.toSet()
+            if (normItemId !in favs && normDisplay !in favs) {
+                return EvaluationOutcome.Rejected(
+                    RejectedQuote(quote, FilterRejectionReason.NOT_FAVORITE, listOf(FilterRejectionReason.NOT_FAVORITE), null, null, null, null, null, effectiveHourlyVolume, volumeUnknown, null, null)
+                )
+            }
+        }
+        if (config.allowedCategories.isNotEmpty()) {
+            val allowedNorm = config.allowedCategories.map { BazaarCatalogResolver.normalizeCategory(it) }.toSet()
+            if (rootCat == null || rootCat !in allowedNorm) {
+                return EvaluationOutcome.Rejected(
+                    RejectedQuote(quote, FilterRejectionReason.CATEGORY_EXCLUDED, listOf(FilterRejectionReason.CATEGORY_EXCLUDED), null, null, null, null, null, effectiveHourlyVolume, volumeUnknown, null, null)
+                )
+            }
+        }
+
+        if (config.excludeGardenMutations && GardenMutations.isGardenMutation(quote.itemId, quote.displayName)) {
+            val reasons = mutableListOf(FilterRejectionReason.EXCLUDED_GARDEN_MUTATION)
+            if (config.requireVerifiedBazaarCatalog && !BazaarCatalogResolver.isVerifiedBazaarItem(quote.itemId, quote.displayName)) {
+                reasons.add(FilterRejectionReason.NOT_IN_BAZAAR_CATALOG)
+            }
+            return EvaluationOutcome.Rejected(
+                RejectedQuote(
+                    quote = quote,
+                    primaryReason = FilterRejectionReason.EXCLUDED_GARDEN_MUTATION,
+                    allReasons = reasons,
+                    entryBuyPrice = null,
+                    exitSellPrice = null,
+                    netProfitPerUnit = null,
+                    netMarginPercent = null,
+                    spreadRatio = null,
+                    effectiveHourlyVolume = effectiveHourlyVolume,
+                    volumeUnknown = volumeUnknown,
+                    recommendedQuantity = null,
+                    estimatedProfitPerHour = null,
+                )
+            )
+        }
+
+        if (config.requireVerifiedBazaarCatalog && !BazaarCatalogResolver.isVerifiedBazaarItem(quote.itemId, quote.displayName)) {
+            return EvaluationOutcome.Rejected(
+                RejectedQuote(
+                    quote = quote,
+                    primaryReason = FilterRejectionReason.NOT_IN_BAZAAR_CATALOG,
+                    allReasons = listOf(FilterRejectionReason.NOT_IN_BAZAAR_CATALOG),
+                    entryBuyPrice = null,
+                    exitSellPrice = null,
+                    netProfitPerUnit = null,
+                    netMarginPercent = null,
+                    spreadRatio = null,
+                    effectiveHourlyVolume = effectiveHourlyVolume,
+                    volumeUnknown = volumeUnknown,
+                    recommendedQuantity = null,
+                    estimatedProfitPerHour = null,
+                )
+            )
+        }
+
+        val buyOrderPrice = quote.buyOrderPrice
+        val sellOfferPrice = quote.sellOfferPrice
+        val pricesValid = buyOrderPrice.isFinite() &&
+            sellOfferPrice.isFinite() &&
+            buyOrderPrice > 0.0 &&
+            sellOfferPrice > 0.0
+
+        val budgetFinite = config.maxOrderBudgetCoins.isFinite()
+        val fillShareValid = config.estimatedFillShare.isFinite() && config.estimatedFillShare >= 0.0
+        val volumeNegative = effectiveHourlyVolume != null && effectiveHourlyVolume < 0.0
+
+        if (!pricesValid || !volumesFinite || volumeNegative || !budgetFinite || !fillShareValid) {
+            val reasons = mutableListOf(FilterRejectionReason.INVALID_OR_MISSING_PRICE)
+            if (volumeUnknown && config.preferKnownVolume) {
+                reasons.add(FilterRejectionReason.UNKNOWN_VOLUME)
+            }
+            if (effectiveHourlyVolume != null && effectiveHourlyVolume >= 0.0 && effectiveHourlyVolume < config.minHourlyVolume) {
+                reasons.add(FilterRejectionReason.BELOW_MIN_HOURLY_VOLUME)
+            }
+            if (quote.buyOrderCount < config.minOrderCount || quote.sellOrderCount < config.minOrderCount) {
+                reasons.add(FilterRejectionReason.BELOW_MIN_ORDER_COUNT)
+            }
+            return EvaluationOutcome.Rejected(
+                RejectedQuote(
+                    quote = quote,
+                    primaryReason = reasons.first(),
+                    allReasons = reasons,
+                    entryBuyPrice = null,
+                    exitSellPrice = null,
+                    netProfitPerUnit = null,
+                    netMarginPercent = null,
+                    spreadRatio = null,
+                    effectiveHourlyVolume = effectiveHourlyVolume,
+                    volumeUnknown = volumeUnknown,
+                    recommendedQuantity = null,
+                    estimatedProfitPerHour = null,
+                )
+            )
+        }
+
+        val entryBuyPrice = if (config.applyUndercut) buyOrderPrice + UNDERCUT_STEP else buyOrderPrice
+        val exitSellPrice = if (config.applyUndercut) sellOfferPrice - UNDERCUT_STEP else sellOfferPrice
+        val grossSpread = exitSellPrice - entryBuyPrice
+        val taxRate = config.bazaarFlipperUpgrade.taxRate
+        val taxPerUnit = exitSellPrice * taxRate
+        val netProfitPerUnit = exitSellPrice * (1.0 - taxRate) - entryBuyPrice
+        val netMarginPercent = if (entryBuyPrice > 0.0) (netProfitPerUnit / entryBuyPrice) * 100.0 else Double.NaN
+        val spreadRatio = sellOfferPrice / buyOrderPrice
+
+        val maxPurseFraction = min(config.budgetFractionOfPurse, config.maxSingleItemPursePercent / 100.0)
+        val effectiveOrderBudget = if (livePurse != null && livePurse.isFinite() && livePurse > 0.0) {
+            min(config.maxOrderBudgetCoins, livePurse * maxPurseFraction)
+        } else {
+            config.maxOrderBudgetCoins
+        }
+
+        // Scoring Engine v2 (near-top-of-book physics): compete only against active orders/units within 1% of the spread,
+        // NOT dead whole-book resting orders/walls sitting far behind our +0.1 / -0.1 undercut.
+        val effectiveNearTopBuyOrders = (quote.nearTopBuyOrders ?: quote.topBuyLevelOrders ?: min(quote.buyOrderCount.coerceAtLeast(1), 6)).coerceAtLeast(1)
+        val effectiveNearTopSellOrders = (quote.nearTopSellOrders ?: quote.topSellLevelOrders ?: min(quote.sellOrderCount.coerceAtLeast(1), 6)).coerceAtLeast(1)
+        val safeFillShare = config.estimatedFillShare.coerceAtLeast(0.0)
+        val minCompShare = min(0.06, safeFillShare)
+        val buyCompShare = (safeFillShare / (1.0 + (effectiveNearTopBuyOrders - 1).coerceAtLeast(0) * 0.08)).coerceIn(minCompShare, safeFillShare)
+        val sellCompShare = (safeFillShare / (1.0 + (effectiveNearTopSellOrders - 1).coerceAtLeast(0) * 0.08)).coerceIn(minCompShare, safeFillShare)
+        val nearTopBuyUnitsEffective = quote.nearTopBuyUnits ?: quote.topBuyLevelUnits
+        val nearTopSellUnitsEffective = quote.nearTopSellUnits ?: quote.topSellLevelUnits
+        val buyWallHours = if (nearTopBuyUnitsEffective != null && buyVolumePerHour != null && buyVolumePerHour > 0.0 && nearTopBuyUnitsEffective > 0L) {
+            nearTopBuyUnitsEffective.toDouble() / buyVolumePerHour
+        } else {
+            0.0
+        }
+        val sellWallHours = if (nearTopSellUnitsEffective != null && sellVolumePerHour != null && sellVolumePerHour > 0.0 && nearTopSellUnitsEffective > 0L) {
+            nearTopSellUnitsEffective.toDouble() / sellVolumePerHour
+        } else {
+            0.0
+        }
+        val buyWallFactor = 1.0 + (buyWallHours * 0.25).coerceAtMost(3.0)
+        val sellWallFactor = 1.0 + (sellWallHours * 0.25).coerceAtMost(3.0)
+        val realisticBuyRatePerHr: Double? = buyVolumePerHour?.let { if (it > 0.0) (it * buyCompShare) / buyWallFactor else 0.0 }
+        val realisticSellRatePerHr: Double? = sellVolumePerHour?.let { if (it > 0.0) (it * sellCompShare) / sellWallFactor else 0.0 }
+
+        val budgetCap = if (entryBuyPrice > 0.0) floor(effectiveOrderBudget / entryBuyPrice) else 0.0
+        val baseRecommendedQuantity = if (effectiveHourlyVolume != null && realisticBuyRatePerHr != null && realisticSellRatePerHr != null) {
+            val volumeCap = max(1.0, floor(effectiveHourlyVolume * config.estimatedFillShare))
+            val sideSellTimeCap = if (realisticSellRatePerHr > 0.0 && config.flipStyle.maxSellFillMinutes > 0.75) {
+                floor(realisticSellRatePerHr * ((config.flipStyle.maxSellFillMinutes - 0.75) / 60.0))
+            } else {
+                1.0
+            }
+            val roundTripPerUnitMin = if (realisticBuyRatePerHr > 0.0 && realisticSellRatePerHr > 0.0) {
+                (60.0 / realisticBuyRatePerHr) + (60.0 / realisticSellRatePerHr)
+            } else {
+                Double.POSITIVE_INFINITY
+            }
+            val rtTimeCap = if (roundTripPerUnitMin.isFinite() && roundTripPerUnitMin > 0.0 && config.flipStyle.maxRoundTripMinutes > 1.5) {
+                floor((config.flipStyle.maxRoundTripMinutes - 1.5) / roundTripPerUnitMin)
+            } else {
+                1.0
+            }
+            val styleTimeCap = max(1.0, min(sideSellTimeCap, rtTimeCap))
+            min(min(min(budgetCap, volumeCap), styleTimeCap), MAX_ORDER_QUANTITY.toDouble()).toInt()
+        } else {
+            min(budgetCap, MAX_ORDER_QUANTITY.toDouble()).toInt()
+        }
+        val recommendedQuantity = if (freeInventorySlots != null) {
+            val invCap = ItemStackLimits.maxUnitsForFreeSlots(freeInventorySlots, quote.displayName, quote.itemId)
+            min(baseRecommendedQuantity, invCap)
+        } else {
+            baseRecommendedQuantity
+        }
+
+        val capitalRequired = if (recommendedQuantity > 0) entryBuyPrice * recommendedQuantity else 0.0
+        val estimatedTotalProfit = netProfitPerUnit * recommendedQuantity
+
+        val sellToBuyVolumeRatio: Double? = if (buyVolumePerHour != null && sellVolumePerHour != null) {
+            when {
+                buyVolumePerHour > 0.0 -> sellVolumePerHour / buyVolumePerHour
+                sellVolumePerHour > 0.0 -> Double.POSITIVE_INFINITY
+                else -> 0.0
+            }
+        } else {
+            null
+        }
+        val orderQtyForTiming = max(1.0, recommendedQuantity.toDouble())
+        val estimatedBuyFillMinutes: Double? = when {
+            realisticBuyRatePerHr != null && realisticBuyRatePerHr > 0.0 ->
+                (orderQtyForTiming / realisticBuyRatePerHr) * 60.0 + 0.75
+            realisticBuyRatePerHr != null -> Double.POSITIVE_INFINITY
+            else -> null
+        }
+        val estimatedSellFillMinutes: Double? = when {
+            realisticSellRatePerHr != null && realisticSellRatePerHr > 0.0 ->
+                (orderQtyForTiming / realisticSellRatePerHr) * 60.0 + 0.75
+            realisticSellRatePerHr != null -> Double.POSITIVE_INFINITY
+            else -> null
+        }
+        val roundTripMinutes: Double? = if (estimatedBuyFillMinutes != null && estimatedSellFillMinutes != null) {
+            estimatedBuyFillMinutes + estimatedSellFillMinutes
+        } else {
+            null
+        }
+
+        val estimatedProfitPerHour: Double? = if (
+            realisticBuyRatePerHr != null &&
+            realisticSellRatePerHr != null &&
+            roundTripMinutes != null &&
+            roundTripMinutes.isFinite() &&
+            roundTripMinutes > 0.0
+        ) {
+            val liqBounded = netProfitPerUnit * min(realisticBuyRatePerHr, realisticSellRatePerHr)
+            val realizedCoinsPerSlotHour = estimatedTotalProfit / (roundTripMinutes / 60.0)
+            min(liqBounded, realizedCoinsPerSlotHour * 1.5)
+        } else {
+            null
+        }
+        val capitalVelocity = if (capitalRequired > 0.0 && estimatedProfitPerHour != null && estimatedProfitPerHour.isFinite()) {
+            max(0.0, estimatedProfitPerHour / capitalRequired)
+        } else {
+            0.0
+        }
+        val sessionMultiplier = (
+            sessionSlowItemPenalties[quote.itemId]
+                ?: sessionSlowItemPenalties[quote.displayName.lowercase(Locale.ROOT)]
+                ?: sessionSlowItemPenalties[GuiBazaarMarketSource.normalizeItemId(quote.displayName)]
+                ?: 1.0
+            ).coerceIn(0.05, 1.50)
+        val marketPulse = marketPulses[quote.itemId]
+            ?: marketPulses[GuiBazaarMarketSource.normalizeItemId(quote.displayName)]
+        val pulseFactor = if (marketPulse != null) {
+            val churnFactor = when {
+                marketPulse.extraOrdersPerMinute < 0.5 -> 1.08
+                marketPulse.extraOrdersPerMinute > 3.0 -> (0.85 - (marketPulse.extraOrdersPerMinute - 3.0) * 0.03).coerceIn(0.70, 0.85)
+                else -> 1.0
+            }
+            val trendFactor = if (marketPulse.trend == PriceTrend.FALLING) 0.85 else 1.0
+            (churnFactor * trendFactor).coerceIn(0.55, 1.10)
+        } else {
+            1.0
+        }
+        val velocityFactor = if (estimatedProfitPerHour != null && roundTripMinutes != null && roundTripMinutes.isFinite()) {
+            val turnsPerHour = 60.0 / roundTripMinutes.coerceAtLeast(1.5)
+            0.6 + 0.4 * ln1p(turnsPerHour)
+        } else {
+            1.0
+        }
+        val rawScore = if (estimatedProfitPerHour != null && roundTripMinutes != null && roundTripMinutes.isFinite()) {
+            estimatedProfitPerHour * velocityFactor
+        } else {
+            netProfitPerUnit
+        }
+        val score = rawScore * sessionMultiplier * pulseFactor
+        val manipWarning = if (config.manipulationWarningEnabled) {
+            ManipulationDetector.assess(
+                quote = quote,
+                pulse = marketPulse,
+                effectiveHourlyVolume = effectiveHourlyVolume,
+                sensitivityDeviationPct = config.manipulationDeviationPercent,
+                minSafeVolume = config.manipulationMinVolume,
+            )
+        } else {
+            null
+        }
+        val scoreFormulaSummary = if (estimatedProfitPerHour != null) {
+            String.format(
+                Locale.US,
+                "est=%.0f/h × vel=%.2f × sess=%.2f × pulse=%.2f = %.0f",
+                estimatedProfitPerHour,
+                velocityFactor,
+                sessionMultiplier,
+                pulseFactor,
+                score,
+            )
+        } else {
+            String.format(Locale.US, "net=%.1f × sess=%.2f × pulse=%.2f = %.1f", netProfitPerUnit, sessionMultiplier, pulseFactor, score)
+        }
+
+        val reasons = mutableListOf<FilterRejectionReason>()
+        if (config.excludeManipulatedFlips && manipWarning != null) {
+            reasons.add(FilterRejectionReason.MANIPULATED_EXCLUDED)
+        }
+        val thinSellSpike = quote.secondSellOfferPrice != null &&
+            quote.secondSellOfferPrice > 0.0 &&
+            sellOfferPrice > quote.secondSellOfferPrice * 1.15 &&
+            (quote.topSellLevelUnits == null || quote.topSellLevelUnits <= max(5L, ((sellVolumePerHour ?: 0.0) * 0.02).toLong()))
+        val thinBuySpike = quote.secondBuyOrderPrice != null &&
+            quote.secondBuyOrderPrice > 0.0 &&
+            buyOrderPrice < quote.secondBuyOrderPrice * 0.85 &&
+            (quote.topBuyLevelUnits == null || quote.topBuyLevelUnits <= max(5L, ((buyVolumePerHour ?: 0.0) * 0.02).toLong()))
+        if (thinSellSpike || thinBuySpike) {
+            reasons.add(FilterRejectionReason.MANIPULATED_SPREAD)
+        }
+        if (entryBuyPrice <= 0.0 || exitSellPrice <= entryBuyPrice) {
+            reasons.add(FilterRejectionReason.NON_POSITIVE_SPREAD)
+        }
+        if (!netProfitPerUnit.isFinite() || netProfitPerUnit <= 0.0) {
+            reasons.add(FilterRejectionReason.NON_POSITIVE_NET_PROFIT)
+        }
+        if (!netProfitPerUnit.isFinite() || netProfitPerUnit < config.minMarginCoins) {
+            reasons.add(FilterRejectionReason.BELOW_MIN_MARGIN_COINS)
+        }
+        if (!netMarginPercent.isFinite() || netMarginPercent < config.minMarginPercent) {
+            reasons.add(FilterRejectionReason.BELOW_MIN_MARGIN_PERCENT)
+        }
+        if (volumeUnknown && config.preferKnownVolume) {
+            reasons.add(FilterRejectionReason.UNKNOWN_VOLUME)
+        }
+        if (effectiveHourlyVolume != null && effectiveHourlyVolume < config.minHourlyVolume) {
+            reasons.add(FilterRejectionReason.BELOW_MIN_HOURLY_VOLUME)
+        }
+        if (!volumeUnknown) {
+            val slowSellRatio = sellToBuyVolumeRatio != null &&
+                sellVolumePerHour != null &&
+                sellToBuyVolumeRatio < config.flipStyle.minSellToBuyRatio &&
+                (sellVolumePerHour < 100.0 || sellToBuyVolumeRatio < 0.08)
+            val slowSellTime = estimatedSellFillMinutes != null &&
+                (!estimatedSellFillMinutes.isFinite() || estimatedSellFillMinutes > config.flipStyle.maxSellFillMinutes)
+            val slowRoundTrip = roundTripMinutes != null &&
+                (!roundTripMinutes.isFinite() || roundTripMinutes > config.flipStyle.maxRoundTripMinutes)
+            if (slowSellRatio || slowSellTime || slowRoundTrip) {
+                reasons.add(FilterRejectionReason.SLOW_SELL_LIQUIDITY)
+            }
+        }
+        if (estimatedProfitPerHour != null && (!estimatedProfitPerHour.isFinite() || estimatedProfitPerHour < config.minEstimatedProfitPerHour)) {
+            reasons.add(FilterRejectionReason.BELOW_MIN_ESTIMATED_PROFIT_PER_HOUR)
+        }
+        if (spreadRatio > config.maxSpreadRatio) {
+            reasons.add(FilterRejectionReason.EXCEEDS_MAX_SPREAD_RATIO)
+        }
+        if (quote.buyOrderCount < config.minOrderCount || quote.sellOrderCount < config.minOrderCount) {
+            reasons.add(FilterRejectionReason.BELOW_MIN_ORDER_COUNT)
+        }
+        if (recommendedQuantity <= 0) {
+            reasons.add(FilterRejectionReason.ZERO_RECOMMENDED_QUANTITY)
+        }
+
+        if (reasons.isEmpty() && (!estimatedTotalProfit.isFinite() || !score.isFinite())) {
+            reasons.add(FilterRejectionReason.INVALID_OR_MISSING_PRICE)
+        }
+
+        val candidate = if (estimatedTotalProfit.isFinite() && score.isFinite()) {
+            FlipCandidate(
+                itemId = quote.itemId,
+                displayName = quote.displayName,
+                buyOrderPrice = buyOrderPrice,
+                sellOfferPrice = sellOfferPrice,
+                entryBuyPrice = entryBuyPrice,
+                exitSellPrice = exitSellPrice,
+                grossSpread = grossSpread,
+                taxRate = taxRate,
+                taxPerUnit = taxPerUnit,
+                netProfitPerUnit = netProfitPerUnit,
+                netMarginPercent = netMarginPercent,
+                effectiveHourlyVolume = effectiveHourlyVolume,
+                volumeUnknown = volumeUnknown,
+                buyOrderCount = quote.buyOrderCount,
+                sellOrderCount = quote.sellOrderCount,
+                recommendedQuantity = recommendedQuantity,
+                capitalRequired = capitalRequired,
+                capitalVelocity = capitalVelocity,
+                estimatedTotalProfit = estimatedTotalProfit,
+                estimatedProfitPerHour = estimatedProfitPerHour,
+                score = score,
+                estimatedBuyFillMinutes = estimatedBuyFillMinutes,
+                estimatedSellFillMinutes = estimatedSellFillMinutes,
+                sellToBuyVolumeRatio = sellToBuyVolumeRatio,
+                buyVolumePerHour = buyVolumePerHour,
+                sellVolumePerHour = sellVolumePerHour,
+                nearTopBuyOrders = quote.nearTopBuyOrders ?: quote.topBuyLevelOrders,
+                nearTopSellOrders = quote.nearTopSellOrders ?: quote.topSellLevelOrders,
+                nearTopBuyUnits = nearTopBuyUnitsEffective,
+                nearTopSellUnits = nearTopSellUnitsEffective,
+                sessionMultiplier = sessionMultiplier,
+                marketPulse = marketPulse,
+                manipulationWarning = manipWarning,
+                scoreFormulaSummary = scoreFormulaSummary,
+                buyOrderLevels = quote.buyOrderLevels.take(5),
+                sellOfferLevels = quote.sellOfferLevels.take(5),
+                rootCategory = rootCat,
+            )
+        } else {
+            null
+        }
+
+        if (reasons.isNotEmpty()) {
+            val needsVolumeCandidate = if (
+                candidate != null &&
+                volumeUnknown &&
+                config.preferKnownVolume &&
+                reasons.size == 1 &&
+                reasons.first() == FilterRejectionReason.UNKNOWN_VOLUME
+            ) {
+                candidate
+            } else {
+                null
+            }
+            return EvaluationOutcome.Rejected(
+                detail = RejectedQuote(
+                    quote = quote,
+                    primaryReason = reasons.first(),
+                    allReasons = reasons,
+                    entryBuyPrice = entryBuyPrice,
+                    exitSellPrice = exitSellPrice,
+                    netProfitPerUnit = if (netProfitPerUnit.isFinite()) netProfitPerUnit else null,
+                    netMarginPercent = if (netMarginPercent.isFinite()) netMarginPercent else null,
+                    spreadRatio = if (spreadRatio.isFinite()) spreadRatio else null,
+                    effectiveHourlyVolume = effectiveHourlyVolume,
+                    volumeUnknown = volumeUnknown,
+                    recommendedQuantity = recommendedQuantity,
+                    estimatedProfitPerHour = estimatedProfitPerHour?.takeIf { it.isFinite() },
+                ),
+                needsVolumeCandidate = needsVolumeCandidate,
+            )
+        }
+
+        return EvaluationOutcome.Accepted(candidate!!)
+    }
+}
