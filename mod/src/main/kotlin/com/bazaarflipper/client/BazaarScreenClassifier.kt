@@ -71,6 +71,7 @@ data class ClassifiedBazaarScreen(
     val slots: List<CapturedSlot>,
     val playerInventorySlots: List<CapturedSlot> = emptyList(),
     val isManageOrdersLoaded: Boolean = true,
+    val createSellOfferUnavailable: Boolean = false,
 )
 
 object BazaarScreenClassifier {
@@ -277,6 +278,20 @@ object BazaarScreenClassifier {
         } else {
             null
         }
+        val createSellOfferUnavailable = if (kind == BazaarScreenKind.ITEM_DETAIL) {
+            val sellSlot = bySlot[16] ?: containerSlots.firstOrNull {
+                it.displayName.trim().equals("Create Sell Offer", ignoreCase = true)
+            }
+            sellSlot != null &&
+                sellSlot.lore.none { it.contains("Click to create sell offer", ignoreCase = true) } &&
+                sellSlot.lore.any {
+                    it.contains("None in inventory", ignoreCase = true) ||
+                        it.contains("You don't have any", ignoreCase = true) ||
+                        it.contains("don't have any to sell", ignoreCase = true)
+                }
+        } else {
+            false
+        }
 
         return ClassifiedBazaarScreen(
             kind = kind,
@@ -304,6 +319,7 @@ object BazaarScreenClassifier {
             slots = containerSlots,
             playerInventorySlots = playerInvSlots,
             isManageOrdersLoaded = isManageOrdersLoaded,
+            createSellOfferUnavailable = createSellOfferUnavailable,
         )
     }
 

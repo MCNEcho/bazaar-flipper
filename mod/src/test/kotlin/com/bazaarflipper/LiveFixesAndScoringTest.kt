@@ -8,21 +8,28 @@ import com.bazaarflipper.client.BazaarChatParser
 import com.bazaarflipper.client.BazaarClientController
 import com.bazaarflipper.client.BazaarOrderTracker
 import com.bazaarflipper.client.BazaarScreenClassifier
+import com.bazaarflipper.client.BazaarScreenKind
 import com.bazaarflipper.client.CancelDecision
+import com.bazaarflipper.client.CapturedSlot
 import com.bazaarflipper.client.ClassifiedBazaarScreen
 import com.bazaarflipper.client.ScreenCaptureCodec
+import com.bazaarflipper.client.ScreenCaptureDump
+import com.bazaarflipper.config.BazaarNavigationMode
 import com.bazaarflipper.config.BazaarTaxTier
 import com.bazaarflipper.config.FlipStyle
 import com.bazaarflipper.config.ModConfig
 import com.bazaarflipper.config.model.AppConfig
 import com.bazaarflipper.config.storage.ConfigStore
 import com.bazaarflipper.config.storage.LegacyConfigMigrator
+import com.bazaarflipper.engine.EssenceItems
 import com.bazaarflipper.engine.FilterRejectionReason
 import com.bazaarflipper.engine.FlipCandidate
 import com.bazaarflipper.engine.FlipScorer
+import com.bazaarflipper.engine.ItemStackLimits
 import com.bazaarflipper.engine.PurseOptimizer
 import com.bazaarflipper.market.BazaarQuote
 import com.bazaarflipper.market.MarketSnapshot
+import com.bazaarflipper.profit.RealizedProfitLedger
 import kotlinx.serialization.json.JsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -464,5 +471,243 @@ class LiveFixesAndScoringTest {
         t2 += 3_200L // idle backoff expires
         val idleRefresh = slowEngine.tick(ordersBase.copy(containerId = 99, activeOrders = listOf(staleRecomb)), false) as AutomationAction.ClickSlot
         assertEquals(ordersBase.goBackSlot, idleRefresh.slotIndex)
+    }
+
+    @Test
+    fun `Essence bypasses inventory-slot caps up to 50k and sells via Bazaar search without re-buy loop`() {
+        // 1. Essence detection & 50,000 cap independent of free inventory slots (even 0 slots!)
+        assertTrue(EssenceItems.isEssenceItem("Wither Essence"))
+        assertTrue(EssenceItems.isEssenceItem("Crimson Essence", "ESSENCE_CRIMSON"))
+        assertFalse(EssenceItems.isEssenceItem("Recombobulator 3000", "RECOMBOBULATOR_3000"))
+
+        assertEquals(50_000, ItemStackLimits.maxUnitsForFreeSlots(0, "Wither Essence", "WITHER_ESSENCE"))
+        assertEquals(50_000, ItemStackLimits.maxUnitsForFreeSlots(35, "Wither Essence", "WITHER_ESSENCE"))
+        assertEquals(2_240, ItemStackLimits.maxUnitsForFreeSlots(35, "Enchanted Mithril", "ENCHANTED_MITHRIL"))
+
+        val essenceQuote = BazaarQuote(
+            itemId = "WITHER_ESSENCE",
+            displayName = "Wither Essence",
+            buyOrderPrice = 1_600.0,
+            sellOfferPrice = 1_820.0,
+            buyVolumePerHour = 1_000_000.0,
+            sellVolumePerHour = 1_000_000.0,
+            buyOrderCount = 20,
+            sellOrderCount = 20,
+        )
+        val highBudgetCfg = ModConfig(
+            bazaarFlipperUpgrade = BazaarTaxTier.TIER_2,
+            flipStyle = FlipStyle.PASSIVE,
+            maxOrderBudgetCoins = 120_000_000.0,
+            budgetFractionOfPurse = 1.0,
+            maxSingleItemPursePercent = 100.0,
+            orderSizeLimit = 71_680,
+            requireVerifiedBazaarCatalog = false,
+        )
+        val scored = FlipScorer.evaluateQuote(essenceQuote, highBudgetCfg, livePurse = 200_000_000.0, freeInventorySlots = 1)
+        assertNotNull(scored)
+        assertEquals(50_000, scored!!.recommendedQuantity, "Essence should bypass 1-slot inv cap and cap at 50,000 (not 71,680)")
+
+        // Manual startBuyOrder rejects > 50,000 for Essence, allows 50,000 even with 0 free slots!
+        val manualEngine = BazaarAutomationEngine(
+            freeInventorySlotsProvider = { 0 },
+            maxOrderBudgetProvider = { 100_000_000.0 },
+            livePurseProvider = { 100_000_000.0 },
+            maxSingleItemPursePercentProvider = { 100.0 },
+            requireVerifiedBazaarCatalogProvider = { false },
+            marketTopPriceProvider = { _, _ -> 1_600.0 },
+        )
+        assertNotNull(manualEngine.startBuyOrder("Wither Essence", 50_001, customUnitPrice = 1_600.0))
+        assertNull(manualEngine.startBuyOrder("Wither Essence", 50_000, customUnitPrice = 1_600.0))
+
+        // 2. Claimed Wither Essence (0 items in player inventory!) queues a sell and opens Bazaar Search -> ITEM_DETAIL -> Sell Offer!
+        val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
+        val mainAdv = loadClassified("session-20261225-055615/001-bazaar-oddities.json")
+        val searchResults = BazaarScreenClassifier.classify(
+            ScreenCaptureDump(
+                capturedAtUtc = "2026-12-30T05:33:05Z",
+                label = "search-wither-essence",
+                title = "Bazaar ➜ \"Wither Essence\"",
+                screenClass = "ContainerScreen",
+                containerId = 20,
+                totalSlots = 90,
+                containerSlotCount = 54,
+                slots = listOf(
+                    CapturedSlot(11, 11, false, "minecraft:player_head", 1, "Wither Essence", listOf("Essence", "Click to view details!")),
+                ),
+            ),
+        )
+        val essenceDetail = BazaarScreenClassifier.classify(
+            ScreenCaptureDump(
+                capturedAtUtc = "2026-12-30T05:33:05Z",
+                label = "essence-detail",
+                title = "Essence ➜ Wither Essence",
+                screenClass = "ContainerScreen",
+                containerId = 21,
+                totalSlots = 72,
+                containerSlotCount = 36,
+                slots = listOf(
+                    CapturedSlot(10, 10, false, "minecraft:golden_horse_armor", 1, "Buy Instantly", emptyList()),
+                    CapturedSlot(11, 11, false, "minecraft:hopper", 1, "Sell Instantly", emptyList()),
+                    CapturedSlot(13, 13, false, "minecraft:player_head", 1, "Wither Essence", emptyList()),
+                    CapturedSlot(15, 15, false, "minecraft:filled_map", 1, "Create Buy Order", emptyList()),
+                    CapturedSlot(16, 16, false, "minecraft:map", 1, "Create Sell Offer", listOf("Click to create sell offer!")),
+                ),
+            ),
+        )
+        val sellPrice = loadClassified("session-20261225-055812/047-at-what-price-are-you-selling.json")
+        val confirmSell = loadClassified("session-20261225-055812/048-confirm-sell-offer.json")
+            .copy(hasCooldownWarning = false, confirmUnitPrice = 1_818.8, confirmQuantity = 10_000)
+
+        var nowMs = 1_000L
+        val clearedPositions = mutableListOf<String>()
+        val engine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            navigationModeProvider = { BazaarNavigationMode.SEARCH_SIGN },
+            livePurseProvider = { 100_000_000.0 },
+            freeInventorySlotsProvider = { 0 },
+            inventoryItemCountProvider = { 0 }, // Essence is NEVER in player inventory!
+            marketTopPriceProvider = { side, _ -> if (side == "SELL") 1_818.9 else 1_601.5 },
+            onPositionCleared = { clearedPositions.add(it) },
+        )
+        engine.startAutoFlipPortfolio { listOf(scored) }
+        assertEquals("bz", (engine.tick(null, false) as AutomationAction.SendCommand).command)
+        nowMs += 100L
+        val filledEssence = ActiveOrderEntry(
+            slotIndex = 23,
+            side = "BUY",
+            itemName = "Wither Essence",
+            orderAmount = 10_000,
+            filledAmount = 10_000,
+            pricePerUnit = 1_601.6,
+            isFilled = true,
+            rawTitle = "BUY Wither Essence",
+            lore = listOf("Filled: 10,000/10,000 100%!", "You have 10,000 items to claim!"),
+            hasClaimable = true,
+        )
+        assertEquals(23, (engine.tick(ordersBase.copy(activeOrders = listOf(filledEssence)), false) as AutomationAction.ClickSlot).slotIndex)
+        engine.onChatMessage("[Bazaar] Claimed 10,000x Wither Essence worth 16,016,000 coins bought for 1,601.6 each!")
+
+        // After escrow delay, MUST pivot to SELL via Go Back -> Search -> Wither Essence -> Create Sell Offer (NOT buy again!)
+        nowMs += 1_200L
+        val backClick = engine.tick(ordersBase.copy(activeOrders = emptyList()), false) as AutomationAction.ClickSlot
+        assertEquals(ordersBase.goBackSlot, backClick.slotIndex)
+        assertTrue(engine.lastMessage.contains("Auto-flip sell: Wither Essence"), "Expected sell flow, got: ${engine.lastMessage}")
+
+        nowMs += 100L
+        val searchClick = engine.tick(mainAdv, false) as AutomationAction.ClickSlot
+        assertEquals(45, searchClick.slotIndex)
+
+        nowMs += 100L
+        val signAction = engine.tick(null, true) as AutomationAction.TypeSignAndSubmit
+        assertEquals("Wither Essence", signAction.text)
+
+        nowMs += 100L
+        val selectClick = engine.tick(searchResults, false) as AutomationAction.ClickSlot
+        assertEquals(11, selectClick.slotIndex)
+
+        nowMs += 100L
+        val createSellClick = engine.tick(essenceDetail, false) as AutomationAction.ClickSlot
+        assertEquals(16, createSellClick.slotIndex)
+
+        nowMs += 100L
+        val priceClick = engine.tick(sellPrice, false) as AutomationAction.ClickSlot
+        assertEquals(12, priceClick.slotIndex)
+
+        nowMs += 100L
+        val confirmClick = engine.tick(confirmSell, false) as AutomationAction.ClickSlot
+        assertEquals(13, confirmClick.slotIndex)
+        engine.onChatMessage("[Bazaar] Sell Offer Setup! 10,000x Wither Essence for 18,006,120 coins.")
+
+        // 3. Stale Essence with "None in inventory!" on ITEM_DETAIL clears position cleanly instead of looping!
+        val unavailableDetail = BazaarScreenClassifier.classify(
+            ScreenCaptureDump(
+                capturedAtUtc = "2026-12-30T05:33:05Z",
+                label = "essence-detail-empty",
+                title = "Essence ➜ Wither Essence",
+                screenClass = "ContainerScreen",
+                containerId = 22,
+                totalSlots = 72,
+                containerSlotCount = 36,
+                slots = listOf(
+                    CapturedSlot(10, 10, false, "minecraft:golden_horse_armor", 1, "Buy Instantly", emptyList()),
+                    CapturedSlot(13, 13, false, "minecraft:player_head", 1, "Wither Essence", emptyList()),
+                    CapturedSlot(15, 15, false, "minecraft:filled_map", 1, "Create Buy Order", emptyList()),
+                    CapturedSlot(16, 16, false, "minecraft:map", 1, "Create Sell Offer", listOf("None in inventory!")),
+                ),
+            ),
+        )
+        assertTrue(unavailableDetail.createSellOfferUnavailable)
+        val cleanupEngine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            onPositionCleared = { clearedPositions.add(it) },
+        )
+        assertNull(cleanupEngine.startSellOffer("Wither Essence"))
+        val done = cleanupEngine.tick(unavailableDetail, false)
+        assertTrue(done is AutomationAction.Completed)
+        assertEquals(listOf("Wither Essence"), clearedPositions)
+    }
+
+    @Test
+    fun `profit tracker records instant sells against open positions, ignores non-positions, and reverts daily volume on cancel`() {
+        var nowMs = 1_798_608_000_000L
+        val ledger = RealizedProfitLedger(clockMs = { nowMs })
+        ledger.onAutoFlipStarted(nowMs)
+
+        // Buy 11,526x Wither Essence for 18,431,030 coins
+        ledger.recordBuyFillWithTotalCoins("Wither Essence", 11_526, 18_431_030.0, nowMs, countDailyVolume = false)
+        assertEquals(1, ledger.openPositionCount())
+
+        // Unrelated manual instant sell (Flint not in positions) -> returns null, no phantom trade!
+        val flintTrade = ledger.recordInstantSell("Flint", 548, 10_796.0, nowMs, countDailyVolume = true)
+        assertNull(flintTrade)
+        assertEquals(0, ledger.snapshot(nowMs = nowMs).tradeCount)
+        assertEquals(10_796.0, ledger.dailyVolumeUsedCoins(nowMs), 1e-4)
+
+        // Instant sell of held Wither Essence -> closes open position & realizes exact profit!
+        val essenceTrade = ledger.recordInstantSell("Wither Essence", 11_526, 18_467_944.0, nowMs, countDailyVolume = true)
+        assertNotNull(essenceTrade)
+        assertEquals(36_914.0, essenceTrade!!.realizedProfit, 1e-2)
+        assertEquals(0, ledger.openPositionCount())
+        assertNull(ledger.positionFor("Wither Essence"))
+        assertEquals(36_914.0, ledger.snapshot(nowMs = nowMs).sessionRealizedProfit, 1e-2)
+
+        // Engine chat wiring: InstantSold triggers callback, and BuyCancelled/SellCancelled revert daily volume!
+        val engineLedger = RealizedProfitLedger(clockMs = { nowMs })
+        val engine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            livePurseProvider = { 50_000_000.0 },
+            onTradeVolumeRecorded = { engineLedger.recordTradeVolume(it, nowMs) },
+            onTradeVolumeReverted = { engineLedger.revertTradeVolume(it, nowMs) },
+            onOrderClaimed = { side, name, qty, total, unit ->
+                if (side == "BUY") engineLedger.recordBuyFillWithTotalCoins(name, qty, total, nowMs, countDailyVolume = false)
+                else engineLedger.recordSellFillNetProceeds(name, qty, total, unit, 0.01, nowMs, countDailyVolume = false)
+            },
+            onInstantSold = { name, qty, total ->
+                engineLedger.recordInstantSell(name, qty, total, nowMs, countDailyVolume = true)
+            },
+        )
+        engineLedger.recordTradeVolume(20_100_000.0, nowMs)
+        engine.onChatMessage("[Bazaar] Cancelled! Refunded 20,100,000 coins from cancelling Buy Order!")
+        assertEquals(0.0, engineLedger.dailyVolumeUsedCoins(nowMs), 1e-4, "Cancelled buy order must revert daily volume")
+
+        engine.orderTracker.recordOrderPlaced("SELL", "Corleonite", 800_000.0, 2, nowMs)
+        engineLedger.recordTradeVolume(1_600_000.0, nowMs)
+        engine.onChatMessage("[Bazaar] Cancelled! Refunded 2x Corleonite from cancelling Sell Offer!")
+        assertEquals(0.0, engineLedger.dailyVolumeUsedCoins(nowMs), 1e-4, "Cancelled sell offer must revert daily volume")
+
+        // Instant sell via chat clears open position and records realized P&L!
+        engine.onChatMessage("[Bazaar] Claimed 2x Corleonite worth 1,094,807 coins bought for 547,403 each!")
+        assertEquals(2L, engineLedger.positionFor("Corleonite")?.quantity)
+        engine.onChatMessage("[Bazaar] Sold 2x Corleonite for 1,094,807 coins!")
+        assertNull(engineLedger.positionFor("Corleonite"))
+        assertEquals(1, engineLedger.snapshot(nowMs = nowMs).tradeCount)
+
+        // Signed compact formatting handles positive, zero, and negative profit cleanly
+        assertEquals("+1.9M", BazaarClientController.formatSignedCompact(1_900_000.0))
+        assertEquals("0", BazaarClientController.formatSignedCompact(0.0))
+        assertEquals("-250.0k", BazaarClientController.formatSignedCompact(-250_000.0))
     }
 }

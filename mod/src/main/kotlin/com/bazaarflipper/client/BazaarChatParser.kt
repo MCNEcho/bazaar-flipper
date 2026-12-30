@@ -40,6 +40,12 @@ sealed interface BazaarChatEvent {
 
     data class SellCancelled(val quantity: Int, val itemName: String) : BazaarChatEvent
 
+    data class InstantSold(
+        val quantity: Int,
+        val itemName: String,
+        val totalCoins: Double,
+    ) : BazaarChatEvent
+
     data object GoodsToClaim : BazaarChatEvent
 
     data class OrderCooldown(val waitMs: Long) : BazaarChatEvent
@@ -99,8 +105,13 @@ object BazaarChatParser {
         RegexOption.IGNORE_CASE,
     )
 
+    private val INSTANT_SOLD_REGEX = Regex(
+        """^\[Bazaar\]\s+Sold\s+([0-9,]+)x\s+(.+?)\s+for\s+([0-9,]+(?:\.[0-9]+)?)\s+coins!$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val IGNORED_PROGRESS_AND_INSTANT_REGEX = Regex(
-        """^\[Bazaar\]\s+(?:Claiming orders?\.\.\.|Cancelling order\.\.\.|Submitting buy order\.\.\.|Submitting sell offer\.\.\.|Putting goods in escrow\.\.\.|Executing instant buy\.\.\.|Executing instant sell\.\.\.|Bought\s+[0-9,]+x\s+.+?\s+for\s+[0-9,]+(?:\.[0-9]+)?\s+coins!|Sold\s+[0-9,]+x\s+.+?\s+for\s+[0-9,]+(?:\.[0-9]+)?\s+coins!)$""",
+        """^\[Bazaar\]\s+(?:Claiming orders?\.\.\.|Cancelling order\.\.\.|Submitting buy order\.\.\.|Submitting sell offer\.\.\.|Putting goods in escrow\.\.\.|Executing instant buy\.\.\.|Executing instant sell\.\.\.|Bought\s+[0-9,]+x\s+.+?\s+for\s+[0-9,]+(?:\.[0-9]+)?\s+coins!)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -170,6 +181,12 @@ object BazaarChatParser {
             val qty = parseInt(m.groupValues[1]) ?: return BazaarChatEvent.Unrecognized(normalized)
             val item = m.groupValues[2].trim()
             return BazaarChatEvent.SellCancelled(qty, item)
+        }
+        INSTANT_SOLD_REGEX.matchEntire(normalized)?.let { m ->
+            val qty = parseInt(m.groupValues[1]) ?: return BazaarChatEvent.Unrecognized(normalized)
+            val item = m.groupValues[2].trim()
+            val totalCoins = parseDouble(m.groupValues[3]) ?: return BazaarChatEvent.Unrecognized(normalized)
+            return BazaarChatEvent.InstantSold(qty, item, totalCoins)
         }
         if (GOODS_TO_CLAIM_REGEX.matches(normalized)) {
             return BazaarChatEvent.GoodsToClaim
