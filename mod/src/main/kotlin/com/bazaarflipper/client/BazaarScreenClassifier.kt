@@ -43,8 +43,6 @@ data class ActiveOrderEntry(
     val lore: List<String>,
     val hasClaimable: Boolean = false,
     val isPartiallyFilled: Boolean = false,
-    val unclaimedItems: Int? = null,
-    val unclaimedCoins: Double? = null,
 )
 
 data class ClassifiedBazaarScreen(
@@ -62,6 +60,7 @@ data class ClassifiedBazaarScreen(
     val claimAllCoinsSlot: Int?,
     val claimAllCoinsHasCoins: Boolean,
     val confirmUnitPrice: Double?,
+    val confirmQuantity: Int? = null,
     val orderOptionCollectSlot: Int?,
     val orderOptionCancelSlot: Int?,
     val hasCooldownWarning: Boolean,
@@ -90,53 +89,12 @@ object BazaarScreenClassifier {
     private val ORDER_AMOUNT_REGEX = Regex("""^(?:Order|Offer)\s+amount:\s*([0-9,]+)x$""", RegexOption.IGNORE_CASE)
     private val FILLED_REGEX = Regex("""^Filled:\s*([0-9,]+)\s*/\s*([0-9,]+).*""", RegexOption.IGNORE_CASE)
     private val PRICE_PER_UNIT_REGEX = Regex("""^Price per unit:\s*([0-9,]+(?:\.[0-9]+)?)\s+coins$""", RegexOption.IGNORE_CASE)
+    private val CONFIRM_QTY_REGEX = Regex("""^(?:Order|Selling):\s*([0-9,]+)x\b""", RegexOption.IGNORE_CASE)
     private val CLAIM_ITEMS_COUNT_REGEX = Regex("""You have\s+([0-9,]+)\s+items?\s+to claim""", RegexOption.IGNORE_CASE)
     private val CLAIM_COINS_AMOUNT_REGEX = Regex("""You have\s+([0-9,]+(?:\.[0-9]+)?)\s+coins?\s+to claim""", RegexOption.IGNORE_CASE)
     private val WARNING_COUNTDOWN_REGEX = Regex("""^Can\s+\w+\s+in\s+\d+s$""", RegexOption.IGNORE_CASE)
     private val ZERO_COINS_REGEX = Regex("""\b0(?:\.0+)?\s*coins?\b""", RegexOption.IGNORE_CASE)
     private val POSITIVE_COINS_REGEX = Regex("""(?:\b[1-9][0-9,]*(?:\.[0-9]+)?|\b0\.[0-9]*[1-9][0-9]*)\s*coins?\b""", RegexOption.IGNORE_CASE)
-
-    fun parseUnclaimedItemsFromLore(lore: List<String>): Int? {
-        for (raw in lore) {
-            val m = CLAIM_ITEMS_COUNT_REGEX.find(raw.trim()) ?: continue
-            val parsed = GuiBazaarMarketSource.parseCompactNumber(m.groupValues[1])?.roundToInt()
-            if (parsed != null && parsed >= 0) return parsed
-        }
-        return null
-    }
-
-    fun parseUnclaimedCoinsFromLore(lore: List<String>): Double? {
-        for (raw in lore) {
-            val m = CLAIM_COINS_AMOUNT_REGEX.find(raw.trim()) ?: continue
-            val parsed = GuiBazaarMarketSource.parseCompactNumber(m.groupValues[1])
-            if (parsed != null && parsed.isFinite() && parsed >= 0.0) return parsed
-        }
-        return null
-    }
-
-    /**
-     * Computes unclaimed units directly from the order's lore without guessing:
-     * - BUY: "You have N items to claim"
-     * - SELL: "You have X coins to claim", units = round(X / (price * (1 - tax))), capped at filledAmount.
-     * Returns null when the lore does not contain a readable unclaimed amount.
-     */
-    fun parseUnclaimedUnits(entry: ActiveOrderEntry, taxRate: Double): Int? {
-        return if (entry.side.equals("BUY", ignoreCase = true)) {
-            entry.unclaimedItems ?: parseUnclaimedItemsFromLore(entry.lore)
-        } else {
-            val coins = entry.unclaimedCoins ?: parseUnclaimedCoinsFromLore(entry.lore) ?: return null
-            val price = entry.pricePerUnit?.takeIf { it.isFinite() && it > 0.0 } ?: return null
-            val safeTax = if (taxRate.isFinite()) taxRate.coerceIn(0.0, 0.99) else 0.0
-            val denom = price * (1.0 - safeTax)
-            if (!denom.isFinite() || denom <= 0.0) return null
-            var units = (coins / denom).roundToInt().coerceAtLeast(0)
-            val filledCap = entry.filledAmount ?: entry.orderAmount
-            if (filledCap != null && filledCap > 0) {
-                units = units.coerceAtMost(filledCap)
-            }
-            units
-        }
-    }
 
     /**
      * Interior order grid slots (columns 1..7 of rows 1..totalRows-2) across 4-, 5-, and 6-row
@@ -249,6 +207,11 @@ object BazaarScreenClassifier {
         } else {
             null
         }
+        val confirmQuantity = if (kind == BazaarScreenKind.CONFIRM_BUY_ORDER || kind == BazaarScreenKind.CONFIRM_SELL_OFFER) {
+            bySlot[13]?.let { parseConfirmQuantity(it.lore) }
+        } else {
+            null
+        }
 
         var collectSlot: Int? = null
         var cancelSlot: Int? = null
@@ -330,6 +293,7 @@ object BazaarScreenClassifier {
             claimAllCoinsSlot = claimAllSlotObj?.slotIndex,
             claimAllCoinsHasCoins = claimAllHasCoins,
             confirmUnitPrice = confirmUnitPrice,
+            confirmQuantity = confirmQuantity,
             orderOptionCollectSlot = collectSlot,
             orderOptionCancelSlot = cancelSlot,
             hasCooldownWarning = hasCooldown,
@@ -490,12 +454,18 @@ object BazaarScreenClassifier {
                     lore = slot.lore,
                     hasClaimable = hasClaimable,
                     isPartiallyFilled = isPartiallyFilled,
-                    unclaimedItems = claimItemsCount,
-                    unclaimedCoins = claimCoinsAmount,
                 )
             )
         }
         return orders
+    }
+
+    private fun parseConfirmQuantity(lore: List<String>): Int? {
+        for (rawLine in lore) {
+            val match = CONFIRM_QTY_REGEX.find(rawLine.trim()) ?: continue
+            return GuiBazaarMarketSource.parseCompactNumber(match.groupValues[1])?.roundToInt()?.takeIf { it > 0 }
+        }
+        return null
     }
 
     private fun parsePricePerUnit(lore: List<String>): Double? {

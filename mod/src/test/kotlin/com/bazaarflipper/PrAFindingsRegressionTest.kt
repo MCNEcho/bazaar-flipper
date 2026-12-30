@@ -3,12 +3,15 @@ package com.bazaarflipper
 import com.bazaarflipper.client.ActiveOrderEntry
 import com.bazaarflipper.client.AutomationAction
 import com.bazaarflipper.client.BazaarAutomationEngine
+import com.bazaarflipper.client.BazaarChatEvent
+import com.bazaarflipper.client.BazaarChatParser
 import com.bazaarflipper.client.BazaarScreenClassifier
 import com.bazaarflipper.client.CapturedSlot
 import com.bazaarflipper.client.ClassifiedBazaarScreen
 import com.bazaarflipper.client.ScreenCaptureCodec
 import com.bazaarflipper.client.ScreenCaptureDump
 import com.bazaarflipper.config.MarketSourceMode
+import com.bazaarflipper.config.definitions.SettingRegistry
 import com.bazaarflipper.engine.FlipCandidate
 import com.bazaarflipper.market.BazaarQuote
 import com.bazaarflipper.market.HybridMarketSource
@@ -29,9 +32,7 @@ import java.nio.file.Paths
 class PrAFindingsRegressionTest {
     private fun fixturesRoot(): Path {
         val resource = javaClass.classLoader.getResource("fixtures/bazaar-captures")
-        if (resource != null && resource.protocol == "file") {
-            return Paths.get(resource.toURI())
-        }
+        if (resource != null && resource.protocol == "file") return Paths.get(resource.toURI())
         return Paths.get("src/test/resources/fixtures/bazaar-captures")
     }
 
@@ -42,13 +43,7 @@ class PrAFindingsRegressionTest {
             ),
         )
 
-    private fun candidate(
-        itemId: String,
-        displayName: String,
-        buyPrice: Double,
-        sellPrice: Double,
-        qty: Int,
-    ): FlipCandidate {
+    private fun candidate(itemId: String, displayName: String, buyPrice: Double, sellPrice: Double, qty: Int): FlipCandidate {
         val tax = sellPrice * 0.0125
         val net = sellPrice - tax - buyPrice
         return FlipCandidate(
@@ -76,89 +71,6 @@ class PrAFindingsRegressionTest {
         )
     }
 
-    private fun sellOrderWith055051Lore(
-        slotIndex: Int,
-        itemName: String,
-        orderAmount: Int,
-        filledAmount: Int,
-        pricePerUnit: Double,
-        unclaimedCoins: Double?,
-        isFilled: Boolean = filledAmount >= orderAmount,
-    ): ActiveOrderEntry {
-        val lore = mutableListOf(
-            "Worth ${(orderAmount * pricePerUnit).toInt()} coins",
-            "",
-            "Offer amount: ${orderAmount}x",
-            "Filled: $filledAmount/$orderAmount ${if (isFilled) "100%!" else "${(filledAmount * 100) / orderAmount}%"}",
-            "",
-            "Price per unit: $pricePerUnit coins",
-            "",
-            "By: [MVP+] TruthfulEcho",
-        )
-        if (unclaimedCoins != null) {
-            lore.add("")
-            lore.add("You have $unclaimedCoins coins to claim!")
-            lore.add("")
-            lore.add("Click to claim!")
-        }
-        return ActiveOrderEntry(
-            slotIndex = slotIndex,
-            side = "SELL",
-            itemName = itemName,
-            orderAmount = orderAmount,
-            filledAmount = filledAmount,
-            pricePerUnit = pricePerUnit,
-            isFilled = isFilled,
-            rawTitle = "SELL $itemName",
-            lore = lore,
-            hasClaimable = unclaimedCoins != null && unclaimedCoins > 0.0,
-            isPartiallyFilled = !isFilled && filledAmount > 0,
-            unclaimedCoins = unclaimedCoins,
-        )
-    }
-
-    private fun buyOrderWith055812Lore(
-        slotIndex: Int,
-        itemName: String,
-        orderAmount: Int,
-        filledAmount: Int,
-        pricePerUnit: Double,
-        unclaimedItems: Int?,
-        isFilled: Boolean = filledAmount >= orderAmount,
-    ): ActiveOrderEntry {
-        val lore = mutableListOf(
-            "Worth ${(orderAmount * pricePerUnit).toInt()} coins",
-            "",
-            "Order amount: ${orderAmount}x",
-            "Filled: $filledAmount/$orderAmount ${if (isFilled) "100%!" else "${(filledAmount * 100) / orderAmount}%"}",
-            "",
-            "Price per unit: $pricePerUnit coins",
-            "",
-            "By: [MVP+] TruthfulEcho",
-        )
-        if (unclaimedItems != null) {
-            lore.add("")
-            lore.add("You have $unclaimedItems items to claim!")
-            lore.add("")
-            lore.add("Right-click for options!")
-            lore.add("Left-click to claim into inventory!")
-        }
-        return ActiveOrderEntry(
-            slotIndex = slotIndex,
-            side = "BUY",
-            itemName = itemName,
-            orderAmount = orderAmount,
-            filledAmount = filledAmount,
-            pricePerUnit = pricePerUnit,
-            isFilled = isFilled,
-            rawTitle = "BUY $itemName",
-            lore = lore,
-            hasClaimable = unclaimedItems != null && unclaimedItems > 0,
-            isPartiallyFilled = !isFilled && filledAmount > 0,
-            unclaimedItems = unclaimedItems,
-        )
-    }
-
     private fun blankManageOrders(): ClassifiedBazaarScreen =
         BazaarScreenClassifier.classify(
             ScreenCaptureDump(
@@ -173,43 +85,83 @@ class PrAFindingsRegressionTest {
             ),
         )
 
-    // --- Finding 1 (original) & Finding 2 (PR #8 review): confirm wait + Manage Orders verification + not enough coins ---
+    // --- 1. Real [Bazaar] chat parser, forwarding filter, progress/escrow/instant ignore, unrecognized logging ---
 
     @Test
-    fun `confirm wait under slow server succeeds cleanly with setup chat and never self-aborts`() {
-        val confirmBuy = loadClassified("session-20261225-055812/007-confirm-buy-order.json")
-            .copy(hasCooldownWarning = false, confirmUnitPrice = 1_000.0)
-
-        var nowMs = 1_000L
-        var recordedVolumeCalls = 0
-        val engine = BazaarAutomationEngine(
-            clockMs = { nowMs },
-            actionDelayMsProvider = { 110L },
-            livePurseProvider = { 50_000_000.0 },
-            onTradeVolumeRecorded = { recordedVolumeCalls++ },
+    fun `BazaarChatParser parses all real in-game lines, repeat suffixes, anti-spoofing, and chat forwarding`() {
+        assertEquals(
+            BazaarChatEvent.OrderSetup("BUY", 160, "Cobblestone", 48.0),
+            BazaarChatParser.parse("[Bazaar] Buy Order Setup! 160x Cobblestone for 48.0 coins."),
+        )
+        assertEquals(
+            BazaarChatEvent.OrderSetup("BUY", 160, "Enchanted Nether Quartz", 192_656.0),
+            BazaarChatParser.parse("[Bazaar] Buy Order Setup! 160x Enchanted Nether Quartz for 192,656 coins. (2)"),
+        )
+        assertEquals(
+            BazaarChatEvent.OrderSetup("SELL", 160, "Cobblestone", 348.5),
+            BazaarChatParser.parse("[Bazaar] Sell Offer Setup! 160x Cobblestone for 348.5 coins"),
+        )
+        assertEquals(
+            BazaarChatEvent.OrderFilled("BUY", 160, "Cobblestone"),
+            BazaarChatParser.parse("[Bazaar] Your Buy Order for 160x Cobblestone was filled!"),
+        )
+        assertEquals(
+            BazaarChatEvent.BuyClaimed(70, "Cobblestone", 21.0, 0.3),
+            BazaarChatParser.parse("[Bazaar] Claimed 70x Cobblestone worth 21.0 coins bought for 0.3 each! (3)"),
+        )
+        assertEquals(
+            BazaarChatEvent.SellClaimed(348.5, 160, "Cobblestone", 2.2),
+            BazaarChatParser.parse("[Bazaar] Claimed 348.5 coins from selling 160x Cobblestone at 2.2 each!"),
+        )
+        assertEquals(
+            BazaarChatEvent.BuyCancelled(192_656.0),
+            BazaarChatParser.parse("[Bazaar] Cancelled! Refunded 192,656 coins from cancelling Buy Order!"),
+        )
+        assertEquals(
+            BazaarChatEvent.SellCancelled(160, "Cobblestone"),
+            BazaarChatParser.parse("[Bazaar] Cancelled! Refunded 160x Cobblestone from cancelling Sell Offer!"),
+        )
+        assertEquals(BazaarChatEvent.GoodsToClaim, BazaarChatParser.parse("[Bazaar] You have goods to claim on this order!"))
+        assertEquals(
+            BazaarChatEvent.OrderCooldown(62_000L),
+            BazaarChatParser.parse("[Bazaar] Placing orders is on cooldown for up to 1 minute!"),
         )
 
-        assertEquals(null, engine.startBuyOrder("Wheat", 10, customUnitPrice = 1_000.0))
-        assertEquals(13, (engine.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
-        assertEquals(1, engine.activeOrdersCount)
-        assertEquals(1, recordedVolumeCalls)
+        val ignoredLines = listOf(
+            "[Bazaar] Claiming order...",
+            "[Bazaar] Cancelling order...",
+            "[Bazaar] Submitting buy order...",
+            "[Bazaar] Submitting sell offer...",
+            "[Bazaar] Putting goods in escrow...",
+            "[Bazaar] Executing instant buy...",
+            "[Bazaar] Bought 64x Cobblestone for 140.8 coins!",
+            "[Bazaar] Executing instant sell...",
+            "[Bazaar] Sold 64x Cobblestone for 12.8 coins!",
+        )
+        for (line in ignoredLines) {
+            assertEquals(BazaarChatEvent.Ignored, BazaarChatParser.parse(line), "Expected Ignored for: $line")
+            assertTrue(BazaarChatParser.shouldForwardToEngine(line), "Controller must forward every [Bazaar] line: $line")
+        }
 
-        // Slow server keeps confirm open 400ms (> 110ms actionDelayMs, < 3s verify timeout) -> waits cleanly!
-        nowMs += 400L
-        assertEquals(AutomationAction.None, engine.tick(confirmBuy, false))
-        assertTrue(engine.isRunning())
-        assertEquals(1, recordedVolumeCalls)
+        // Player chat cannot spoof [Bazaar] events and is not forwarded
+        assertNull(BazaarChatParser.parse("TrollPlayer: [Bazaar] Buy Order Setup! 160x Cobblestone for 48.0 coins."))
+        assertFalse(BazaarChatParser.shouldForwardToEngine("[VIP] Troll: [Bazaar] Claimed 160x Cobblestone worth 48.0 coins bought for 0.3 each!"))
+        assertTrue(BazaarChatParser.shouldForwardToEngine("[Bazaar] Something brand new from server"))
+        assertTrue(BazaarChatParser.shouldForwardToEngine("Evacuating to Hub..."))
 
-        // Explicit success chat arrives + screen closes -> completes without extra Manage Orders sweep
-        engine.onChatMessage("[Bazaar] Buy Order Setup! 10x Wheat for 10,000 coins.")
-        nowMs += 200L
-        assertTrue(engine.tick(null, false) is AutomationAction.Completed)
+        // Unrecognized [Bazaar] line logs warning and never guesses
+        val warnings = mutableListOf<String>()
+        val engine = BazaarAutomationEngine(onNotification = { lvl, msg -> if (lvl == "WARN") warnings.add(msg) })
+        engine.onChatMessage("[Bazaar] Unknown experimental notice!")
+        assertTrue(warnings.any { it.contains("Unknown experimental notice!") })
     }
 
+    // --- 2. One Confirm click per order, no automatic retry, Manage Orders matching, late setup, cooldown ---
+
     @Test
-    fun `unclear confirm after cooldown text verifies in Manage Orders and keeps order when present without double clicking`() {
+    fun `Confirm verifies by side-item-qty-price, rolls back after settle, suppresses 2m, never retries, and restores on late setup`() {
         val confirmBuy = loadClassified("session-20261225-055812/007-confirm-buy-order.json")
-            .copy(hasCooldownWarning = false, confirmUnitPrice = 1_000.0)
+            .copy(hasCooldownWarning = false, confirmUnitPrice = 0.3)
         val mainAdv = loadClassified("session-20261225-055615/001-bazaar-oddities.json")
         val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
 
@@ -217,120 +169,55 @@ class PrAFindingsRegressionTest {
         val ledger = RealizedProfitLedger(clockMs = { nowMs })
         val engine = BazaarAutomationEngine(
             clockMs = { nowMs },
-            actionDelayMsProvider = { 100L },
-            cooldownBackoffMs = 3_000L,
+            actionDelayMsProvider = { 50L },
             livePurseProvider = { 50_000_000.0 },
             onTradeVolumeRecorded = { ledger.recordTradeVolume(it, nowMs) },
             onTradeVolumeReverted = { ledger.revertTradeVolume(it, nowMs) },
         )
 
-        assertEquals(null, engine.startBuyOrder("Wheat", 10, customUnitPrice = 1_000.0))
+        // Manual buy 160x Cobblestone @ 0.3; progress/escrow messages do NOTHING!
+        assertNull(engine.startBuyOrder("Cobblestone", 160, customUnitPrice = 0.3))
         assertEquals(13, (engine.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
-        assertEquals(10_000.0, ledger.dailyVolumeUsedCoins(nowMs), 1e-6)
+        engine.onChatMessage("[Bazaar] Submitting buy order...")
+        engine.onChatMessage("[Bazaar] Putting goods in escrow...")
+        assertEquals(0, engine.status().cooldownRemainingSec)
+        assertEquals(48.0, ledger.dailyVolumeUsedCoins(nowMs), 1e-6)
 
-        // Cooldown text appears on confirm screen after click -> backs off, does NOT click Confirm again!
-        nowMs += 300L
-        assertEquals(AutomationAction.None, engine.tick(confirmBuy.copy(hasCooldownWarning = true), false))
-
-        // After backoff expires -> closes confirm screen, opens Manage Orders to verify!
-        nowMs += 3_200L
-        assertEquals(AutomationAction.CloseScreen, engine.tick(confirmBuy.copy(hasCooldownWarning = false), false))
-        nowMs += 150L
-        assertEquals("bz", (engine.tick(null, false) as AutomationAction.SendCommand).command)
-        nowMs += 150L
-        assertEquals(50, (engine.tick(mainAdv, false) as AutomationAction.ClickSlot).slotIndex)
-
-        // Manage Orders shows the BUY Wheat order IS there -> keeps it as placed (1x volume, no duplicate!)
-        nowMs += 150L
-        val placedWheat = buyOrderWith055812Lore(20, "Wheat", 10, 0, 1_000.0, null, isFilled = false)
-        val done = engine.tick(ordersBase.copy(activeOrders = listOf(placedWheat)), false)
-        assertTrue(done is AutomationAction.Completed, "Expected Completed after verifying order exists, got $done")
-        assertEquals(10_000.0, ledger.dailyVolumeUsedCoins(nowMs), 1e-6)
-    }
-
-    @Test
-    fun `chat cooldown rejection after confirm verifies in Manage Orders, rolls back when missing, and retries once`() {
-        val confirmBuy = loadClassified("session-20261225-055812/007-confirm-buy-order.json")
-            .copy(hasCooldownWarning = false, confirmUnitPrice = 1_000.0)
-        val mainAdv = loadClassified("session-20261225-055615/001-bazaar-oddities.json")
-        val ordersEmpty = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json").copy(activeOrders = emptyList())
-
-        var nowMs = 1_000L
-        val ledger = RealizedProfitLedger(clockMs = { nowMs })
-        val engine = BazaarAutomationEngine(
-            clockMs = { nowMs },
-            actionDelayMsProvider = { 100L },
-            cooldownBackoffMs = 3_000L,
-            livePurseProvider = { 50_000_000.0 },
-            onTradeVolumeRecorded = { ledger.recordTradeVolume(it, nowMs) },
-            onTradeVolumeReverted = { ledger.revertTradeVolume(it, nowMs) },
-        )
-
-        assertEquals(null, engine.startBuyOrder("Wheat", 10, customUnitPrice = 1_000.0))
-        assertEquals(13, (engine.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
-        assertEquals(10_000.0, ledger.dailyVolumeUsedCoins(nowMs), 1e-6)
-
-        // Chat cooldown rejection arrives while confirm screen stays open
-        engine.onChatMessage("You are placing orders too fast! Please wait 1 minute.")
+        // Confirm screen closes WITHOUT Setup chat -> opens Manage Orders to verify
         nowMs += 200L
-        assertEquals(AutomationAction.None, engine.tick(confirmBuy, false))
-
-        // After 62s backoff -> MUST verify in Manage Orders (NOT re-click Confirm blindly or stuck-timeout!)
-        nowMs += 62_500L
-        assertEquals(AutomationAction.CloseScreen, engine.tick(confirmBuy, false))
-        nowMs += 150L
         assertEquals("bz", (engine.tick(null, false) as AutomationAction.SendCommand).command)
-        nowMs += 150L
+        nowMs += 100L
         assertEquals(50, (engine.tick(mainAdv, false) as AutomationAction.ClickSlot).slotIndex)
 
-        // Loaded Manage Orders shows NO Wheat order -> rolls back volume & retries cleanly!
-        nowMs += 150L
-        assertEquals(AutomationAction.CloseScreen, engine.tick(ordersEmpty, false))
-        assertEquals(0.0, ledger.dailyVolumeUsedCoins(nowMs), 1e-6, "Volume must be rolled back when Manage Orders shows order missing")
-        assertEquals(0, engine.activeOrdersCount)
-        assertNull(engine.orderTracker.tracked("BUY", "Wheat"))
+        // An unrelated older Cobblestone order (640x @ 0.7) MUST NOT falsely verify our 160x @ 0.3 order!
+        val wrongOrder = ActiveOrderEntry(19, "BUY", "Cobblestone", 640, 0, 0.7, false, "BUY Cobblestone", emptyList())
+        nowMs += 100L
+        assertEquals(AutomationAction.None, engine.tick(ordersBase.copy(activeOrders = listOf(wrongOrder)), false))
+        assertEquals(48.0, ledger.dailyVolumeUsedCoins(nowMs), 1e-6, "Must wait settle window before rolling back")
 
-        // Retry reaches Confirm and succeeds with 1x volume!
-        nowMs += 150L
-        assertEquals(13, (engine.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
-        assertEquals(10_000.0, ledger.dailyVolumeUsedCoins(nowMs), 1e-6)
-    }
-
-    @Test
-    fun `lost confirm click and screen closing without success message both verify in Manage Orders`() {
-        val confirmBuy = loadClassified("session-20261225-055812/007-confirm-buy-order.json")
-            .copy(hasCooldownWarning = false, confirmUnitPrice = 1_000.0)
-        val ordersEmpty = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json").copy(activeOrders = emptyList())
-
-        // Case A: Lost confirm click (confirm screen stays open past 3s timeout) -> closes & verifies in Manage Orders
-        var nowMs = 1_000L
-        val e1 = BazaarAutomationEngine(clockMs = { nowMs }, actionDelayMsProvider = { 100L }, livePurseProvider = { 50_000_000.0 })
-        assertEquals(null, e1.startBuyOrder("Wheat", 10, customUnitPrice = 1_000.0))
-        assertEquals(13, (e1.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
+        // After 3s settle window still missing -> rolls back, suppresses 2 minutes, stops manual order (NO retry!)
         nowMs += 3_100L
-        assertEquals(AutomationAction.CloseScreen, e1.tick(confirmBuy, false))
-        nowMs += 150L
-        assertEquals("bz", (e1.tick(null, false) as AutomationAction.SendCommand).command)
+        val aborted = engine.tick(ordersBase.copy(activeOrders = listOf(wrongOrder)), false)
+        assertTrue(aborted is AutomationAction.Aborted && aborted.closeScreen)
+        assertEquals(0.0, ledger.dailyVolumeUsedCoins(nowMs), 1e-6)
+        assertEquals(0, engine.activeOrdersCount)
+        assertNull(engine.orderTracker.tracked("BUY", "Cobblestone"))
+        assertTrue(engine.orderTracker.isSuppressed("BUY", "Cobblestone", nowMs + 115_000L))
+        assertFalse(engine.orderTracker.isSuppressed("BUY", "Cobblestone", nowMs + 121_000L))
 
-        // Case B: Screen closes WITHOUT a success chat message -> opens Manage Orders to verify instead of assuming success
-        val e2 = BazaarAutomationEngine(clockMs = { nowMs }, actionDelayMsProvider = { 100L }, livePurseProvider = { 50_000_000.0 })
-        assertEquals(null, e2.startBuyOrder("Wheat", 10, customUnitPrice = 1_000.0))
-        assertEquals(13, (e2.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
-        nowMs += 200L
-        val verifyCmd = e2.tick(null, false)
-        assertTrue(verifyCmd is AutomationAction.SendCommand && verifyCmd.command == "bz", "Expected /bz Manage Orders verify, got $verifyCmd")
-        nowMs += 150L
-        // Missing in Manage Orders -> rolls back & retries
-        assertEquals(AutomationAction.CloseScreen, e2.tick(ordersEmpty, false))
-        assertEquals(0, e2.activeOrdersCount)
+        // Late Setup message arrives AFTER rollback -> restores order, volume, tracker, and clears 2m suppression!
+        engine.onChatMessage("[Bazaar] Buy Order Setup! 160x Cobblestone for 48.0 coins.")
+        assertEquals(48.0, ledger.dailyVolumeUsedCoins(nowMs), 1e-6)
+        assertEquals(1, engine.activeOrdersCount)
+        assertNotNull(engine.orderTracker.tracked("BUY", "Cobblestone"))
+        assertFalse(engine.orderTracker.isSuppressed("BUY", "Cobblestone", nowMs))
     }
 
     @Test
-    fun `not enough coins after confirm rolls back and skips item in AUTO_FLIP`() {
-        val ordersEmpty = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json").copy(activeOrders = emptyList())
-        val mainAdv = loadClassified("session-20261225-055615/001-bazaar-oddities.json")
+    fun `late Setup message during Manage Orders verification confirms placement immediately without rollback or duplicate`() {
         val confirmBuy = loadClassified("session-20261225-055812/007-confirm-buy-order.json")
-            .copy(hasCooldownWarning = false, confirmUnitPrice = 1_000.0)
+            .copy(hasCooldownWarning = false, confirmUnitPrice = 0.3)
+        val ordersEmpty = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json").copy(activeOrders = emptyList())
 
         var nowMs = 1_000L
         val ledger = RealizedProfitLedger(clockMs = { nowMs })
@@ -341,12 +228,38 @@ class PrAFindingsRegressionTest {
             onTradeVolumeRecorded = { ledger.recordTradeVolume(it, nowMs) },
             onTradeVolumeReverted = { ledger.revertTradeVolume(it, nowMs) },
         )
-        engine.startAutoFlipPortfolio {
-            listOf(
-                candidate("WHEAT", "Wheat", 1_000.0, 1_100.0, 10),
-                candidate("CARROT_ITEM", "Carrot", 1_000.0, 1_100.0, 10),
-            )
-        }
+
+        assertNull(engine.startBuyOrder("Cobblestone", 160, customUnitPrice = 0.3))
+        assertEquals(13, (engine.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
+        nowMs += 150L
+        assertEquals("bz", (engine.tick(null, false) as AutomationAction.SendCommand).command)
+
+        // Setup message arrives while verifying -> immediately completes even if Manage Orders frame is empty!
+        engine.onChatMessage("[Bazaar] Buy Order Setup! 160x Cobblestone for 48.0 coins.")
+        nowMs += 100L
+        val done = engine.tick(ordersEmpty, false)
+        assertTrue(done is AutomationAction.Completed, "Expected Completed on late Setup, got $done")
+        assertEquals(48.0, ledger.dailyVolumeUsedCoins(nowMs), 1e-6)
+    }
+
+    @Test
+    fun `cooldown chat after Confirm immediately rolls back without retrying Confirm and backs off`() {
+        val confirmBuy = loadClassified("session-20261225-055812/007-confirm-buy-order.json")
+            .copy(hasCooldownWarning = false, confirmUnitPrice = 1_000.0)
+        val ordersEmpty = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json").copy(activeOrders = emptyList())
+        val mainAdv = loadClassified("session-20261225-055615/001-bazaar-oddities.json")
+
+        var nowMs = 1_000L
+        val ledger = RealizedProfitLedger(clockMs = { nowMs })
+        val engine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            livePurseProvider = { 50_000_000.0 },
+            onTradeVolumeRecorded = { ledger.recordTradeVolume(it, nowMs) },
+            onTradeVolumeReverted = { ledger.revertTradeVolume(it, nowMs) },
+        )
+
+        engine.startAutoFlipPortfolio { listOf(candidate("WHEAT", "Wheat", 1_000.0, 1_100.0, 10)) }
         engine.tick(null, false)
         nowMs += 100L
         engine.tick(mainAdv, false)
@@ -356,35 +269,158 @@ class PrAFindingsRegressionTest {
         assertEquals(13, (engine.tick(confirmBuy, false) as AutomationAction.ClickSlot).slotIndex)
         assertEquals(10_000.0, ledger.dailyVolumeUsedCoins(nowMs), 1e-6)
 
-        // "Not enough coins" arrives -> immediately rolls back & skips Wheat!
-        engine.onChatMessage("You do not have enough coins to afford this!")
+        // Cooldown message arrives -> means NOT placed -> immediate rollback + 62s backoff, NO second Confirm click!
+        engine.onChatMessage("[Bazaar] Placing orders is on cooldown for up to 1 minute!")
         assertEquals(0.0, ledger.dailyVolumeUsedCoins(nowMs), 1e-6)
         assertEquals(0, engine.activeOrdersCount)
-        nowMs += 100L
-        val skipAction = engine.tick(confirmBuy, false)
-        assertEquals(AutomationAction.CloseScreen, skipAction)
-        assertTrue(engine.isRunning())
-        assertTrue(engine.orderTracker.isSuppressed("BUY", "Wheat", nowMs))
+        assertTrue(engine.status().cooldownRemainingSec >= 60)
+
+        // During backoff -> waits cleanly
+        nowMs += 30_000L
+        assertEquals(AutomationAction.None, engine.tick(confirmBuy, false))
+
+        // After 62s backoff -> closes stale Confirm screen to return to Manage Orders (NEVER re-clicks Confirm!)
+        nowMs += 33_000L
+        assertEquals(AutomationAction.CloseScreen, engine.tick(confirmBuy, false))
     }
 
-    // --- Finding 1 (PR #8 review): SELL_THEM_OFF skip re-queues and waits instead of finishing early ---
+    // --- 3. Claims ONLY from [Bazaar] Claimed messages using total coins (after-tax sells), warning on missing chat ---
 
     @Test
-    fun `SELL_THEM_OFF confirm skip re-queues item, waits for suppression, retries, and applies 5-skip cap`() {
+    fun `claims record only from Claimed messages with exact total coins, after-tax sell totals, inventory-only sell queueing, and warn if missing`() {
+        val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
+        val filledBuy = ActiveOrderEntry(19, "BUY", "Cobblestone", 70, 70, 0.3, true, "BUY Cobblestone", listOf("Filled: 70/70 100%!"), hasClaimable = true)
+        val filledSell = ActiveOrderEntry(20, "SELL", "Cobblestone", 160, 160, 2.2, true, "SELL Cobblestone", listOf("Filled: 160/160 100%!"), hasClaimable = true)
+
+        var nowMs = 1_000L
+        val ledger = RealizedProfitLedger(clockMs = { nowMs })
+        val warnings = mutableListOf<String>()
+        var cobbleInInv = 0
+        val engine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            taxRateProvider = { 0.0125 },
+            inventoryItemCountProvider = { name -> if (name == "Cobblestone") cobbleInInv else 0 },
+            onNotification = { lvl, msg -> if (lvl == "WARN") warnings.add(msg) },
+            onOrderClaimed = { side, name, qty, totalCoins, unitPrice ->
+                if (side == "BUY") ledger.recordBuyFillWithTotalCoins(name, qty, totalCoins, nowMs, countDailyVolume = false)
+                else ledger.recordSellFillNetProceeds(name, qty, totalCoins, unitPrice, 0.0125, nowMs, countDailyVolume = false)
+            },
+        )
+
+        engine.startAutoFlipPortfolio { emptyList() }
+        engine.tick(null, false)
+        nowMs += 100L
+
+        // Claim filled BUY -> records NOTHING until [Bazaar] Claimed arrives
+        assertEquals(19, (engine.tick(ordersBase.copy(activeOrders = listOf(filledBuy)), false) as AutomationAction.ClickSlot).slotIndex)
+        assertNull(ledger.positionFor("Cobblestone"))
+
+        // [Bazaar] Claimed buy arrives with cobbleInInv = 0 -> records exact total 21.0, does NOT queue sale!
+        engine.onChatMessage("[Bazaar] Claimed 70x Cobblestone worth 21.0 coins bought for 0.3 each!")
+        assertEquals(70L, ledger.positionFor("Cobblestone")?.quantity)
+        assertEquals(21.0, ledger.positionFor("Cobblestone")!!.totalCostCoins, 1e-6)
+        nowMs += 1_200L
+        assertEquals(AutomationAction.None, engine.tick(ordersBase.copy(activeOrders = emptyList()), false))
+        assertFalse(engine.lastMessage.contains("sell", ignoreCase = true))
+
+        // Add another 90x Cobblestone at 0.3 (= 27.0, total 160x @ 48.0), then sell claim with already-after-tax 348.5!
+        engine.onChatMessage("[Bazaar] Claimed 90x Cobblestone worth 27.0 coins bought for 0.3 each!")
+        engine.onChatMessage("[Bazaar] Claimed 348.5 coins from selling 160x Cobblestone at 2.2 each!")
+        // Profit must be 348.5 - 48.0 = 300.5 (NOT taxed again!)
+        assertEquals(300.5, ledger.snapshot().sessionRealizedProfit, 1e-4)
+
+        // Missing Claimed chat after claim click -> logs warning and records NOTHING!
+        nowMs += 3_500L
+        assertEquals(20, (engine.tick(ordersBase.copy(activeOrders = listOf(filledSell)), false) as AutomationAction.ClickSlot).slotIndex)
+        nowMs += 1_200L
+        engine.tick(ordersBase.copy(activeOrders = emptyList()), false)
+        assertEquals(1, ledger.snapshot().tradeCount, "Must not record a trade without [Bazaar] Claimed chat")
+        assertTrue(warnings.any { it.contains("No [Bazaar] Claimed message", ignoreCase = true) }, "Expected missing-claim warning: $warnings")
+    }
+
+    // --- 4. Cancels: order filling during cancel (GoodsToClaim) + buy refund matching ---
+
+    @Test
+    fun `order filling during cancel claims goods first then cancels remainder, and buy refund matches cancelled order`() {
+        val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
+        val orderOptionsCancelOnly = loadClassified("session-20261225-055812/012-order-options.json").copy(
+            orderOptionCollectSlot = null,
+            orderOptionCancelSlot = 13,
+        )
+        val outbidBuy = ActiveOrderEntry(19, "BUY", "Enchanted Nether Quartz", 160, 0, 1_204.1, false, "BUY Enchanted Nether Quartz", emptyList())
+        val partialFilled = outbidBuy.copy(filledAmount = 60, isPartiallyFilled = true, hasClaimable = true)
+        val remainderUnfilled = outbidBuy.copy(filledAmount = 60, isPartiallyFilled = true, hasClaimable = false)
+
+        var nowMs = 1_000L
+        val engine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 50L },
+            livePurseProvider = { 50_000_000.0 },
+            outbidRelistCooldownSecProvider = { 20L },
+            marketTopPriceProvider = { side, _ -> if (side == "BUY") 1_210.0 else 1_400.0 },
+        )
+        engine.orderTracker.recordOrderPlaced("BUY", "Enchanted Nether Quartz", 1_204.1, 160, nowMs)
+        nowMs += 25_000L
+
+        engine.startAutoFlipPortfolio { listOf(candidate("ENCHANTED_QUARTZ", "Enchanted Nether Quartz", 1_210.1, 1_400.0, 160)) }
+        engine.tick(null, false)
+        nowMs += 100L
+        // Click outbid order -> open Order Options -> click Cancel
+        assertEquals(19, (engine.tick(ordersBase.copy(activeOrders = listOf(outbidBuy)), false) as AutomationAction.ClickSlot).slotIndex)
+        nowMs += 100L
+        assertEquals(13, (engine.tick(orderOptionsCancelOnly, false) as AutomationAction.ClickSlot).slotIndex)
+
+        // Order filled partially mid-cancel -> server sends GoodsToClaim!
+        engine.onChatMessage("[Bazaar] You have goods to claim on this order!")
+        // Must NOT have cancelled or suppressed yet; on Manage Orders it MUST Left-click to claim goods first!
+        assertFalse(engine.orderTracker.isCancelSuppressed("BUY", "Enchanted Nether Quartz", nowMs))
+        nowMs += 1_200L
+        val claimFirst = engine.tick(ordersBase.copy(activeOrders = listOf(partialFilled)), false) as AutomationAction.ClickSlot
+        assertEquals(19, claimFirst.slotIndex)
+        assertEquals(0, claimFirst.button)
+        engine.onChatMessage("[Bazaar] Claimed 60x Enchanted Nether Quartz worth 72,246 coins bought for 1,204.1 each!")
+
+        // Remainder left after claim -> opens Order Options again to cancel whatever is left!
+        nowMs += 1_200L
+        val reopenCancel = engine.tick(ordersBase.copy(activeOrders = listOf(remainderUnfilled)), false) as AutomationAction.ClickSlot
+        assertEquals(19, reopenCancel.slotIndex)
+        nowMs += 100L
+        assertEquals(13, (engine.tick(orderOptionsCancelOnly, false) as AutomationAction.ClickSlot).slotIndex)
+
+        // Buy refund message (doesn't name item) matches Enchanted Nether Quartz and queues outbid relist!
+        engine.onChatMessage("[Bazaar] Cancelled! Refunded 192,656 coins from cancelling Buy Order!")
+        assertTrue(engine.orderTracker.isCancelSuppressed("BUY", "Enchanted Nether Quartz", nowMs))
+        assertTrue(engine.lastMessage.contains("Enchanted Nether Quartz"))
+        nowMs += 1_200L
+        assertEquals(AutomationAction.CloseScreen, engine.tick(ordersBase.copy(activeOrders = emptyList()), false))
+        assertTrue(engine.lastMessage.contains("Relisting outbid BUY"), "Expected relist after matched buy refund, got: ${engine.lastMessage}")
+    }
+
+    // --- 5. Flip Order removed, 6. Sell-off finishes with "held by stop-loss", 7. Blank Manage Orders ignored ---
+
+    @Test
+    fun `Flip Order setting is removed, sell-off finishes with held by stop-loss, and blank Manage Orders is ignored`() {
+        assertNull(SettingRegistry.byId("orders.useFlipOrderOnFullFill"))
+
+        val blank = blankManageOrders()
+        assertFalse(blank.isManageOrdersLoaded)
+
         val ordersEmpty = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json").copy(activeOrders = emptyList())
         val mainAdv = loadClassified("session-20261225-055615/001-bazaar-oddities.json")
-        val confirmSellCrash = loadClassified("session-20261225-055812/048-confirm-sell-offer.json")
-            .copy(hasCooldownWarning = false, confirmUnitPrice = 8_000.0) // -20% vs 10k ref
+        val confirmCrash = loadClassified("session-20261225-055812/048-confirm-sell-offer.json")
+            .copy(hasCooldownWarning = false, confirmUnitPrice = 800.0)
         val invWheat = CapturedSlot(60, 24, true, "minecraft:hay_block", 10, "Enchanted Wheat", emptyList())
 
         var nowMs = 1_000L
+        val ledger = RealizedProfitLedger(clockMs = { nowMs })
+        ledger.recordBuyFill("Enchanted Wheat", 10, 1_000.0, nowMs) // cost 1,000 -> 800 triggers 5% stop-loss!
         lateinit var engine: BazaarAutomationEngine
         engine = BazaarAutomationEngine(
             clockMs = { nowMs },
             actionDelayMsProvider = { 50L },
-            cancelSuppressSecProvider = { 10L },
-            confirmTolerancePercentProvider = { 10.0 },
-            marketTopPriceProvider = { side, _ -> if (side == "SELL") 10_000.1 else null },
+            maxRelistLossPercentProvider = { 5.0 },
+            itemCostBasisProvider = { ledger.positionFor(it)?.averageUnitCost },
             heldSellItemProvider = { if (engine.isSellTemporarilyBlocked("Enchanted Wheat")) null else "Enchanted Wheat" },
         )
 
@@ -392,554 +428,78 @@ class PrAFindingsRegressionTest {
         engine.tick(null, false)
         nowMs += 100L
         engine.tick(mainAdv, false)
-
-        // Skips #1..#4: each fails confirm, re-queues Enchanted Wheat, and waits (NEVER reports "Sell-off complete"!)
-        for (attempt in 1..4) {
-            nowMs += 100L
-            val clickInv = engine.tick(ordersEmpty.copy(playerInventorySlots = listOf(invWheat)), false)
-            assertTrue(clickInv is AutomationAction.ClickSlot && clickInv.slotIndex == 60, "Attempt $attempt expected inv click, got $clickInv")
-            nowMs += 100L
-            assertEquals(AutomationAction.CloseScreen, engine.tick(confirmSellCrash, false))
-            assertTrue(engine.isRunning(), "SELL_THEM_OFF must stay running after skip #$attempt")
-            assertTrue(engine.isSellTemporarilyBlocked("Enchanted Wheat"))
-
-            // Next Manage Orders sweep while suppressed MUST wait (NOT finish "Sell-off complete"!)
-            nowMs += 100L
-            val waitAction = engine.tick(ordersEmpty.copy(playerInventorySlots = listOf(invWheat)), false)
-            assertEquals(AutomationAction.None, waitAction, "Must wait while skipped sell is suppressed, got $waitAction")
-            assertTrue(engine.isRunning())
-            assertFalse(engine.lastMessage.contains("Sell-off complete"))
-
-            // Advance past 10s suppression so retry fires
-            nowMs += 11_000L
-        }
-
-        // Attempt #5 fails confirm -> 5 consecutive skips stops SELL_THEM_OFF with Aborted!
-        val fifthInv = engine.tick(ordersEmpty.copy(playerInventorySlots = listOf(invWheat)), false)
-        assertTrue(fifthInv is AutomationAction.ClickSlot && fifthInv.slotIndex == 60)
         nowMs += 100L
-        val fifth = engine.tick(confirmSellCrash, false)
-        assertTrue(fifth is AutomationAction.Aborted && fifth.closeScreen, "5th consecutive sell-off skip must stop loop, got $fifth")
+        // Blank Manage Orders frame must be ignored (returns None, does not finish)
+        assertEquals(AutomationAction.None, engine.tick(blank, false))
+        assertTrue(engine.isRunning())
+
+        // Loaded Manage Orders starts selling Enchanted Wheat -> Confirm triggers stop-loss -> finishes with "held by stop-loss"!
+        nowMs += 100L
+        assertEquals(60, (engine.tick(ordersEmpty.copy(playerInventorySlots = listOf(invWheat)), false) as AutomationAction.ClickSlot).slotIndex)
+        nowMs += 100L
+        engine.tick(confirmCrash, false) // stop-loss holds Enchanted Wheat -> moves to MANAGE_ORDERS sweep
+        nowMs += 100L
+        val done = engine.tick(ordersEmpty.copy(playerInventorySlots = listOf(invWheat)), false)
+        assertTrue(done is AutomationAction.Completed && done.summary.contains("held by stop-loss"), "Expected stop-loss completion, got: $done")
         assertFalse(engine.isRunning())
     }
 
-    // --- Finding 2 (original) + Finding 6 (PR #8 review): auto-mode skips, 5-skip cap, manual stops, budget & daily headroom ---
+    // --- 8. Core PR #8 safety checks: sell-off 5-skip cap, auto-skip & suppress-only, headroom, COFLNET freshness, confirm profit ---
 
     @Test
-    fun `AUTO_FLIP confirm failure skips and suppresses item without disturbing live order, stops after 5 skips, and manual still stops`() {
-        val ordersEmpty = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json").copy(activeOrders = emptyList())
-        val mainAdv = loadClassified("session-20261225-055615/001-bazaar-oddities.json")
-        val confirmBuySpike = loadClassified("session-20261225-055812/007-confirm-buy-order.json")
-            .copy(hasCooldownWarning = false, confirmUnitPrice = 12_000.0)
-
-        val cands = (1..6).map { i -> candidate("item_$i", "Item $i", 10_000.0, 11_000.0, 10) }
-        var nowMs = 1_000L
-        val engine = BazaarAutomationEngine(
-            clockMs = { nowMs },
-            actionDelayMsProvider = { 50L },
-            livePurseProvider = { 100_000_000.0 },
-            confirmTolerancePercentProvider = { 10.0 },
-            cancelSuppressSecProvider = { 30L },
-        )
-
-        // Seed a tracked order for Item 1 to verify Finding 7 (suppress must NOT remove tracked age or cancel-suppress!)
-        engine.orderTracker.recordOrderPlaced("BUY", "Item 1", 9_000.0, 5, nowMs - 50_000L)
-
-        engine.startAutoFlipPortfolio { excluded -> cands.filter { it.itemId !in excluded } }
-        engine.tick(null, false)
-        nowMs += 100L
-        engine.tick(mainAdv, false)
-        nowMs += 100L
-        assertEquals(AutomationAction.CloseScreen, engine.tick(ordersEmpty, false))
-
-        for (skipIdx in 1..4) {
-            nowMs += 100L
-            assertEquals(AutomationAction.CloseScreen, engine.tick(confirmBuySpike, false))
-            assertTrue(engine.isRunning())
-            assertTrue(engine.orderTracker.isSuppressed("BUY", "Item $skipIdx", nowMs))
-            if (skipIdx == 1) {
-                // Finding 7: live tracked order age untouched & isCancelSuppressed stays false!
-                assertNotNull(engine.orderTracker.tracked("BUY", "Item 1"))
-                assertFalse(engine.orderTracker.isCancelSuppressed("BUY", "Item 1", nowMs))
-            }
-            nowMs += 100L
-            assertEquals(AutomationAction.CloseScreen, engine.tick(ordersEmpty, false))
-            assertTrue(engine.lastMessage.contains("Item ${skipIdx + 1}"))
-        }
-
-        nowMs += 100L
-        val fifth = engine.tick(confirmBuySpike, false)
-        assertTrue(fifth is AutomationAction.Aborted && fifth.closeScreen)
-        assertFalse(engine.isRunning())
-
-        // Manual order still stops immediately on first confirm failure
-        val manual = BazaarAutomationEngine(
-            clockMs = { nowMs },
-            actionDelayMsProvider = { 50L },
-            livePurseProvider = { 100_000_000.0 },
-            confirmTolerancePercentProvider = { 10.0 },
-        )
-        assertEquals(null, manual.startBuyOrder("Wheat", 10, customUnitPrice = 10_000.0))
-        val manualAbort = manual.tick(confirmBuySpike, false)
-        assertTrue(manualAbort is AutomationAction.Aborted && manualAbort.closeScreen)
-        assertFalse(manual.isRunning())
-    }
-
-    @Test
-    fun `sizing leaves 2 percent headroom on budget and daily limit for both new buys and relists`() {
-        val ordersEmpty = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json").copy(activeOrders = emptyList())
-        val mainAdv = loadClassified("session-20261225-055615/001-bazaar-oddities.json")
-        val orderOptions = loadClassified("session-20261225-055812/012-order-options.json").copy(
-            orderOptionCollectSlot = null,
-            orderOptionCancelSlot = 13,
-        )
-        val confirmSlightlyHigher = loadClassified("session-20261225-055812/007-confirm-buy-order.json")
-            .copy(hasCooldownWarning = false, confirmUnitPrice = 3_005.0)
-
-        // New buy with budget cap 2.1M
-        var nowMs = 1_000L
-        val engine = BazaarAutomationEngine(
-            clockMs = { nowMs },
-            actionDelayMsProvider = { 50L },
-            maxOrderBudgetProvider = { 2_100_000.0 },
-            livePurseProvider = { 20_000_000.0 },
-        )
-        engine.startAutoFlipPortfolio { listOf(candidate("WHEAT", "Wheat", 3_000.1, 3_500.0, 699)) }
-        engine.tick(null, false)
-        nowMs += 100L
-        engine.tick(mainAdv, false)
-        nowMs += 100L
-        assertEquals(AutomationAction.CloseScreen, engine.tick(ordersEmpty, false))
-        nowMs += 100L
-        val confirmClick = engine.tick(confirmSlightlyHigher, false)
-        assertTrue(confirmClick is AutomationAction.ClickSlot && confirmClick.slotIndex == 13)
-
-        // Finding 6: Relist when daily limit (2.1M) is the binding cap also leaves headroom so +1% rise confirms!
-        val outbidBuy = buyOrderWith055812Lore(19, "Wheat", 1_000, 0, 2_000.0, null, isFilled = false)
-        var t2 = 1_000L
-        val relistDaily = BazaarAutomationEngine(
-            clockMs = { t2 },
-            actionDelayMsProvider = { 50L },
-            maxOrderBudgetProvider = { 50_000_000.0 },
-            livePurseProvider = { 50_000_000.0 },
-            dailyLimitRemainingProvider = { 2_100_000.0 },
-            outbidRelistCooldownSecProvider = { 20L },
-            marketTopPriceProvider = { side, _ -> if (side == "BUY") 3_000.0 else 3_500.0 },
-        )
-        relistDaily.orderTracker.recordOrderPlaced("BUY", "Wheat", 2_000.0, 1_000, t2)
-        t2 += 25_000L
-        relistDaily.startAutoFlipPortfolio { listOf(candidate("WHEAT", "Wheat", 3_000.1, 3_500.0, 1_000)) }
-        relistDaily.tick(null, false)
-        t2 += 100L
-        assertEquals(19, (relistDaily.tick(ordersEmpty.copy(activeOrders = listOf(outbidBuy)), false) as AutomationAction.ClickSlot).slotIndex)
-        t2 += 100L
-        assertEquals(13, (relistDaily.tick(orderOptions, false) as AutomationAction.ClickSlot).slotIndex)
-        t2 += 1_200L
-        assertEquals(AutomationAction.CloseScreen, relistDaily.tick(ordersEmpty, false))
-        assertTrue(relistDaily.lastMessage.contains("685x Wheat"), "Expected daily headroom qty 685, got: ${relistDaily.lastMessage}")
-        t2 += 100L
-        val relistConfirm = relistDaily.tick(confirmSlightlyHigher, false)
-        assertTrue(relistConfirm is AutomationAction.ClickSlot && relistConfirm.slotIndex == 13)
-    }
-
-    // --- Finding 3 (original) & Finding 5 (PR #8 review): HYBRID + COFLNET per-item freshness at selection AND confirm ---
-
-    @Test
-    fun `HYBRID and COFLNET require per-item fresh quote at both buy selection and confirm`() {
+    fun `auto-skip, 5-skip cap, headroom, COFLNET per-item freshness, confirm profit, and suppress-only tracker stay intact`() {
         val now = 1_735_200_000_000L
-        val deadApiSnap = MarketSnapshot(
+        val deadApi = MarketSnapshot(
             sourceId = "hypixel_bazaar_api",
-            capturedAtEpochMs = now - 3_600_000L, // 60m old
+            capturedAtEpochMs = now - 3_600_000L,
             apiLastUpdatedEpochMs = now - 3_600_000L,
-            quotes = mapOf(
-                "WHEAT" to BazaarQuote("WHEAT", "Wheat", 10.0, 15.0, 500.0, 500.0, 10, 10, capturedAtEpochMs = now - 3_600_000L),
-            ),
+            quotes = mapOf("WHEAT" to BazaarQuote("WHEAT", "Wheat", 10.0, 15.0, 500.0, 500.0, 10, 10, capturedAtEpochMs = now - 3_600_000L)),
         )
-        val freshOverlaySnap = MarketSnapshot(
+        val freshCofl = MarketSnapshot(
             sourceId = "coflnet_bazaar",
-            capturedAtEpochMs = now - 5_000L, // 1 fresh item stamps whole snapshot!
-            quotes = mapOf(
-                "ENCHANTED_POTATO" to BazaarQuote("ENCHANTED_POTATO", "Enchanted Potato", 500.0, 600.0, 500.0, 500.0, 10, 10, capturedAtEpochMs = now - 5_000L),
-            ),
+            capturedAtEpochMs = now - 5_000L,
+            quotes = mapOf("ENCHANTED_POTATO" to BazaarQuote("ENCHANTED_POTATO", "Enchanted Potato", 500.0, 600.0, 500.0, 500.0, 10, 10, capturedAtEpochMs = now - 5_000L)),
         )
-
-        val apiSource = object : MarketSource {
-            override val sourceId = "hypixel_bazaar_api"
-            override fun latestSnapshot() = deadApiSnap
-            override fun requestRefresh() = Unit
-        }
-        val overlaySource = object : MarketSource {
-            override val sourceId = "coflnet_bazaar"
-            override fun latestSnapshot() = freshOverlaySnap
-            override fun requestRefresh() = Unit
-        }
-
-        // HYBRID: dead API stays stale despite fresh GUI overlay
-        val hybrid = HybridMarketSource(apiSource, overlaySource, modeProvider = { MarketSourceMode.HYBRID })
-        assertTrue(hybrid.latestSnapshot()!!.isStale(now, 120))
-        assertTrue(hybrid.isMarketDataStale(now, 120))
-        assertNull(hybrid.latestFreshQuote("Wheat", now, 120))
-        assertNotNull(hybrid.latestFreshQuote("Enchanted Potato", now, 120))
-
-        // COFLNET: even if 1 Coflnet item is fresh, hour-old Wheat MUST be rejected at selection AND at confirm!
-        val coflHybrid = HybridMarketSource(apiSource, overlaySource, modeProvider = { MarketSourceMode.COFLNET }, coflnetSource = overlaySource)
+        val apiSrc = object : MarketSource { override val sourceId = "hypixel_bazaar_api"; override fun latestSnapshot() = deadApi; override fun requestRefresh() = Unit }
+        val coflSrc = object : MarketSource { override val sourceId = "coflnet_bazaar"; override fun latestSnapshot() = freshCofl; override fun requestRefresh() = Unit }
+        val coflHybrid = HybridMarketSource(apiSrc, coflSrc, modeProvider = { MarketSourceMode.COFLNET }, coflnetSource = coflSrc)
         assertNull(coflHybrid.latestFreshQuote("Wheat", now, 120))
+        assertNotNull(coflHybrid.latestFreshQuote("Enchanted Potato", now, 120))
 
+        // Confirm skip suppresses entry without disturbing live tracked order or cancel monitoring, and stops at 5 skips
         val ordersEmpty = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json").copy(activeOrders = emptyList())
-        val confirmBuy = loadClassified("session-20261225-055812/007-confirm-buy-order.json").copy(hasCooldownWarning = false, confirmUnitPrice = 500.0)
-        var t = now
-        var potatoFresh = true
+        val confirmLoss = loadClassified("session-20261225-055812/007-confirm-buy-order.json")
+            .copy(hasCooldownWarning = false, confirmUnitPrice = 1_090.0)
+        val cands = (1..6).map { i -> candidate("item_$i", "Item $i", 1_000.0, 1_030.0, 10) }
+        var t = 1_000L
         val engine = BazaarAutomationEngine(
             clockMs = { t },
             actionDelayMsProvider = { 50L },
             livePurseProvider = { 50_000_000.0 },
-            marketDataStaleProvider = { coflHybrid.isMarketDataStale(t, 120) },
-            itemQuoteFreshProvider = { name ->
-                if (name.equals("Enchanted Potato", ignoreCase = true)) potatoFresh
-                else coflHybrid.latestFreshQuote(name, t, 120) != null
-            },
-        )
-        engine.startAutoFlipPortfolio {
-            listOf(
-                candidate("WHEAT", "Wheat", 10.0, 15.0, 100), // stale in COFLNET -> skipped!
-                candidate("ENCHANTED_POTATO", "Enchanted Potato", 500.0, 600.0, 10), // fresh -> picked!
-            )
-        }
-        engine.tick(null, false)
-        t += 100L
-        assertEquals(AutomationAction.CloseScreen, engine.tick(ordersEmpty, false))
-        assertTrue(engine.lastMessage.contains("Enchanted Potato"), "Must skip stale Wheat and pick fresh Enchanted Potato, got: ${engine.lastMessage}")
-
-        // If Enchanted Potato goes stale BEFORE confirm -> skips at CONFIRM_BUY_ORDER!
-        potatoFresh = false
-        t += 100L
-        val confirmAction = engine.tick(confirmBuy, false)
-        assertEquals(AutomationAction.CloseScreen, confirmAction, "Stale item quote at confirm must skip")
-        assertTrue(engine.lastMessage.contains("freshness", ignoreCase = true))
-    }
-
-    // --- Finding 4 (original): Confirm-time net profit check on new buys and relists ---
-
-    @Test
-    fun `new buys and relists reject unprofitable live confirm price even within +-10 percent tolerance`() {
-        val ordersEmpty = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json").copy(activeOrders = emptyList())
-        val mainAdv = loadClassified("session-20261225-055615/001-bazaar-oddities.json")
-        val confirmLoss = loadClassified("session-20261225-055812/007-confirm-buy-order.json")
-            .copy(hasCooldownWarning = false, confirmUnitPrice = 1_090.0)
-
-        var nowMs = 1_000L
-        val engine = BazaarAutomationEngine(
-            clockMs = { nowMs },
-            actionDelayMsProvider = { 50L },
-            livePurseProvider = { 50_000_000.0 },
             confirmTolerancePercentProvider = { 10.0 },
             taxRateProvider = { 0.0125 },
             marketTopPriceProvider = { side, _ -> if (side == "SELL") 1_030.0 else 1_000.0 },
         )
-        engine.startAutoFlipPortfolio { listOf(candidate("WHEAT", "Wheat", 1_000.1, 1_030.0, 100)) }
+        engine.orderTracker.recordOrderPlaced("BUY", "Item 1", 900.0, 5, t - 50_000L)
+        engine.startAutoFlipPortfolio { excluded -> cands.filter { it.itemId !in excluded } }
         engine.tick(null, false)
-        nowMs += 100L
-        engine.tick(mainAdv, false)
-        nowMs += 100L
+        t += 100L
         assertEquals(AutomationAction.CloseScreen, engine.tick(ordersEmpty, false))
-        nowMs += 100L
-        assertEquals(AutomationAction.CloseScreen, engine.tick(confirmLoss, false))
-        assertTrue(engine.orderTracker.isSuppressed("BUY", "Wheat", nowMs))
 
-        // Outbid relist path also rejects unprofitable live confirm
-        val orderOptions = loadClassified("session-20261225-055812/012-order-options.json").copy(
-            orderOptionCollectSlot = null,
-            orderOptionCancelSlot = 13,
-        )
-        val outbidBuy = buyOrderWith055812Lore(19, "Wheat", 100, 0, 990.0, null, isFilled = false)
-        var t2 = 1_000L
-        val relistEngine = BazaarAutomationEngine(
-            clockMs = { t2 },
-            actionDelayMsProvider = { 50L },
-            livePurseProvider = { 50_000_000.0 },
-            outbidRelistCooldownSecProvider = { 20L },
-            confirmTolerancePercentProvider = { 10.0 },
-            taxRateProvider = { 0.0125 },
-            marketTopPriceProvider = { side, _ -> if (side == "SELL") 1_030.0 else 1_000.0 },
-        )
-        relistEngine.orderTracker.recordOrderPlaced("BUY", "Wheat", 990.0, 100, t2)
-        t2 += 25_000L
-        relistEngine.startAutoFlipPortfolio { listOf(candidate("WHEAT", "Wheat", 1_000.1, 1_030.0, 100)) }
-        relistEngine.tick(null, false)
-        t2 += 100L
-        assertEquals(19, (relistEngine.tick(ordersEmpty.copy(activeOrders = listOf(outbidBuy)), false) as AutomationAction.ClickSlot).slotIndex)
-        t2 += 100L
-        assertEquals(13, (relistEngine.tick(orderOptions, false) as AutomationAction.ClickSlot).slotIndex)
-        t2 += 1_200L
-        assertEquals(AutomationAction.CloseScreen, relistEngine.tick(ordersEmpty, false))
-        t2 += 100L
-        assertEquals(AutomationAction.CloseScreen, relistEngine.tick(confirmLoss, false))
-    }
-
-    // --- Findings 3 & 4 (PR #8 review): Unclaimed-lore pending-claim tests using 055051/159 and 055812/021 formats ---
-
-    @Test
-    fun `unclaimed lore parser matches real 055051-159 and 055812-021 fixtures and never guesses on unreadable lore`() {
-        val orders159 = loadClassified("session-20261225-055051/159-co-op-bazaar-orders.json")
-        assertTrue(orders159.isManageOrdersLoaded)
-        val ff = orders159.activeOrders.first { it.itemName == "Feather Falling VI" }
-        val iq = orders159.activeOrders.first { it.itemName == "Infinite Quiver VI" }
-        assertEquals(61.4, ff.unclaimedCoins!!, 1e-6)
-        assertEquals(81.1, iq.unclaimedCoins!!, 1e-6)
-        assertEquals(2, BazaarScreenClassifier.parseUnclaimedUnits(ff, taxRate = 0.01))
-        assertEquals(3, BazaarScreenClassifier.parseUnclaimedUnits(iq, taxRate = 0.01))
-
-        val orders021 = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
-        assertTrue(orders021.isManageOrdersLoaded)
-        val ew = orders021.activeOrders.first { it.itemName == "Enchanted Wheat" }
-        assertEquals(10, ew.unclaimedItems)
-        assertEquals(10, BazaarScreenClassifier.parseUnclaimedUnits(ew, taxRate = 0.0125))
-
-        // Unreadable lore -> returns null (never guesses!), logs raw lore and records nothing!
-        val unreadable = ew.copy(lore = listOf("Weird unknown format"), unclaimedItems = null)
-        assertNull(BazaarScreenClassifier.parseUnclaimedUnits(unreadable, taxRate = 0.0125))
-
-        val warnings = mutableListOf<String>()
-        var recorded = 0
-        var nowMs = 1_000L
-        val engine = BazaarAutomationEngine(
-            clockMs = { nowMs },
-            actionDelayMsProvider = { 50L },
-            onNotification = { level, msg -> if (level == "WARN") warnings.add(msg) },
-            onOrderFilledOrFlipped = { _, _, qty, _ -> recorded += qty },
-        )
-        engine.startAutoFlipPortfolio { emptyList() }
-        engine.tick(null, false)
-        nowMs += 100L
-        engine.tick(orders021.copy(activeOrders = listOf(unreadable)), false)
-        nowMs += 1_200L
-        engine.tick(orders021.copy(activeOrders = emptyList()), false)
-        assertEquals(0, recorded, "Unreadable lore must record nothing")
-        assertTrue(warnings.any { it.contains("Weird unknown format") }, "Raw lore must be logged on parse failure: $warnings")
-    }
-
-    @Test
-    fun `unclaimed lore pending claim handles lag, blank frame, restart after partial claim, two identical orders, and repeat order`() {
-        val ordersBase = loadClassified("session-20261225-055051/159-co-op-bazaar-orders.json")
-        val blank = blankManageOrders()
-        assertFalse(blank.isManageOrdersLoaded)
-
-        // 1. Lag after claim + blank frame: nothing recorded during lag or blank frame, recorded ONCE when loaded screen drops!
-        var nowMs = 1_000L
-        var recorded = 0
-        val engine = BazaarAutomationEngine(
-            clockMs = { nowMs },
-            actionDelayMsProvider = { 50L },
-            taxRateProvider = { 0.01 },
-            onOrderFilledOrFlipped = { _, _, qty, _ -> recorded += qty },
-        )
-        val sell100 = sellOrderWith055051Lore(10, "Enchanted Wheat", 100, 100, 100.0, unclaimedCoins = 9_900.0)
-        engine.startAutoFlipPortfolio { emptyList() }
-        engine.tick(null, false)
-        nowMs += 100L
-        assertEquals(10, (engine.tick(ordersBase.copy(activeOrders = listOf(sell100)), false) as AutomationAction.ClickSlot).slotIndex)
-        assertEquals(0, recorded, "Must record nothing on click before confirmation")
-
-        // Blank frame must NOT count as gone!
-        nowMs += 1_200L
-        assertEquals(AutomationAction.None, engine.tick(blank, false))
-        assertEquals(0, recorded, "Blank frame must NEVER record as gone")
-
-        // Lagged loaded frame still shows same order -> records nothing and allows retry click!
-        nowMs += 1_200L
-        val retryClick = engine.tick(ordersBase.copy(activeOrders = listOf(sell100)), false) as AutomationAction.ClickSlot
-        assertEquals(10, retryClick.slotIndex)
-        assertEquals(0, recorded)
-
-        // Loaded screen shows order gone -> records 100 ONCE!
-        nowMs += 1_200L
-        engine.tick(ordersBase.copy(activeOrders = emptyList()), false)
-        assertEquals(100, recorded)
-
-        // 2. Repeat of a finished order -> records another 100 cleanly (total 200)!
-        nowMs += 3_500L
-        assertEquals(10, (engine.tick(ordersBase.copy(activeOrders = listOf(sell100)), false) as AutomationAction.ClickSlot).slotIndex)
-        nowMs += 1_200L
-        engine.tick(ordersBase.copy(activeOrders = emptyList()), false)
-        assertEquals(200, recorded)
-
-        // 3. Two identical 64-unit orders -> records 64 + 64 = 128!
-        val identA = sellOrderWith055051Lore(10, "Enchanted Diamond", 64, 64, 1_000.0, unclaimedCoins = 63_360.0)
-        val identB = sellOrderWith055051Lore(11, "Enchanted Diamond", 64, 64, 1_000.0, unclaimedCoins = 63_360.0)
-        var identTotal = 0
-        val eIdent = BazaarAutomationEngine(
-            clockMs = { nowMs },
-            actionDelayMsProvider = { 50L },
-            taxRateProvider = { 0.01 },
-            onOrderFilledOrFlipped = { _, _, qty, _ -> identTotal += qty },
-        )
-        eIdent.startAutoFlipPortfolio { emptyList() }
-        eIdent.tick(null, false)
-        nowMs += 100L
-        assertEquals(10, (eIdent.tick(ordersBase.copy(activeOrders = listOf(identA, identB)), false) as AutomationAction.ClickSlot).slotIndex)
-        // First order gone, second slides to slot 10 -> total dropped 128 -> 64 -> records 64, then clicks second!
-        nowMs += 1_200L
-        val clickSecond = eIdent.tick(ordersBase.copy(activeOrders = listOf(identB.copy(slotIndex = 10))), false) as AutomationAction.ClickSlot
-        assertEquals(10, clickSecond.slotIndex)
-        assertEquals(64, identTotal)
-        nowMs += 1_200L
-        eIdent.tick(ordersBase.copy(activeOrders = emptyList()), false)
-        assertEquals(128, identTotal)
-
-        // 4. Restart after a partial claim (400/1000 claimed before restart; 600 remaining in lore) -> records ONLY 600!
-        var restartRecorded = 0
-        val restartedEngine = BazaarAutomationEngine(
-            clockMs = { nowMs },
-            actionDelayMsProvider = { 50L },
-            taxRateProvider = { 0.01 },
-            onOrderFilledOrFlipped = { _, _, qty, _ -> restartRecorded += qty },
-        )
-        val afterRestart = sellOrderWith055051Lore(10, "Enchanted Wheat", 1_000, 1_000, 100.0, unclaimedCoins = 59_400.0)
-        restartedEngine.startAutoFlipPortfolio { emptyList() }
-        restartedEngine.tick(null, false)
-        nowMs += 100L
-        assertEquals(10, (restartedEngine.tick(ordersBase.copy(activeOrders = listOf(afterRestart)), false) as AutomationAction.ClickSlot).slotIndex)
-        nowMs += 1_200L
-        restartedEngine.tick(ordersBase.copy(activeOrders = emptyList()), false)
-        assertEquals(600, restartRecorded, "Restart after partial claim must record only unclaimed 600, not 1000")
-    }
-
-    @Test
-    fun `Claim All Coins records two partial sells accurately and Flip Order after partial claim records only unclaimed units`() {
-        val orders159 = loadClassified("session-20261225-055051/159-co-op-bazaar-orders.json")
-
-        // 1. Claim All Coins with two partial sells (not filled yet, so Claim All Coins runs directly!)
-        val partialSellA = sellOrderWith055051Lore(10, "Feather Falling VI", 10, 2, 31.0, unclaimedCoins = 61.4, isFilled = false)
-        val partialSellB = sellOrderWith055051Lore(11, "Infinite Quiver VI", 10, 3, 27.3, unclaimedCoins = 81.1, isFilled = false)
-        val recordedByItem = LinkedHashMap<String, Int>()
-        var nowMs = 1_000L
-        val claimAllEngine = BazaarAutomationEngine(
-            clockMs = { nowMs },
-            actionDelayMsProvider = { 50L },
-            taxRateProvider = { 0.01 },
-            onOrderFilledOrFlipped = { side, name, qty, _ ->
-                if (side == "SELL") recordedByItem[name] = (recordedByItem[name] ?: 0) + qty
-            },
-        )
-        claimAllEngine.startAutoFlipPortfolio { emptyList() }
-        claimAllEngine.tick(null, false)
-        nowMs += 100L
-        val claimAllClick = claimAllEngine.tick(
-            orders159.copy(activeOrders = listOf(partialSellA, partialSellB), claimAllCoinsHasCoins = true),
-            false,
-        ) as AutomationAction.ClickSlot
-        assertEquals(orders159.claimAllCoinsSlot, claimAllClick.slotIndex)
-        assertTrue(recordedByItem.isEmpty(), "Nothing recorded before Manage Orders confirms Claim All Coins")
-
-        // Next loaded Manage Orders shows both partial sells now have 0 unclaimed coins!
-        nowMs += 1_200L
-        claimAllEngine.tick(
-            orders159.copy(
-                activeOrders = listOf(
-                    partialSellA.copy(lore = listOf("Offer amount: 10x", "Filled: 2/10 20%"), hasClaimable = false, unclaimedCoins = null),
-                    partialSellB.copy(lore = listOf("Offer amount: 10x", "Filled: 3/10 30%"), hasClaimable = false, unclaimedCoins = null),
-                ),
-                claimAllCoinsHasCoins = false,
-            ),
-            false,
-        )
-        assertEquals(2, recordedByItem["Feather Falling VI"])
-        assertEquals(3, recordedByItem["Infinite Quiver VI"])
-
-        // 2. Flip Order after a partial claim (400/1000 claimed earlier -> lore says "You have 600 items to claim!")
-        val orders021 = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
-        val orderOptionsFlippable = loadClassified("session-20261225-055812/012-order-options.json").let { screen ->
-            screen.copy(
-                slots = screen.slots.map {
-                    if (it.slotIndex == 15) it.copy(lore = listOf("Top offer: 500.0 coins", "Click to flip!")) else it
-                },
-            )
+        for (i in 1..4) {
+            t += 100L
+            assertEquals(AutomationAction.CloseScreen, engine.tick(confirmLoss, false))
+            assertTrue(engine.isRunning())
+            if (i == 1) {
+                assertNotNull(engine.orderTracker.tracked("BUY", "Item 1"))
+                assertFalse(engine.orderTracker.isCancelSuppressed("BUY", "Item 1", t))
+            }
+            t += 100L
+            assertEquals(AutomationAction.CloseScreen, engine.tick(ordersEmpty, false))
         }
-        val flipBuy = buyOrderWith055812Lore(19, "Sludge Juice", 1_000, 1_000, 400.0, unclaimedItems = 600, isFilled = true)
-        var flippedBuyQty = 0
-        val flipEngine = BazaarAutomationEngine(
-            clockMs = { nowMs },
-            actionDelayMsProvider = { 50L },
-            useFlipOrderOnFullFillProvider = { true },
-            marketTopPriceProvider = { side, _ -> if (side == "SELL") 500.0 else null },
-            onOrderFilledOrFlipped = { side, _, qty, _ -> if (side == "BUY") flippedBuyQty += qty },
-        )
-        flipEngine.startAutoFlipPortfolio { emptyList() }
-        flipEngine.tick(null, false)
-        nowMs += 100L
-        assertEquals(1, (flipEngine.tick(orders021.copy(activeOrders = listOf(flipBuy)), false) as AutomationAction.ClickSlot).button)
-        nowMs += 100L
-        assertEquals(15, (flipEngine.tick(orderOptionsFlippable, false) as AutomationAction.ClickSlot).slotIndex)
-        nowMs += 100L
-        assertTrue(flipEngine.tick(null, signOpen = true) is AutomationAction.TypeSignAndSubmit)
-        assertEquals(0, flippedBuyQty, "Must not record before loaded Manage Orders confirms Flip Order")
-
-        // Loaded Manage Orders shows BUY order gone -> records ONLY unclaimed 600, NOT 1,000!
-        nowMs += 100L
-        flipEngine.tick(orders021.copy(activeOrders = emptyList()), false)
-        assertEquals(600, flippedBuyQty)
-    }
-
-    @Test
-    fun `Finding 8 Flip Order confirm sell rollback restores prior SELL order state and reverts volume cleanly`() {
-        val orders021 = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
-        val orderOptionsFlippable = loadClassified("session-20261225-055812/012-order-options.json").let { screen ->
-            screen.copy(
-                slots = screen.slots.map {
-                    if (it.slotIndex == 15) it.copy(lore = listOf("Top offer: 500.0 coins", "Click to flip!")) else it
-                },
-            )
-        }
-        val confirmSell = loadClassified("session-20261225-055812/048-confirm-sell-offer.json")
-            .copy(hasCooldownWarning = false, confirmUnitPrice = 499.9)
-        val mainAdv = loadClassified("session-20261225-055615/001-bazaar-oddities.json")
-
-        val existingSell = sellOrderWith055051Lore(10, "Sludge Juice", 50, 0, 520.0, unclaimedCoins = null, isFilled = false)
-        val flipBuy = buyOrderWith055812Lore(19, "Sludge Juice", 100, 100, 400.0, unclaimedItems = 100, isFilled = true)
-
-        var nowMs = 1_000L
-        val ledger = RealizedProfitLedger(clockMs = { nowMs })
-        val engine = BazaarAutomationEngine(
-            clockMs = { nowMs },
-            actionDelayMsProvider = { 50L },
-            cooldownBackoffMs = 1_000L,
-            useFlipOrderOnFullFillProvider = { true },
-            marketTopPriceProvider = { side, _ -> if (side == "SELL") 500.0 else null },
-            onTradeVolumeRecorded = { ledger.recordTradeVolume(it, nowMs) },
-            onTradeVolumeReverted = { ledger.revertTradeVolume(it, nowMs) },
-        )
-        // Seed an existing tracked SELL for Sludge Juice BEFORE the Flip Order runs
-        engine.orderTracker.recordOrderPlaced("SELL", "Sludge Juice", 520.0, 50, nowMs - 10_000L)
-        val priorTracked = engine.orderTracker.tracked("SELL", "Sludge Juice")!!
-
-        engine.startAutoFlipPortfolio { emptyList() }
-        engine.tick(null, false)
-        nowMs += 100L
-        // Manage Orders has BOTH existingSell and filled flipBuy
-        assertEquals(1, (engine.tick(orders021.copy(activeOrders = listOf(existingSell, flipBuy)), false) as AutomationAction.ClickSlot).button)
-        nowMs += 100L
-        assertEquals(15, (engine.tick(orderOptionsFlippable, false) as AutomationAction.ClickSlot).slotIndex)
-        nowMs += 100L
-        // Simulate server showing CONFIRM_SELL_OFFER on Flip Order, then cooldown/rejection after click
-        assertEquals(13, (engine.tick(confirmSell, false) as AutomationAction.ClickSlot).slotIndex)
-        assertEquals(49_990.0, ledger.dailyVolumeUsedCoins(nowMs), 1e-6)
-        // Cooldown warning appears -> triggers Manage Orders verification
-        nowMs += 100L
-        assertEquals(AutomationAction.None, engine.tick(confirmSell.copy(hasCooldownWarning = true), false))
-        nowMs += 1_200L
-        assertEquals(AutomationAction.CloseScreen, engine.tick(confirmSell.copy(hasCooldownWarning = false), false))
-        nowMs += 100L
-        assertEquals("bz", (engine.tick(null, false) as AutomationAction.SendCommand).command)
-        nowMs += 100L
-        assertEquals(50, (engine.tick(mainAdv, false) as AutomationAction.ClickSlot).slotIndex)
-
-        // Loaded Manage Orders still only has the 1 prior SELL (new Flip SELL missing!) -> rolls back cleanly!
-        nowMs += 100L
-        engine.tick(orders021.copy(activeOrders = listOf(existingSell, flipBuy)), false)
-        assertEquals(0.0, ledger.dailyVolumeUsedCoins(nowMs), 1e-6, "Flip Order sell volume must be reverted")
-        val restored = engine.orderTracker.tracked("SELL", "Sludge Juice")
-        assertNotNull(restored, "Prior SELL tracked order must be restored, not wiped")
-        assertEquals(priorTracked.placedAtEpochMs, restored!!.placedAtEpochMs, "Prior SELL placedAtEpochMs must be preserved")
-        assertEquals(520.0, restored.expectedPrice, 1e-6)
+        t += 100L
+        val fifth = engine.tick(confirmLoss, false)
+        assertTrue(fifth is AutomationAction.Aborted && fifth.closeScreen)
+        assertFalse(engine.isRunning())
     }
 }

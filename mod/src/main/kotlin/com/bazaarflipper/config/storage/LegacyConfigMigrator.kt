@@ -304,10 +304,6 @@ object LegacyConfigMigrator {
                 orders["outbidRelistCooldownSec"] = JsonPrimitive(20L)
                 migratedKeys.add("orders.outbidRelistCooldownSec")
             }
-            if ("useFlipOrderOnFullFill" !in orders) {
-                orders["useFlipOrderOnFullFill"] = JsonPrimitive(false)
-                migratedKeys.add("orders.useFlipOrderOnFullFill")
-            }
             if ("dailyBazaarLimitCoins" !in orders) {
                 orders["dailyBazaarLimitCoins"] = JsonPrimitive(15_000_000_000.0)
                 migratedKeys.add("orders.dailyBazaarLimitCoins")
@@ -333,9 +329,7 @@ object LegacyConfigMigrator {
 
             val existingOrders = root["orders"] as? JsonObject
             val orders = LinkedHashMap<String, JsonElement>(existingOrders ?: emptyMap())
-            val prevFlipOrder = runCatching { orders["useFlipOrderOnFullFill"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() }.getOrNull()
-            orders["useFlipOrderOnFullFill"] = JsonPrimitive(false)
-            if (prevFlipOrder != false) {
+            if (orders.remove("useFlipOrderOnFullFill") != null) {
                 migratedKeys.add("orders.useFlipOrderOnFullFill")
             }
             if ("maxRelistLossPercent" !in orders) {

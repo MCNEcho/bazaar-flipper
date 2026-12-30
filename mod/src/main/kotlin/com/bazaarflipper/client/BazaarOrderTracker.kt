@@ -175,6 +175,11 @@ class BazaarOrderTracker(
     }
 
     @Synchronized
+    fun clearSuppression(side: String, itemName: String) {
+        entrySuppressedUntilMs.remove(keyFor(side, itemName))
+    }
+
+    @Synchronized
     fun isCancelSuppressed(side: String, itemName: String, nowMs: Long = clockMs()): Boolean {
         val key = keyFor(side, itemName)
         val until = suppressedUntilMs[key] ?: return false

@@ -159,7 +159,6 @@ class LiveClaimCancelAndUxTest {
             rawTitle = "BUY Tarantula Silk",
             lore = listOf("Filled: 52/52 100%!", "You have 52 items to claim!"),
             hasClaimable = true,
-            unclaimedItems = 52,
         )
         val invSilk = CapturedSlot(60, 24, true, "minecraft:string", 52, "Tarantula Silk", emptyList())
 
@@ -196,11 +195,12 @@ class LiveClaimCancelAndUxTest {
         assertEquals(0, claim.button)
         assertTrue(engine.isUrgentFillPending())
 
-        // Inventory delta arrives after 400ms? Still paced by 1,100ms escrow delay; at 1,200ms resolves immediately & sells!
+        // Items arrive in inventory + [Bazaar] Claimed chat arrives; still paced by 1,100ms escrow delay!
         silkCount = 52
+        engine.onChatMessage("[Bazaar] Claimed 52x Tarantula Silk worth 5,200,000 coins bought for 100,000 each!")
         nowMs += 400L
         assertEquals(AutomationAction.None, engine.tick(ordersEmpty.copy(activeOrders = emptyList(), playerInventorySlots = listOf(invSilk)), false))
-        nowMs += 800L // total 1,200ms (> 1,100ms escrow delay, < 1,500ms Sacks timeout)
+        nowMs += 800L // total 1,200ms (> 1,100ms escrow delay)
         val sellClick = engine.tick(ordersEmpty.copy(activeOrders = emptyList(), playerInventorySlots = listOf(invSilk)), false) as AutomationAction.ClickSlot
         assertEquals(60, sellClick.slotIndex)
         assertFalse(engine.isUrgentFillPending())
@@ -209,8 +209,8 @@ class LiveClaimCancelAndUxTest {
     @Test
     fun `escrow pacing enforces at least 1100ms between claim and cancel clicks even with 50ms speed`() {
         val ordersBase = BazaarScreenClassifier.classify(manageOrdersDump(45, loadedManageOrdersSlots(45)))
-        val filledA = ActiveOrderEntry(10, "BUY", "Enchanted Wheat", 64, 64, 100.0, true, "BUY Enchanted Wheat", listOf("Filled: 64/64", "You have 64 items to claim!"), hasClaimable = true, unclaimedItems = 64)
-        val filledB = ActiveOrderEntry(11, "BUY", "Enchanted Carrot", 64, 64, 100.0, true, "BUY Enchanted Carrot", listOf("Filled: 64/64", "You have 64 items to claim!"), hasClaimable = true, unclaimedItems = 64)
+        val filledA = ActiveOrderEntry(10, "BUY", "Enchanted Wheat", 64, 64, 100.0, true, "BUY Enchanted Wheat", listOf("Filled: 64/64", "You have 64 items to claim!"), hasClaimable = true)
+        val filledB = ActiveOrderEntry(11, "BUY", "Enchanted Carrot", 64, 64, 100.0, true, "BUY Enchanted Carrot", listOf("Filled: 64/64", "You have 64 items to claim!"), hasClaimable = true)
 
         var nowMs = 1_000L
         val engine = BazaarAutomationEngine(clockMs = { nowMs }, actionDelayMsProvider = { 50L })
@@ -231,52 +231,44 @@ class LiveClaimCancelAndUxTest {
     }
 
     @Test
-    fun `Sacks verification waits 1500ms at zero inventory delta before skipping as Sacks`() {
+    fun `claimed items not present in inventory are never queued for sale`() {
         val ordersBase = BazaarScreenClassifier.classify(manageOrdersDump(45, loadedManageOrdersSlots(45)))
-        val filledBuy = ActiveOrderEntry(19, "BUY", "Wheat", 64, 64, 10.0, true, "BUY Wheat", listOf("Filled: 64/64 100%!", "You have 64 items to claim!"), hasClaimable = true, unclaimedItems = 64)
-        val notes = mutableListOf<String>()
+        val filledBuy = ActiveOrderEntry(19, "BUY", "Wheat", 64, 64, 10.0, true, "BUY Wheat", listOf("Filled: 64/64 100%!", "You have 64 items to claim!"), hasClaimable = true)
         var nowMs = 1_000L
         val engine = BazaarAutomationEngine(
             clockMs = { nowMs },
             actionDelayMsProvider = { 50L },
             inventoryItemCountProvider = { 0 },
-            onNotification = { _, msg -> notes.add(msg) },
         )
 
         engine.startAutoFlipPortfolio { emptyList() }
         engine.tick(null, false)
         nowMs += 100L
         assertEquals(19, (engine.tick(ordersBase.copy(activeOrders = listOf(filledBuy)), false) as AutomationAction.ClickSlot).slotIndex)
+        engine.onChatMessage("[Bazaar] Claimed 64x Wheat worth 640.0 coins bought for 10.0 each!")
 
-        // At +1,200ms (past 1.1s escrow delay, BEFORE 1.5s Sacks window) -> still waiting, NO Sacks warning yet!
         nowMs += 1_200L
         assertEquals(AutomationAction.None, engine.tick(ordersBase.copy(activeOrders = emptyList()), false))
-        assertTrue(notes.none { it.contains("Sacks") })
-
-        // At +1,600ms (past 1.5s Sacks window) -> cleanly logs Sacks skip!
-        nowMs += 400L
-        assertEquals(AutomationAction.None, engine.tick(ordersBase.copy(activeOrders = emptyList()), false))
-        assertTrue(notes.any { it.contains("Sacks") })
+        assertFalse(engine.lastMessage.contains("Auto-flip sell"), "Must not queue sell when item is absent from inventory: ${engine.lastMessage}")
     }
 
     @Test
-    fun `server lag and escrow chat messages trigger 5s backoff without aborting`() {
-        val messages = listOf(
-            "§cThe server is too laggy to use the Bazaar right now!",
-            "§cEscrow refunded 10,000 coins for your cancelled order!",
-        )
-        for (msg in messages) {
-            var nowMs = 1_000L
-            val engine = BazaarAutomationEngine(clockMs = { nowMs }, actionDelayMsProvider = { 50L })
-            engine.startManageOrders()
-            engine.onChatMessage(msg)
-            assertTrue(engine.isRunning())
-            assertFalse(engine.isPaused())
-            assertTrue(engine.status().cooldownRemainingSec in 4..5)
-            assertEquals(AutomationAction.None, engine.tick(null, false))
-            nowMs += 5_100L
-            assertTrue(engine.tick(null, false) is AutomationAction.SendCommand)
-        }
+    fun `progress and escrow chat messages do nothing while Bazaar cooldown chat backs off cleanly`() {
+        var nowMs = 1_000L
+        val engine = BazaarAutomationEngine(clockMs = { nowMs }, actionDelayMsProvider = { 50L })
+        engine.startManageOrders()
+        engine.onChatMessage("[Bazaar] Putting goods in escrow...")
+        engine.onChatMessage("[Bazaar] Submitting buy order...")
+        assertEquals(0, engine.status().cooldownRemainingSec)
+        assertTrue(engine.tick(null, false) is AutomationAction.SendCommand)
+
+        engine.onChatMessage("[Bazaar] Placing orders is on cooldown for up to 1 minute!")
+        assertTrue(engine.isRunning())
+        assertFalse(engine.isPaused())
+        assertTrue(engine.status().cooldownRemainingSec >= 60)
+        assertEquals(AutomationAction.None, engine.tick(null, false))
+        nowMs += 62_100L
+        assertEquals(0, engine.status().cooldownRemainingSec)
     }
 
     @Test

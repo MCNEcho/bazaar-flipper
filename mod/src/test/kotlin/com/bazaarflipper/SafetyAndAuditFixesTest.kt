@@ -331,7 +331,7 @@ class SafetyAndAuditFixesTest {
         assertNull(engine.startBuyOrder("Wheat", 10, 100.0))
 
         // And stop() also clears any active daily-limit chat latch cleanly
-        engine.onChatMessage("You reached your daily Bazaar limit!")
+        engine.onChatMessage("[Bazaar] You reached your daily Bazaar limit!")
         assertTrue(engine.status().dailyLimitPaused)
         engine.stop("Manual restart")
         assertFalse(engine.status().dailyLimitPaused)
@@ -340,7 +340,6 @@ class SafetyAndAuditFixesTest {
     @Test
     fun `6 lagged Manage Orders menu does not double-count filled sale profit stats`() {
         val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
-        // 100 * 500 * (1 - 0.0125) = 49,375.0 coins to claim (055051/159 lore format)
         val filledSell = ActiveOrderEntry(
             slotIndex = 19,
             side = "SELL",
@@ -358,7 +357,6 @@ class SafetyAndAuditFixesTest {
                 "Click to claim!",
             ),
             hasClaimable = true,
-            unclaimedCoins = 49_375.0,
         )
 
         var nowMs = 1_000L
@@ -370,10 +368,10 @@ class SafetyAndAuditFixesTest {
             clockMs = { nowMs },
             actionDelayMsProvider = { 50L },
             taxRateProvider = { 0.0125 },
-            onOrderFilledOrFlipped = { side, name, qty, price ->
+            onOrderClaimed = { side, name, qty, totalCoins, unitPrice ->
                 if (side == "SELL") {
                     recordedQtyTotal += qty
-                    ledger.recordSellFill(name, qty, price, 0.0125, nowMs)
+                    ledger.recordSellFillNetProceeds(name, qty, totalCoins, unitPrice, 0.0125, nowMs)
                 }
             },
         )
@@ -382,7 +380,7 @@ class SafetyAndAuditFixesTest {
         engine.tick(null, false)
 
         // Simulate 3 lagged ticks where the exact same 100-item filled SELL order stays on screen!
-        // Because unclaimed total has not dropped yet, nothing is recorded while lagging, and retry clicks are allowed.
+        // Because claims are recorded ONLY from [Bazaar] Claimed chat, lag clicks record 0!
         repeat(3) {
             nowMs += 1_200L
             val click = engine.tick(ordersBase.copy(activeOrders = listOf(filledSell)), false) as AutomationAction.ClickSlot
@@ -390,21 +388,14 @@ class SafetyAndAuditFixesTest {
         }
         assertEquals(0, recordedQtyTotal)
 
-        // Once loaded Manage Orders confirms the order is gone -> records 100 ONCE, NOT 300!
+        // Server processes claim and sends ONE [Bazaar] Claimed chat line -> records 100 ONCE, NOT 300!
+        engine.onChatMessage("[Bazaar] Claimed 49,375.0 coins from selling 100x Enchanted Wheat at 500.0 each!")
         nowMs += 1_200L
         engine.tick(ordersBase.copy(activeOrders = emptyList()), false)
         assertEquals(100, recordedQtyTotal)
         assertEquals(1, ledger.snapshot().tradeCount)
+        assertEquals(9_375.0, ledger.snapshot().sessionRealizedProfit, 1e-4)
         assertEquals(200L, ledger.positionFor("Enchanted Wheat")!!.quantity)
-
-        // A genuinely new finished 100-item SELL order records cleanly with no lingering history!
-        nowMs += 3_500L
-        val secondClick = engine.tick(ordersBase.copy(activeOrders = listOf(filledSell)), false) as AutomationAction.ClickSlot
-        assertEquals(19, secondClick.slotIndex)
-        nowMs += 1_200L
-        engine.tick(ordersBase.copy(activeOrders = emptyList()), false)
-        assertEquals(200, recordedQtyTotal)
-        assertEquals(2, ledger.snapshot().tradeCount)
     }
 
     @Test

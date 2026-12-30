@@ -157,7 +157,6 @@ data class ModConfig(
     val cancelSuppressSec: Long = 30L,
     val actionDelayMs: Long = 350L,
     val thinkPauseEnabled: Boolean = true,
-    val useFlipOrderOnFullFill: Boolean = false,
     val dailyBazaarLimitCoins: Double = 15_000_000_000.0,
     val maxRelistLossPercent: Double = 5.0,
     val maxActiveOrdersPerItem: Int = 1,

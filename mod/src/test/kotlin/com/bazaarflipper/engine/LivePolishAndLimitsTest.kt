@@ -103,7 +103,6 @@ class LivePolishAndLimitsTest {
             rawTitle = "BUY Enchanted Wheat",
             lore = listOf("Filled: 10/10 100%!", "You have 10 items to claim!"),
             hasClaimable = true,
-            unclaimedItems = 10,
         )
         val invWheat = CapturedSlot(
             slotIndex = 60,
@@ -117,28 +116,32 @@ class LivePolishAndLimitsTest {
 
         val ledger = RealizedProfitLedger(clockMs = { 10_000L })
         var nowMs = 1_000L
+        var invCount = 0
         val engine = BazaarAutomationEngine(
             clockMs = { nowMs },
             actionDelayMsProvider = { 50L },
             livePurseProvider = { 50_000_000.0 },
+            inventoryItemCountProvider = { name -> if (name == "Enchanted Wheat") invCount else 0 },
             onTradeVolumeRecorded = { ledger.recordTradeVolume(it, nowMs) },
-            onOrderFilledOrFlipped = { side, name, qty, price ->
-                if (side == "BUY") ledger.recordBuyFill(name, qty, price, nowMs, countDailyVolume = false)
-                else ledger.recordSellFill(name, qty, price, 0.0125, nowMs, countDailyVolume = false)
+            onOrderClaimed = { side, name, qty, totalCoins, unitPrice ->
+                if (side == "BUY") ledger.recordBuyFillWithTotalCoins(name, qty, totalCoins, nowMs, countDailyVolume = false)
+                else ledger.recordSellFillNetProceeds(name, qty, totalCoins, unitPrice, 0.0125, nowMs, countDailyVolume = false)
             },
         )
 
         engine.startAutoFlipPortfolio { emptyList() }
         assertEquals("bz", (engine.tick(null, false) as AutomationAction.SendCommand).command)
 
-        // Default useFlipOrderOnFullFill=false MUST Left-click (button=0), NEVER Right-click Flip Order!
+        // Left-click (button=0) claims filled BUY directly!
         nowMs += 100L
         val claimClick = engine.tick(ordersBase.copy(activeOrders = listOf(filledBuy)), false) as AutomationAction.ClickSlot
         assertEquals(19, claimClick.slotIndex)
         assertEquals(0, claimClick.button)
         assertFalse(claimClick.shift)
 
-        // No inventory item yet on MANAGE_ORDERS -> clicks Go Back (30) to Bazaar (past 1.1s escrow delay)
+        // Items arrive in inventory + [Bazaar] Claimed chat arrives -> clicks Go Back (30) to Bazaar!
+        invCount = 10
+        engine.onChatMessage("[Bazaar] Claimed 10x Enchanted Wheat worth 4,000.0 coins bought for 400.0 each!")
         nowMs += 1_200L
         val goBack = engine.tick(ordersBase.copy(activeOrders = emptyList(), playerInventorySlots = emptyList()), false) as AutomationAction.ClickSlot
         assertEquals(30, goBack.slotIndex)
@@ -194,7 +197,7 @@ class LivePolishAndLimitsTest {
         )
 
         assertNull(engine.startBuyOrder("Wheat", 10, confirmBuy.confirmUnitPrice!!))
-        engine.onChatMessage("You are placing orders too fast! Please wait 1 minute.")
+        engine.onChatMessage("[Bazaar] Placing orders is on cooldown for up to 1 minute!")
         val st = engine.status()
         assertTrue(st.cooldownRemainingSec >= 60, "Expected >=60s cooldown, got ${st.cooldownRemainingSec}s")
 

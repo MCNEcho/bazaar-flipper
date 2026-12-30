@@ -123,7 +123,6 @@ object BazaarClientController {
         confirmTolerancePercentProvider = { BazaarFlipperClient.config.confirmPriceTolerancePercent },
         minOrderAgeBeforeCancelSecProvider = { PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, cachedLivePurse).minOrderAgeBeforeCancelSec },
         outbidRelistCooldownSecProvider = { PurseOptimizer.optimizeForPurse(BazaarFlipperClient.config, cachedLivePurse).outbidRelistCooldownSec },
-        useFlipOrderOnFullFillProvider = { BazaarFlipperClient.config.useFlipOrderOnFullFill },
         thinkPauseEnabledProvider = { BazaarFlipperClient.config.thinkPauseEnabled },
         thinkPauseRangeMsProvider = {
             val s = BazaarFlipperClient.config.flipSpeed
@@ -183,11 +182,18 @@ object BazaarClientController {
             profitLedger.revertTradeVolume(coins)
             saveLedgerQuietly()
         },
-        onOrderFilledOrFlipped = { side, itemName, qty, unitPrice ->
+        onOrderClaimed = { side, itemName, qty, totalCoins, unitPrice ->
             if (side.equals("BUY", ignoreCase = true)) {
-                profitLedger.recordBuyFill(itemName, qty, unitPrice, countDailyVolume = false)
+                profitLedger.recordBuyFillWithTotalCoins(itemName, qty, totalCoins, countDailyVolume = false)
             } else {
-                profitLedger.recordSellFill(itemName, qty, unitPrice, BazaarFlipperClient.config.effectiveTaxRate, countDailyVolume = false)
+                profitLedger.recordSellFillNetProceeds(
+                    itemName = itemName,
+                    quantity = qty,
+                    netProceedsCoins = totalCoins,
+                    grossUnitPrice = unitPrice,
+                    taxRate = BazaarFlipperClient.config.effectiveTaxRate,
+                    countDailyVolume = false,
+                )
             }
             saveLedgerQuietly()
             recomputeAnalysis()
@@ -429,15 +435,7 @@ object BazaarClientController {
         ClientReceiveMessageEvents.GAME.register { message, overlay ->
             if (!overlay) {
                 val text = TextSanitizer.vanillaChatText(message.string)
-                if (ServerSafetyDetector.isPlayerChatMessage(text)) {
-                    return@register
-                }
-                if (ServerSafetyDetector.detectPauseReason(text) != null ||
-                    text.contains("Bazaar", ignoreCase = true) ||
-                    text.contains("order", ignoreCase = true) ||
-                    text.contains("offer", ignoreCase = true) ||
-                    text.contains("cooldown", ignoreCase = true)
-                ) {
+                if (BazaarChatParser.shouldForwardToEngine(text)) {
                     ModTelemetry.info("chat", text)
                     automation.onChatMessage(text)
                 }
@@ -1060,7 +1058,7 @@ object BazaarClientController {
             val dump = ScreenCaptureController.snapshotContainerDump(screen, player)
             val parsed = BazaarScreenClassifier.classify(dump)
             classified = parsed
-            if (parsed.kind == BazaarScreenKind.MANAGE_ORDERS) {
+            if (parsed.kind == BazaarScreenKind.MANAGE_ORDERS && parsed.isManageOrdersLoaded) {
                 automation.updateActiveOrdersCount(parsed.activeOrders.size)
             }
             if (parsed.kind != BazaarScreenKind.NON_BAZAAR) {

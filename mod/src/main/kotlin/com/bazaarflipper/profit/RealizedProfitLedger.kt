@@ -141,24 +141,35 @@ class RealizedProfitLedger(
         countDailyVolume: Boolean = true,
     ) {
         if (quantity <= 0 || !unitPrice.isFinite() || unitPrice <= 0.0) return
+        recordBuyFillWithTotalCoins(itemName, quantity, unitPrice * quantity.toDouble(), nowMs, countDailyVolume)
+    }
+
+    @Synchronized
+    fun recordBuyFillWithTotalCoins(
+        itemName: String,
+        quantity: Int,
+        totalCoins: Double,
+        nowMs: Long = clockMs(),
+        countDailyVolume: Boolean = true,
+    ) {
+        if (quantity <= 0 || !totalCoins.isFinite() || totalCoins <= 0.0) return
         rollDailyWindowIfNeeded(nowMs)
         val itemId = GuiBazaarMarketSource.normalizeItemId(itemName)
         if (itemId.isEmpty()) return
 
-        val fillCost = unitPrice * quantity.toDouble()
         val existing = positions[itemId]
         positions[itemId] = if (existing == null) {
-            PositionCost(displayName = itemName.trim(), quantity = quantity.toLong(), totalCostCoins = fillCost)
+            PositionCost(displayName = itemName.trim(), quantity = quantity.toLong(), totalCostCoins = totalCoins)
         } else {
             PositionCost(
                 displayName = existing.displayName.ifEmpty { itemName.trim() },
                 quantity = existing.quantity + quantity.toLong(),
-                totalCostCoins = existing.totalCostCoins + fillCost,
+                totalCostCoins = existing.totalCostCoins + totalCoins,
             )
         }
         if (countDailyVolume) {
-            dailyVolumeUsedCoins += fillCost
-            sessionDailyVolumeCoins += fillCost
+            dailyVolumeUsedCoins += totalCoins
+            sessionDailyVolumeCoins += totalCoins
         }
     }
 
@@ -173,12 +184,46 @@ class RealizedProfitLedger(
     ): RealizedTrade? {
         if (quantity <= 0 || !unitPrice.isFinite() || unitPrice <= 0.0) return null
         val safeTax = if (taxRate.isFinite()) taxRate.coerceIn(0.0, 1.0) else 0.0
+        val grossProceeds = unitPrice * quantity.toDouble()
+        return recordSellFillNetProceeds(
+            itemName = itemName,
+            quantity = quantity,
+            netProceedsCoins = grossProceeds * (1.0 - safeTax),
+            grossUnitPrice = unitPrice,
+            taxRate = safeTax,
+            nowMs = nowMs,
+            countDailyVolume = countDailyVolume,
+        )
+    }
+
+    /** Records a sell claim using the already-after-tax total coins reported in `[Bazaar] Claimed ...`. */
+    @Synchronized
+    fun recordSellFillNetProceeds(
+        itemName: String,
+        quantity: Int,
+        netProceedsCoins: Double,
+        grossUnitPrice: Double,
+        taxRate: Double = 0.0,
+        nowMs: Long = clockMs(),
+        countDailyVolume: Boolean = true,
+    ): RealizedTrade? {
+        if (quantity <= 0 || !netProceedsCoins.isFinite() || netProceedsCoins < 0.0) return null
+        val safeTax = if (taxRate.isFinite()) taxRate.coerceIn(0.0, 1.0) else 0.0
         rollDailyWindowIfNeeded(nowMs)
         val itemId = GuiBazaarMarketSource.normalizeItemId(itemName)
         if (itemId.isEmpty()) return null
 
-        val grossProceeds = unitPrice * quantity.toDouble()
-        val netProceeds = grossProceeds * (1.0 - safeTax)
+        val netProceeds = netProceedsCoins
+        val grossProceeds = if (grossUnitPrice.isFinite() && grossUnitPrice > 0.0) {
+            grossUnitPrice * quantity.toDouble()
+        } else {
+            netProceeds
+        }
+        val effectiveUnitPrice = if (grossUnitPrice.isFinite() && grossUnitPrice > 0.0) {
+            grossUnitPrice
+        } else {
+            netProceeds / quantity.toDouble()
+        }
         val existing = positions[itemId]
         val costBasis = if (existing != null && existing.quantity > 0L) {
             val qtyUsed = min(existing.quantity, quantity.toLong())
@@ -210,7 +255,7 @@ class RealizedProfitLedger(
             itemId = itemId,
             displayName = itemName.trim(),
             quantity = quantity,
-            sellUnitPrice = unitPrice,
+            sellUnitPrice = effectiveUnitPrice,
             taxRate = safeTax,
             netProceeds = netProceeds,
             costBasis = costBasis,
