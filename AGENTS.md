@@ -25,6 +25,15 @@ ICM workspace for building and iterating on a deployable Minecraft 26.3 Fabric B
 | asked for status | scan `stages/*/output/`, `runs/_index.md`, and any `check.md` | report what exists on disk |
 | verifying workspace integrity | run `python -I _tools/links.py` | zero broken links or inputs |
 
+## GitHub workflow
+
+All changes must be tracked and reviewed through GitHub before reaching `main`:
+
+1. **Open an Issue first** (`gh issue create`) describing the change, bug fix, or feature.
+2. **Work in a beta branch** — never commit directly to `main`. Branch from `beta` using `beta-<issue-number>-<short-slug>` (e.g. `beta-12-fix-claim-loop`).
+3. **Open a Pull Request into `beta`** (`gh pr create --base beta`) linking the issue (`Refs #<id>` or `Closes #<id>`) with a brief summary and verification results.
+4. **Release to `main` via PR** — once `beta` changes are tested and ready for a release, open a PR from `beta` into `main`, merge after approval, build the updated `.jar`, and publish a GitHub Release.
+
 ## The one rule
 
 Nothing moves to the next stage until the current checkpoint passes review.
