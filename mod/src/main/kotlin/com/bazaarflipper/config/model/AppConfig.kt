@@ -102,7 +102,7 @@ data class FilterConfig(
     val maxOrderBudgetCoins: Double = 50_000_000.0,
     val budgetFractionOfPurse: Double = 0.20,
     val pinnedItemScoreBoost: Double = 1.5,
-    val maxSpreadRatio: Double = 10.0,
+    val maxSpreadRatio: Double = 1.35,
     val minOrderCount: Int = 1,
     val applyUndercut: Boolean = true,
     val requireVerifiedBazaarCatalog: Boolean = true,
@@ -129,11 +129,11 @@ data class FilterConfig(
 @Serializable
 data class OrdersAndAutomationConfig(
     val bazaarNavigationMode: BazaarNavigationMode = BazaarNavigationMode.SEARCH_SIGN,
-    val maxActiveOrders: Int = 14,
+    val maxActiveOrders: Int = 8,
     val requireLivePurseForAutoBuy: Boolean = true,
     val confirmPriceTolerancePercent: Double = 10.0,
     val minOrderAgeBeforeCancelSec: Long = 300L,
-    val outbidRelistCooldownSec: Long = 20L,
+    val outbidRelistCooldownSec: Long = 45L,
     val orderCancelMinutesPerMillion: Double = 15.0,
     val cancelSuppressSec: Long = 30L,
     val actionDelayMs: Long = 350L,

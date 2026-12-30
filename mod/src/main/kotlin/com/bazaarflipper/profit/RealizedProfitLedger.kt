@@ -274,6 +274,81 @@ class RealizedProfitLedger(
         return trade
     }
 
+    /**
+     * Records an instant sell (`[Bazaar] Sold Nx Item for X coins!`) against an open flip position.
+     * If no tracked position exists for the item (e.g. player instant-sold unrelated farm drops),
+     * returns null without polluting trade history while still tracking daily volume when requested.
+     */
+    @Synchronized
+    fun recordInstantSell(
+        itemName: String,
+        quantity: Int,
+        totalCoins: Double,
+        nowMs: Long = clockMs(),
+        countDailyVolume: Boolean = true,
+    ): RealizedTrade? {
+        if (quantity <= 0 || !totalCoins.isFinite() || totalCoins < 0.0) return null
+        rollDailyWindowIfNeeded(nowMs)
+        val itemId = GuiBazaarMarketSource.normalizeItemId(itemName)
+        if (itemId.isEmpty()) return null
+        if (countDailyVolume) {
+            dailyVolumeUsedCoins += totalCoins
+            sessionDailyVolumeCoins += totalCoins
+        }
+        val existing = positions[itemId]
+        if (existing == null || existing.quantity <= 0L) {
+            return null
+        }
+        val matchedQty = min(existing.quantity, quantity.toLong())
+        val costBasis = existing.averageUnitCost * matchedQty.toDouble()
+        val remainingQty = existing.quantity - matchedQty
+        if (remainingQty <= 0L) {
+            positions.remove(itemId)
+        } else {
+            positions[itemId] = existing.copy(
+                quantity = remainingQty,
+                totalCostCoins = max(0.0, existing.totalCostCoins - costBasis),
+            )
+        }
+        val matchedNet = totalCoins * (matchedQty.toDouble() / quantity.toDouble())
+        val realized = matchedNet - costBasis
+        val trade = RealizedTrade(
+            timestampEpochMs = nowMs,
+            itemId = itemId,
+            displayName = itemName.trim(),
+            quantity = matchedQty.toInt(),
+            sellUnitPrice = totalCoins / quantity.toDouble(),
+            taxRate = 0.0,
+            netProceeds = matchedNet,
+            costBasis = costBasis,
+            realizedProfit = realized,
+        )
+        trades.add(trade)
+        if (trades.size > MAX_STORED_TRADES) {
+            trades.removeAt(0)
+        }
+        sessionRealizedProfit += realized
+        allTimeRealizedProfit += realized
+        return trade
+    }
+
+    @Synchronized
+    fun clearPosition(itemName: String): Boolean {
+        val itemId = GuiBazaarMarketSource.normalizeItemId(itemName)
+        if (itemId.isEmpty()) return false
+        return positions.remove(itemId) != null
+    }
+
+    @Synchronized
+    fun clearAllPositions(): Int {
+        val removed = positions.size
+        positions.clear()
+        return removed
+    }
+
+    @Synchronized
+    fun openPositionCount(): Int = positions.count { it.value.quantity > 0L }
+
     @Synchronized
     fun realizedProfitPerHour(nowMs: Long = clockMs()): Double {
         val runSec = activeRunSeconds(nowMs)

@@ -88,8 +88,9 @@ object FlipScorer {
         freeInventorySlots: Int? = null,
         sessionSlowItemPenalties: Map<String, Double> = emptyMap(),
         marketPulses: Map<String, MarketPulse> = emptyMap(),
+        portfolioCapitalCoins: Double? = null,
     ): List<FlipCandidate> =
-        scoreSnapshot(snapshot, config, livePurse, freeInventorySlots, sessionSlowItemPenalties, marketPulses)
+        scoreSnapshot(snapshot, config, livePurse, freeInventorySlots, sessionSlowItemPenalties, marketPulses, portfolioCapitalCoins)
 
     fun scoreSnapshot(
         snapshot: MarketSnapshot,
@@ -98,8 +99,9 @@ object FlipScorer {
         freeInventorySlots: Int? = null,
         sessionSlowItemPenalties: Map<String, Double> = emptyMap(),
         marketPulses: Map<String, MarketPulse> = emptyMap(),
+        portfolioCapitalCoins: Double? = null,
     ): List<FlipCandidate> =
-        scoreQuotes(snapshot.quotes.values, config, livePurse, freeInventorySlots, sessionSlowItemPenalties, marketPulses)
+        scoreQuotes(snapshot.quotes.values, config, livePurse, freeInventorySlots, sessionSlowItemPenalties, marketPulses, portfolioCapitalCoins)
 
     fun scoreQuotes(
         quotes: Collection<BazaarQuote>,
@@ -108,12 +110,13 @@ object FlipScorer {
         freeInventorySlots: Int? = null,
         sessionSlowItemPenalties: Map<String, Double> = emptyMap(),
         marketPulses: Map<String, MarketPulse> = emptyMap(),
+        portfolioCapitalCoins: Double? = null,
     ): List<FlipCandidate> {
         if (config.maxResults <= 0) {
             return emptyList()
         }
         return quotes
-            .mapNotNull { evaluateQuote(it, config, livePurse, freeInventorySlots, sessionSlowItemPenalties, marketPulses) }
+            .mapNotNull { evaluateQuote(it, config, livePurse, freeInventorySlots, sessionSlowItemPenalties, marketPulses, portfolioCapitalCoins) }
             .let { list ->
                 val pinnedNorm = config.pinnedItems.map { GuiBazaarMarketSource.normalizeItemId(it) }.toSet()
                 FlipPresets.sortCandidates(list, config.sortBy, config.sortAscending, pinnedNorm)
@@ -128,6 +131,7 @@ object FlipScorer {
         freeInventorySlots: Int? = null,
         sessionSlowItemPenalties: Map<String, Double> = emptyMap(),
         marketPulses: Map<String, MarketPulse> = emptyMap(),
+        portfolioCapitalCoins: Double? = null,
     ): FlipAnalysis {
         val quotes = snapshot.quotes.values
         val passing = ArrayList<FlipCandidate>()
@@ -149,7 +153,7 @@ object FlipScorer {
         }
 
         for (quote in quotes) {
-            when (val outcome = evaluateDetailed(quote, config, livePurse, freeInventorySlots, sessionSlowItemPenalties, marketPulses)) {
+            when (val outcome = evaluateDetailed(quote, config, livePurse, freeInventorySlots, sessionSlowItemPenalties, marketPulses, portfolioCapitalCoins)) {
                 is EvaluationOutcome.Accepted -> {
                     if (outcome.candidate.volumeUnknown) {
                         unknownVolumeCount++
@@ -209,8 +213,9 @@ object FlipScorer {
         freeInventorySlots: Int? = null,
         sessionSlowItemPenalties: Map<String, Double> = emptyMap(),
         marketPulses: Map<String, MarketPulse> = emptyMap(),
+        portfolioCapitalCoins: Double? = null,
     ): FlipCandidate? =
-        when (val outcome = evaluateDetailed(quote, config, livePurse, freeInventorySlots, sessionSlowItemPenalties, marketPulses)) {
+        when (val outcome = evaluateDetailed(quote, config, livePurse, freeInventorySlots, sessionSlowItemPenalties, marketPulses, portfolioCapitalCoins)) {
             is EvaluationOutcome.Accepted -> outcome.candidate
             is EvaluationOutcome.Rejected -> null
         }
@@ -230,6 +235,7 @@ object FlipScorer {
         freeInventorySlots: Int?,
         sessionSlowItemPenalties: Map<String, Double>,
         marketPulses: Map<String, MarketPulse>,
+        portfolioCapitalCoins: Double?,
     ): EvaluationOutcome {
         val buyVolumePerHour = quote.buyVolumePerHour
         val sellVolumePerHour = quote.sellVolumePerHour
@@ -364,10 +370,24 @@ object FlipScorer {
         val spreadRatio = sellOfferPrice / buyOrderPrice
 
         val maxPurseFraction = min(config.budgetFractionOfPurse, config.maxSingleItemPursePercent / 100.0)
-        val effectiveOrderBudget = if (livePurse != null && livePurse.isFinite() && livePurse > 0.0) {
-            min(config.maxOrderBudgetCoins, livePurse * maxPurseFraction)
+        val validLivePurse = livePurse?.takeIf { it.isFinite() && it > 0.0 }
+        val validPortfolio = portfolioCapitalCoins?.takeIf { it.isFinite() && it > 0.0 }
+        // Size from total portfolio capital (purse + active orders + held inventory) so orders don't shrink
+        // geometrically as cash gets deployed, while still capping strictly by available live cash.
+        val sizingCapital = when {
+            validPortfolio != null && validLivePurse != null -> max(validPortfolio, validLivePurse)
+            validPortfolio != null -> validPortfolio
+            else -> validLivePurse
+        }
+        val targetOrderBudget = if (sizingCapital != null) {
+            min(config.maxOrderBudgetCoins, sizingCapital * maxPurseFraction)
         } else {
             config.maxOrderBudgetCoins
+        }
+        val effectiveOrderBudget = if (validLivePurse != null) {
+            min(targetOrderBudget, validLivePurse)
+        } else {
+            targetOrderBudget
         }
 
         // Scoring Engine v2 (near-top-of-book physics): compete only against active orders/units within 1% of the spread,
@@ -397,7 +417,12 @@ object FlipScorer {
         val realisticBuyRatePerHr: Double? = buyVolumePerHour?.let { if (it > 0.0) (it * buyCompShare) / buyWallFactor else 0.0 }
         val realisticSellRatePerHr: Double? = sellVolumePerHour?.let { if (it > 0.0) (it * sellCompShare) / sellWallFactor else 0.0 }
 
-        val maxOrderQtyLimit = config.orderSizeLimit.coerceIn(1, MAX_ORDER_QUANTITY).toDouble()
+        val itemMaxOrderQty = if (EssenceItems.isEssenceItem(quote.displayName, quote.itemId)) {
+            min(config.orderSizeLimit, EssenceItems.MAX_ORDER_QTY)
+        } else {
+            config.orderSizeLimit
+        }
+        val maxOrderQtyLimit = itemMaxOrderQty.coerceIn(1, MAX_ORDER_QUANTITY).toDouble()
         val budgetCap = if (entryBuyPrice > 0.0) floor(effectiveOrderBudget / entryBuyPrice) else 0.0
         val baseRecommendedQuantity = if (effectiveHourlyVolume != null && realisticBuyRatePerHr != null && realisticSellRatePerHr != null) {
             val volumeCap = max(1.0, floor(effectiveHourlyVolume * safeFillShare))
@@ -459,6 +484,14 @@ object FlipScorer {
             null
         }
 
+        // Cap the margin used for ranking so manipulated wide-spread dead walls (e.g. 100%+ paper spread)
+        // can never outrank genuinely liquid high-ticket flips like Recombobulator 3000 or Mithril Plate.
+        val scoredNetProfitPerUnit = if (entryBuyPrice > 0.0 && netProfitPerUnit.isFinite()) {
+            min(netProfitPerUnit, entryBuyPrice * 0.25)
+        } else {
+            netProfitPerUnit
+        }
+        val scoredOrderProfit = scoredNetProfitPerUnit * recommendedQuantity
         val estimatedProfitPerHour: Double? = if (
             realisticBuyRatePerHr != null &&
             realisticSellRatePerHr != null &&
@@ -466,10 +499,10 @@ object FlipScorer {
             roundTripMinutes.isFinite() &&
             roundTripMinutes > 0.0
         ) {
-            val liqBounded = netProfitPerUnit * min(realisticBuyRatePerHr, realisticSellRatePerHr)
+            val liqBounded = scoredNetProfitPerUnit * min(realisticBuyRatePerHr, realisticSellRatePerHr)
             // Account for real GUI clicks + outbid friction (+2.0 min per cycle) so tiny spam flips don't game hourly rate.
             val effectiveCycleHours = (roundTripMinutes + 2.0) / 60.0
-            val realizedCoinsPerSlotHour = estimatedTotalProfit / effectiveCycleHours
+            val realizedCoinsPerSlotHour = scoredOrderProfit / effectiveCycleHours
             min(liqBounded, realizedCoinsPerSlotHour * 1.5)
         } else {
             null
@@ -499,8 +532,8 @@ object FlipScorer {
             1.0
         }
         // Favor higher profit per order (e.g. Recombobulator-class flips) instead of tiny high-churn spam.
-        val orderProfitFactor = if (estimatedTotalProfit.isFinite() && estimatedTotalProfit > 0.0) {
-            (0.75 + 0.25 * ln1p(estimatedTotalProfit / 50_000.0)).coerceIn(0.75, 1.85)
+        val orderProfitFactor = if (scoredOrderProfit.isFinite() && scoredOrderProfit > 0.0) {
+            (0.75 + 0.25 * ln1p(scoredOrderProfit / 50_000.0)).coerceIn(0.75, 1.85)
         } else {
             0.75
         }
@@ -599,8 +632,8 @@ object FlipScorer {
         val effectiveMinOrderProfit = when {
             config.minEstimatedTotalProfitCoins.isFinite() && config.minEstimatedTotalProfitCoins > 0.0 ->
                 config.minEstimatedTotalProfitCoins
-            livePurse != null && livePurse.isFinite() && livePurse >= 5_000_000.0 ->
-                (livePurse * 0.0005).coerceAtMost(100_000.0)
+            sizingCapital != null && sizingCapital >= 5_000_000.0 ->
+                (sizingCapital * 0.0005).coerceAtMost(100_000.0)
             else -> 0.0
         }
         if (effectiveMinOrderProfit > 0.0 && (!estimatedTotalProfit.isFinite() || estimatedTotalProfit < effectiveMinOrderProfit)) {

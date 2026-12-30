@@ -227,7 +227,7 @@ class FlipScorerTest {
 
         val hardCappedUnknown = FlipScorer.evaluateQuote(
             quote(buyOrderPrice = 100.0, sellOfferPrice = 1_000.0, buyVolumePerHour = null, sellVolumePerHour = null),
-            cfg.copy(maxOrderBudgetCoins = 100_000_000.0),
+            cfg.copy(maxOrderBudgetCoins = 100_000_000.0, maxSpreadRatio = 20.0),
         )!!
         assertTrue(hardCappedUnknown.volumeUnknown)
         assertEquals(71_680, hardCappedUnknown.recommendedQuantity)
@@ -336,7 +336,7 @@ class FlipScorerTest {
 
     @Test
     fun `caps recommended quantity by budget, hourly volume fraction, and 71680 hard limit`() {
-        val baseCfg = ModConfig(minMarginCoins = 0.0, minMarginPercent = 0.0, minHourlyVolume = 1.0, minEstimatedProfitPerHour = 0.0, applyUndercut = false)
+        val baseCfg = ModConfig(minMarginCoins = 0.0, minMarginPercent = 0.0, minHourlyVolume = 1.0, minEstimatedProfitPerHour = 0.0, maxSpreadRatio = 10.0, applyUndercut = false)
 
         val budgetLimited = FlipScorer.evaluateQuote(
             quote(buyOrderPrice = 4_000.0, sellOfferPrice = 5_000.0, buyVolumePerHour = 10_000.0, sellVolumePerHour = 10_000.0),

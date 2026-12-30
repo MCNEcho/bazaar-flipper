@@ -1,9 +1,11 @@
 package com.bazaarflipper.client
 
 import com.bazaarflipper.config.BazaarNavigationMode
+import com.bazaarflipper.engine.EssenceItems
 import com.bazaarflipper.engine.FlipCandidate
 import com.bazaarflipper.engine.UnstackableItems
 import com.bazaarflipper.market.BazaarCatalogResolver
+import com.bazaarflipper.market.BazaarQuote
 import com.bazaarflipper.market.GardenMutations
 import com.bazaarflipper.market.GuiBazaarMarketSource
 import java.time.Instant
@@ -107,6 +109,7 @@ class BazaarAutomationEngine(
     private val navigationModeProvider: () -> BazaarNavigationMode = { BazaarNavigationMode.SEARCH_SIGN },
     private val routeIndex: BazaarRouteIndex = BazaarRouteIndex.defaultInstance(),
     private val livePurseProvider: () -> Double? = { null },
+    private val portfolioCapitalProvider: () -> Double? = { null },
     private val requireLivePurseProvider: () -> Boolean = { false },
     private val requireVerifiedBazaarCatalogProvider: () -> Boolean = { true },
     private val excludeGardenMutationsProvider: () -> Boolean = { true },
@@ -119,6 +122,7 @@ class BazaarAutomationEngine(
     private val orderCancelMinutesPerMillionProvider: () -> Double = { 15.0 },
     private val cancelSuppressSecProvider: () -> Long = { 30L },
     private val marketTopPriceProvider: (side: String, itemName: String) -> Double? = { _, _ -> null },
+    private val marketQuoteProvider: (itemName: String) -> BazaarQuote? = { null },
     private val heldSellItemProvider: () -> String? = { null },
     private val dailyLimitRemainingProvider: () -> Double = { Double.MAX_VALUE },
     private val taxRateProvider: () -> Double = { 0.0125 },
@@ -135,6 +139,8 @@ class BazaarAutomationEngine(
     private val onTradeVolumeRecorded: (Double) -> Unit = {},
     private val onTradeVolumeReverted: (Double) -> Unit = {},
     private val onOrderClaimed: ((side: String, itemName: String, quantity: Int, totalCoins: Double, unitPrice: Double) -> Unit)? = null,
+    private val onInstantSold: ((itemName: String, quantity: Int, totalCoins: Double) -> Unit)? = null,
+    private val onPositionCleared: ((itemName: String) -> Unit)? = null,
     val orderTracker: BazaarOrderTracker = BazaarOrderTracker(clockMs),
 ) {
     private data class PendingSellItem(
@@ -254,6 +260,8 @@ class BazaarAutomationEngine(
     private var pendingCancelConfirmation: PendingCancelConfirmation? = null
     private var pendingPartialClaimAndCancel: ActiveOrderEntry? = null
     private var pendingPartialClaimAtMs: Long = 0L
+    private var recentSellCancelAtMs: Long = 0L
+    private var recentSellCancelItemName: String? = null
     private var awaitingClaimCheck: AwaitingClaimCheck? = null
     private var relistAfterCancel: RelistRequest? = null
     private val activeOrderItemIds = LinkedHashSet<String>()
@@ -336,6 +344,26 @@ class BazaarAutomationEngine(
     fun isPaused(): Boolean = paused
 
     fun activeSellItemIds(): Set<String> = LinkedHashSet(activeSellItemIds)
+
+    fun activeBuyOrderCoins(): Double {
+        var sum = 0.0
+        for (slug in activeBuyItemIds) {
+            val coins = activeOrderCoinsByItem[slug] ?: 0.0
+            if (coins.isFinite() && coins > 0.0) {
+                sum += coins
+            }
+        }
+        return sum
+    }
+
+    private fun maxOrderQtyForItem(itemName: String, itemId: String? = null): Int {
+        val baseLimit = orderSizeLimitProvider().coerceIn(1, MAX_ORDER_QTY)
+        return if (EssenceItems.isEssenceItem(itemName, itemId)) {
+            min(baseLimit, EssenceItems.MAX_ORDER_QTY)
+        } else {
+            baseLimit
+        }
+    }
 
     fun isSellTemporarilyBlocked(itemName: String): Boolean {
         val now = clockMs()
@@ -421,7 +449,7 @@ class BazaarAutomationEngine(
         val sanitizedName = TextSanitizer.vanillaChatText(itemName)
         if (sanitizedName.isBlank()) return "Item name cannot be blank"
         if (quantity !in 1..MAX_ORDER_QTY) return "Quantity must be between 1 and $MAX_ORDER_QTY"
-        val maxQtyLimit = orderSizeLimitProvider().coerceIn(1, MAX_ORDER_QTY)
+        val maxQtyLimit = maxOrderQtyForItem(sanitizedName)
         if (quantity > maxQtyLimit) return "Quantity $quantity exceeds orderSizeLimit ($maxQtyLimit)"
         if (excludeGardenMutationsProvider() && GardenMutations.isGardenMutation(sanitizedName, sanitizedName)) {
             return "Refused Garden Mutation '$sanitizedName' (excludeGardenMutations enabled)"
@@ -564,6 +592,8 @@ class BazaarAutomationEngine(
         pendingCancelConfirmation = null
         pendingPartialClaimAndCancel = null
         pendingPartialClaimAtMs = 0L
+        recentSellCancelAtMs = 0L
+        recentSellCancelItemName = null
         awaitingClaimCheck = null
         relistAfterCancel = null
         stopLossHeldUntilMs.clear()
@@ -654,8 +684,17 @@ class BazaarAutomationEngine(
                 onOrderClaimed?.invoke("BUY", event.itemName, event.quantity, event.totalCoins, event.unitPrice)
                 val cleanName = TextSanitizer.vanillaChatText(event.itemName)
                 if ((mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) &&
-                    inventoryHasItem(cleanName)
+                    canSellItem(cleanName)
                 ) {
+                    enqueuePendingSell(cleanName, event.quantity, usePartialRightClick = false, highPriority = true)
+                } else if ((mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) &&
+                    !EssenceItems.isEssenceItem(cleanName)
+                ) {
+                    // Server inventory-slot packet can arrive a tick after [Bazaar] Cancelled! chat.
+                    // Queue it briefly and pause Manage Orders cancel scanning so we don't double-click the next cancel.
+                    recentSellCancelAtMs = now
+                    recentSellCancelItemName = cleanName
+                    orderTxnWaitUntilMs = maxOf(orderTxnWaitUntilMs, now + 350L)
                     enqueuePendingSell(cleanName, event.quantity, usePartialRightClick = false, highPriority = true)
                 }
                 return
@@ -670,6 +709,9 @@ class BazaarAutomationEngine(
                 return
             }
             is BazaarChatEvent.BuyCancelled -> {
+                if (event.refundCoins > 0.0) {
+                    onTradeVolumeReverted(event.refundCoins)
+                }
                 val pending = pendingCancelConfirmation?.takeIf { it.order.side.equals("BUY", ignoreCase = true) }
                 if (pending != null) {
                     pendingCancelConfirmation = null
@@ -685,6 +727,11 @@ class BazaarAutomationEngine(
                     it.order.side.equals("SELL", ignoreCase = true) &&
                         GuiBazaarMarketSource.normalizeItemId(it.order.itemName) == slug
                 }
+                val cancelledUnitPrice = pending?.order?.pricePerUnit
+                    ?: orderTracker.tracked("SELL", event.itemName)?.expectedPrice
+                if (cancelledUnitPrice != null && cancelledUnitPrice.isFinite() && cancelledUnitPrice > 0.0 && event.quantity > 0) {
+                    onTradeVolumeReverted(cancelledUnitPrice * event.quantity.toDouble())
+                }
                 if (pending != null) {
                     pendingCancelConfirmation = null
                     finalizeCancel(pending.order, pending.decision, now)
@@ -693,9 +740,26 @@ class BazaarAutomationEngine(
                 }
                 val cleanName = TextSanitizer.vanillaChatText(event.itemName)
                 if ((mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) &&
-                    inventoryHasItem(cleanName)
+                    canSellItem(cleanName)
                 ) {
                     enqueuePendingSell(cleanName, event.quantity, usePartialRightClick = false, highPriority = true)
+                } else if ((mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) &&
+                    !EssenceItems.isEssenceItem(cleanName)
+                ) {
+                    // Server inventory-slot packet can arrive a tick after [Bazaar] Cancelled! chat.
+                    // Queue it briefly and pause Manage Orders cancel scanning so we don't double-click the next cancel.
+                    recentSellCancelAtMs = now
+                    recentSellCancelItemName = cleanName
+                    orderTxnWaitUntilMs = maxOf(orderTxnWaitUntilMs, now + 350L)
+                    enqueuePendingSell(cleanName, event.quantity, usePartialRightClick = false, highPriority = true)
+                }
+                return
+            }
+            is BazaarChatEvent.InstantSold -> {
+                onInstantSold?.invoke(event.itemName, event.quantity, event.totalCoins)
+                val slug = GuiBazaarMarketSource.normalizeItemId(event.itemName)
+                if (EssenceItems.isEssenceItem(event.itemName) || !inventoryHasItem(event.itemName)) {
+                    pendingSellItems.removeAll { GuiBazaarMarketSource.normalizeItemId(it.itemName) == slug }
                 }
                 return
             }
@@ -893,6 +957,8 @@ class BazaarAutomationEngine(
         pendingCancelConfirmation = null
         pendingPartialClaimAndCancel = null
         pendingPartialClaimAtMs = 0L
+        recentSellCancelAtMs = 0L
+        recentSellCancelItemName = null
         awaitingClaimCheck = null
         relistAfterCancel = null
         confirmSellSuppressedUntilMs.clear()
@@ -1484,7 +1550,7 @@ class BazaarAutomationEngine(
                 if (!confirmPrice.isFinite() || confirmPrice <= 0.0) {
                     return handleConfirmFailure("BUY", "Confirm buy failsafe: invalid unit price $confirmPrice on ${screen.title}", now)
                 }
-                val maxQtyLimit = orderSizeLimitProvider().coerceIn(1, MAX_ORDER_QTY)
+                val maxQtyLimit = maxOrderQtyForItem(targetItemName)
                 if (targetQuantity > maxQtyLimit) {
                     return handleConfirmFailure("BUY", "Confirm buy failsafe: quantity $targetQuantity exceeds orderSizeLimit ($maxQtyLimit)", now)
                 }
@@ -1654,6 +1720,25 @@ class BazaarAutomationEngine(
             BazaarScreenKind.ITEM_DETAIL -> {
                 if (submitSent) {
                     return handleSubmittedScreenClosed(now, "Submitted sell offer: $targetItemName", screen)
+                }
+                val observedName = screen.itemName?.trim().orEmpty()
+                if (observedName.isNotEmpty()) {
+                    val obsSlug = GuiBazaarMarketSource.normalizeItemId(observedName)
+                    val targetSlug = GuiBazaarMarketSource.normalizeItemId(targetItemName)
+                    if (obsSlug.isNotEmpty() && targetSlug.isNotEmpty() && obsSlug != targetSlug && !targetSlug.startsWith(obsSlug)) {
+                        return screen.goBackSlot?.let { backSlot ->
+                            recordAction(now, AutomationAction.ClickSlot(screen.containerId, backSlot, reason = "Back from wrong item '$observedName'"))
+                        } ?: run {
+                            openedBzCommandSent = false
+                            recordAction(now, AutomationAction.CloseScreen)
+                        }
+                    }
+                }
+                if (screen.createSellOfferUnavailable && EssenceItems.isEssenceItem(targetItemName)) {
+                    val targetSlug = GuiBazaarMarketSource.normalizeItemId(targetItemName)
+                    pendingSellItems.removeAll { GuiBazaarMarketSource.normalizeItemId(it.itemName) == targetSlug }
+                    onPositionCleared?.invoke(targetItemName)
+                    return completeSubFlow("No $targetItemName available to sell", screen)
                 }
                 step = Step.SELL_PICK_PRICE
                 val button = if (activeSellPartialRightClick) 1 else 0
@@ -2093,11 +2178,43 @@ class BazaarAutomationEngine(
                     return completeSubFlow("No open buy orders remaining", screen)
                 }
 
-                // Check fast outbid relist (default 20s) and stale orders (default >= 300s).
+                // Wait briefly after a SellCancelled chat if the refunded physical item's inventory packet hasn't landed yet,
+                // preventing Manage Orders from opening and immediately abandoning the next order's cancel screen.
+                val recentCancelItem = recentSellCancelItemName
+                if (recentCancelItem != null) {
+                    if (inventoryHasItem(recentCancelItem) || now - recentSellCancelAtMs >= 650L) {
+                        recentSellCancelItemName = null
+                        recentSellCancelAtMs = 0L
+                    } else {
+                        lastProgressAtMs = now
+                        return AutomationAction.None
+                    }
+                }
+
+                // Check volume-aware outbid relist (default 45s) and stale orders (default >= 300s).
                 val staleData = marketDataStaleProvider()
                 for (entry in screen.activeOrders) {
                     if (orderTracker.isCancelSuppressed(entry.side, entry.itemName, now)) continue
                     val topPrice = if (staleData) null else marketTopPriceProvider(entry.side, entry.itemName)
+                    val freshQuote = if (staleData) null else marketQuoteProvider(entry.itemName)
+                    val outbidStatus = if (freshQuote != null) {
+                        val evalOrder = TrackedOrder(
+                            key = BazaarOrderTracker.keyFor(entry.side, entry.itemName),
+                            side = entry.side.uppercase(Locale.ROOT),
+                            itemName = entry.itemName,
+                            expectedPrice = entry.pricePerUnit ?: orderTracker.tracked(entry.side, entry.itemName)?.expectedPrice ?: 0.0,
+                            quantity = entry.orderAmount ?: 1,
+                            placedAtEpochMs = now,
+                        )
+                        OrderOutbidDetector.evaluate(evalOrder, freshQuote)
+                    } else {
+                        null
+                    }
+                    val sideHourlyVol = if (entry.side.equals("BUY", ignoreCase = true)) {
+                        freshQuote?.buyVolumePerHour
+                    } else {
+                        freshQuote?.sellVolumePerHour
+                    }
                     val decision = orderTracker.shouldCancel(
                         entry = entry,
                         marketTopPrice = topPrice,
@@ -2105,8 +2222,17 @@ class BazaarAutomationEngine(
                         minOrderAgeBeforeCancelSec = minOrderAgeBeforeCancelSecProvider(),
                         outbidRelistCooldownSec = outbidRelistCooldownSecProvider(),
                         orderCancelMinutesPerMillion = orderCancelMinutesPerMillionProvider(),
+                        outbidStatus = if (freshQuote != null) outbidStatus else null,
+                        sideHourlyVolume = sideHourlyVol,
+                        secondSellOfferPrice = freshQuote?.secondSellOfferPrice,
                     )
-                    if (decision != null) {
+                    // If we had a fresh full quote and OrderOutbidDetector saw NO outbid, never fall back to blind topPrice outbid.
+                    val effectiveDecision = if (decision == CancelDecision.OUTBID && freshQuote != null && outbidStatus == null) {
+                        null
+                    } else {
+                        decision
+                    }
+                    if (effectiveDecision != null) {
                         if (entry.hasClaimable) {
                             // Claim partial items/coins directly via Left-click FIRST, then cancel the remaining order!
                             awaitingClaimCheck = AwaitingClaimCheck(
@@ -2117,26 +2243,26 @@ class BazaarAutomationEngine(
                             )
                             pendingPartialClaimAndCancel = entry
                             pendingPartialClaimAtMs = now
-                            pendingCancelDecision = decision
+                            pendingCancelDecision = effectiveDecision
                             return recordOrderTxnAction(
                                 now,
                                 AutomationAction.ClickSlot(
                                     containerId = screen.containerId,
                                     slotIndex = entry.slotIndex,
                                     button = 0,
-                                    reason = "Claim partial ${entry.side} ${entry.itemName} before $decision cancel",
+                                    reason = "Claim partial ${entry.side} ${entry.itemName} before $effectiveDecision cancel",
                                 ),
                             )
                         }
                         pendingCancelOrder = entry
-                        pendingCancelDecision = decision
+                        pendingCancelDecision = effectiveDecision
                         step = Step.CANCEL_ORDER_OPTIONS
                         return recordAction(
                             now,
                             AutomationAction.ClickSlot(
                                 containerId = screen.containerId,
                                 slotIndex = entry.slotIndex,
-                                reason = "Open Order options to cancel ($decision) ${entry.side} ${entry.itemName}",
+                                reason = "Open Order options to cancel ($effectiveDecision) ${entry.side} ${entry.itemName}",
                             ),
                         )
                     }
@@ -2177,6 +2303,13 @@ class BazaarAutomationEngine(
         }
     }
 
+    private fun canSellItem(itemName: String): Boolean {
+        val cleanName = TextSanitizer.vanillaChatText(itemName)
+        if (cleanName.isBlank()) return false
+        if (EssenceItems.isEssenceItem(cleanName)) return true
+        return inventoryHasItem(cleanName)
+    }
+
     private fun inventoryHasItem(itemName: String): Boolean {
         val cleanName = TextSanitizer.vanillaChatText(itemName)
         if (cleanName.isBlank()) return false
@@ -2211,7 +2344,7 @@ class BazaarAutomationEngine(
             )
         } else if ((mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) &&
             order.side.equals("SELL", ignoreCase = true) &&
-            inventoryHasItem(order.itemName)
+            canSellItem(order.itemName)
         ) {
             val unsoldQty = ((order.orderAmount ?: 1) - (order.filledAmount ?: 0)).coerceAtLeast(1)
             enqueuePendingSell(order.itemName, unsoldQty, usePartialRightClick = false, highPriority = true)
@@ -2288,6 +2421,33 @@ class BazaarAutomationEngine(
         return true
     }
 
+    private fun effectiveExposureCapital(livePurse: Double?): Double? {
+        val validPurse = livePurse?.takeIf { it.isFinite() && it > 0.0 }
+        val validPortfolio = portfolioCapitalProvider()?.takeIf { it.isFinite() && it > 0.0 }
+        return when {
+            validPortfolio != null && validPurse != null -> maxOf(validPortfolio, validPurse)
+            validPortfolio != null -> validPortfolio
+            else -> validPurse
+        }
+    }
+
+    /**
+     * Protects Sell Offers from thin level-1 bait undercuts (e.g. a 1-5 item dump >=8% below level 2):
+     * returns `(secondSellOfferPrice - 0.1)` so we list cleanly under the real level-2 wall via Custom Price
+     * instead of dumping our margin into the bait.
+     */
+    private fun computeSafeSellCustomPrice(quote: BazaarQuote?): Double? {
+        if (quote == null) return null
+        val topSell = quote.sellOfferPrice
+        val secondSell = quote.secondSellOfferPrice ?: return null
+        if (!topSell.isFinite() || topSell <= 0.0 || !secondSell.isFinite() || secondSell <= topSell) return null
+        if (topSell >= secondSell * 0.92) return null
+        val topUnits = quote.topSellLevelUnits ?: return null
+        val thinThreshold = maxOf(5L, ((quote.sellVolumePerHour ?: 0.0) * 0.03).toLong())
+        if (topUnits > thinThreshold) return null
+        return (secondSell - 0.1).coerceAtLeast(0.1)
+    }
+
     private fun checkSingleItemExposure(itemName: String, newOrderCost: Double, livePurse: Double?): String? {
         val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
         val maxPerItem = maxActiveOrdersPerItemProvider().coerceAtLeast(1)
@@ -2302,12 +2462,13 @@ class BazaarAutomationEngine(
         if (activeCount >= maxPerItem) {
             return "Single-item cap: $activeCount/$maxPerItem active orders for $itemName"
         }
-        if (livePurse != null && livePurse.isFinite() && livePurse > 0.0 && newOrderCost > 0.0) {
+        val exposureCapBase = effectiveExposureCapital(livePurse)
+        if (exposureCapBase != null && newOrderCost > 0.0) {
             val maxPct = maxSingleItemPursePercentProvider().coerceIn(5.0, 100.0)
-            val maxCoins = livePurse * (maxPct / 100.0)
+            val maxCoins = exposureCapBase * (maxPct / 100.0)
             val existingCoins = activeOrderCoinsByItem[slug] ?: 0.0
             if (existingCoins + newOrderCost > maxCoins) {
-                return "Single-item exposure cap: ${itemName} exceeds ${maxPct}% of purse"
+                return "Single-item exposure cap: ${itemName} exceeds ${maxPct}% of portfolio"
             }
         }
         return null
@@ -2325,7 +2486,7 @@ class BazaarAutomationEngine(
 
     private fun hasActionableInventorySell(now: Long): Boolean {
         if (pendingSellItems.any {
-                inventoryHasItem(it.itemName) && !isStopLossHeld(it.itemName, now) && !isConfirmSellSuppressed(it.itemName, now)
+                canSellItem(it.itemName) && !isStopLossHeld(it.itemName, now) && !isConfirmSellSuppressed(it.itemName, now)
             }
         ) {
             return true
@@ -2342,7 +2503,7 @@ class BazaarAutomationEngine(
         val count = pendingSellItems.size
         repeat(count) {
             val item = pendingSellItems.removeFirst()
-            if (!inventoryHasItem(item.itemName)) {
+            if (!canSellItem(item.itemName)) {
                 // Item is not actually in inventory -> drop instead of queueing a phantom sell.
                 return@repeat
             }
@@ -2373,10 +2534,11 @@ class BazaarAutomationEngine(
     private fun tryStartNextInventorySell(now: Long, currentScreen: ClassifiedBazaarScreen?): AutomationAction? {
         val staleData = marketDataStaleProvider()
         pollNextActionablePendingSell(now)?.let { pending ->
+            val safeSellPrice = if (staleData) null else computeSafeSellCustomPrice(marketQuoteProvider(pending.itemName))
             targetItemName = pending.itemName
             targetQuantity = pending.quantity
-            targetCustomPrice = null
-            expectedReferencePrice = if (staleData) {
+            targetCustomPrice = safeSellPrice
+            expectedReferencePrice = safeSellPrice ?: if (staleData) {
                 null
             } else {
                 marketTopPriceProvider("SELL", pending.itemName)
@@ -2426,13 +2588,15 @@ class BazaarAutomationEngine(
             val alreadySelling = heldSlug in activeSellItemIds
             val heldByStopLoss = isStopLossHeld(heldItem, now)
             val suppressedSell = isConfirmSellSuppressed(heldItem, now)
+            val safeSellPrice = if (staleData) null else computeSafeSellCustomPrice(marketQuoteProvider(heldItem))
             val topSell = if (staleData) null else marketTopPriceProvider("SELL", heldItem)?.takeIf { it > 0.0 }
-            val allowedByStopLoss = topSell == null || checkStopLoss(heldItem, (topSell - 0.1).coerceAtLeast(0.1), now)
+            val effectiveTargetSell = safeSellPrice ?: topSell?.let { (it - 0.1).coerceAtLeast(0.1) }
+            val allowedByStopLoss = effectiveTargetSell == null || checkStopLoss(heldItem, effectiveTargetSell, now)
             if (!alreadySelling && !heldByStopLoss && !suppressedSell && allowedByStopLoss) {
                 targetItemName = TextSanitizer.vanillaChatText(heldItem)
                 targetQuantity = 0
-                targetCustomPrice = null
-                expectedReferencePrice = topSell?.let { (it - 0.1).coerceAtLeast(0.1) }
+                targetCustomPrice = safeSellPrice
+                expectedReferencePrice = effectiveTargetSell
                 activeSellPartialRightClick = false
                 prepareNavigation()
                 autoNextMode = AutomationMode.SELL_OFFER
@@ -2451,6 +2615,18 @@ class BazaarAutomationEngine(
                                 invSlot.slotIndex,
                                 button = 0,
                                 reason = "Click $targetItemName in inventory to sell",
+                            ),
+                        )
+                    }
+                    if (currentScreen.kind == BazaarScreenKind.MANAGE_ORDERS && currentScreen.goBackSlot != null) {
+                        step = Step.ITEM_OPEN_SELL
+                        return recordAction(
+                            now,
+                            AutomationAction.ClickSlot(
+                                currentScreen.containerId,
+                                currentScreen.goBackSlot,
+                                button = 0,
+                                reason = "Go back to Bazaar to sell $targetItemName",
                             ),
                         )
                     }
@@ -2482,7 +2658,7 @@ class BazaarAutomationEngine(
         }
 
         val effectiveBudget = livePurse?.let { min(maxOrderBudgetProvider(), it) } ?: maxOrderBudgetProvider()
-        val maxQtyLimit = orderSizeLimitProvider().coerceIn(1, MAX_ORDER_QTY)
+        val exposureCapital = effectiveExposureCapital(livePurse)
         val maxPrice = maxPricePerItemProvider().takeIf { it.isFinite() && it > 0.0 }
         val excludedIds = LinkedHashSet<String>(activeOrderItemIds)
         for (pending in pendingSellItems) {
@@ -2491,16 +2667,17 @@ class BazaarAutomationEngine(
         val next = autoPortfolioProvider?.invoke(excludedIds)?.firstOrNull { candidate ->
             if (!itemQuoteFreshProvider(candidate.displayName)) return@firstOrNull false
             if (maxPrice != null && candidate.entryBuyPrice > maxPrice) return@firstOrNull false
-            val candCapCoins = if (livePurse != null && livePurse.isFinite() && livePurse > 0.0) {
+            val candMaxQtyLimit = maxOrderQtyForItem(candidate.displayName, candidate.itemId)
+            val candCapCoins = if (exposureCapital != null) {
                 val maxPct = maxSingleItemPursePercentProvider().coerceIn(5.0, 100.0)
                 val slug = GuiBazaarMarketSource.normalizeItemId(candidate.displayName)
                 val existingCoins = activeOrderCoinsByItem[slug] ?: 0.0
-                minOf(effectiveBudget, remainingDaily, (livePurse * (maxPct / 100.0) - existingCoins).coerceAtLeast(0.0))
+                minOf(effectiveBudget, remainingDaily, (exposureCapital * (maxPct / 100.0) - existingCoins).coerceAtLeast(0.0))
             } else {
                 min(effectiveBudget, remainingDaily)
             }
             val qty = sizedQtyWithHeadroom(
-                requestedQty = candidate.recommendedQuantity.coerceIn(1, maxQtyLimit),
+                requestedQty = candidate.recommendedQuantity.coerceIn(1, candMaxQtyLimit),
                 unitPrice = candidate.entryBuyPrice,
                 capCoins = candCapCoins,
             )
@@ -2513,6 +2690,7 @@ class BazaarAutomationEngine(
                 checkSingleItemExposure(candidate.displayName, estCost, livePurse) == null
         } ?: return null
 
+        val maxQtyLimit = maxOrderQtyForItem(next.displayName, next.itemId)
         val unstackable = UnstackableItems.isUnstackableItem(next.displayName, next.itemId)
         val invCappedQty = min(
             maxQtyLimit,
@@ -2524,11 +2702,11 @@ class BazaarAutomationEngine(
         )
         val budgetHeadroomQty = sizedQtyWithHeadroom(invCappedQty, next.entryBuyPrice, effectiveBudget)
         val dailyCapQty = sizedQtyWithHeadroom(invCappedQty, next.entryBuyPrice, remainingDaily)
-        val exposureHeadroomQty = if (livePurse != null && livePurse.isFinite() && livePurse > 0.0) {
+        val exposureHeadroomQty = if (exposureCapital != null) {
             val maxPct = maxSingleItemPursePercentProvider().coerceIn(5.0, 100.0)
             val slug = GuiBazaarMarketSource.normalizeItemId(next.displayName)
             val existingCoins = activeOrderCoinsByItem[slug] ?: 0.0
-            val remainingExposure = (livePurse * (maxPct / 100.0) - existingCoins).coerceAtLeast(0.0)
+            val remainingExposure = (exposureCapital * (maxPct / 100.0) - existingCoins).coerceAtLeast(0.0)
             sizedQtyWithHeadroom(invCappedQty, next.entryBuyPrice, remainingExposure)
         } else {
             invCappedQty
@@ -2641,7 +2819,7 @@ class BazaarAutomationEngine(
                             val liveNetProfitPerUnit = effectiveExitSell * (1.0 - taxRate) - effectiveEntryBuy
                             if (liveNetProfitPerUnit > 0.0 && (maxPrice == null || effectiveEntryBuy <= maxPrice)) {
                                 val effectiveBudget = livePurse?.let { min(maxOrderBudgetProvider(), it) } ?: maxOrderBudgetProvider()
-                                val maxQtyLimit = orderSizeLimitProvider().coerceIn(1, MAX_ORDER_QTY)
+                                val maxQtyLimit = maxOrderQtyForItem(refreshed.displayName, refreshed.itemId)
                                 val unstackable = UnstackableItems.isUnstackableItem(refreshed.displayName, refreshed.itemId)
                                 val invCap = UnstackableItems.capQuantityForInventory(
                                     requestedQty = min(req.quantity, refreshed.recommendedQuantity),
@@ -2650,10 +2828,11 @@ class BazaarAutomationEngine(
                                 )
                                 val budgetCap = sizedQtyWithHeadroom(invCap, effectiveEntryBuy, effectiveBudget)
                                 val dailyCap = sizedQtyWithHeadroom(invCap, effectiveEntryBuy, remainingDaily)
-                                val exposureCap = if (livePurse != null && livePurse.isFinite() && livePurse > 0.0) {
+                                val exposureCapBase = effectiveExposureCapital(livePurse)
+                                val exposureCap = if (exposureCapBase != null) {
                                     val maxPct = maxSingleItemPursePercentProvider().coerceIn(5.0, 100.0)
                                     val existingCoins = activeOrderCoinsByItem[reqSlug] ?: 0.0
-                                    val remainingExposure = (livePurse * (maxPct / 100.0) - existingCoins).coerceAtLeast(0.0)
+                                    val remainingExposure = (exposureCapBase * (maxPct / 100.0) - existingCoins).coerceAtLeast(0.0)
                                     sizedQtyWithHeadroom(invCap, effectiveEntryBuy, remainingExposure)
                                 } else {
                                     MAX_ORDER_QTY
@@ -2746,6 +2925,8 @@ class BazaarAutomationEngine(
         pendingCancelConfirmation = null
         pendingPartialClaimAndCancel = null
         pendingPartialClaimAtMs = 0L
+        recentSellCancelAtMs = 0L
+        recentSellCancelItemName = null
         awaitingClaimCheck = null
         relistAfterCancel = null
         confirmSellSuppressedUntilMs.clear()

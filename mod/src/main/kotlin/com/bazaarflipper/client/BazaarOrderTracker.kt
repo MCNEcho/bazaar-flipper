@@ -258,6 +258,9 @@ class BazaarOrderTracker(
         minOrderAgeBeforeCancelSec: Long = 300L,
         outbidRelistCooldownSec: Long = 20L,
         orderCancelMinutesPerMillion: Double = 15.0,
+        outbidStatus: OutbidStatus? = null,
+        sideHourlyVolume: Double? = null,
+        secondSellOfferPrice: Double? = null,
     ): CancelDecision? {
         if (entry.isFilled) return null
         val key = keyFor(entry.side, entry.itemName)
@@ -276,16 +279,41 @@ class BazaarOrderTracker(
         val outbidCooldownMs = outbidRelistCooldownSec.coerceAtLeast(0L) * 1_000L
 
         val orderPrice = entry.pricePerUnit ?: record.expectedPrice.takeIf { it > 0.0 }
-        if (ageMs >= outbidCooldownMs &&
-            marketTopPrice != null && marketTopPrice > 0.0 &&
-            orderPrice != null && orderPrice > 0.0
-        ) {
+        if (ageMs >= outbidCooldownMs && orderPrice != null && orderPrice > 0.0) {
             val isBuy = entry.side.equals("BUY", ignoreCase = true)
-            if (isBuy && marketTopPrice >= orderPrice + OUTBID_THRESHOLD) {
-                return CancelDecision.OUTBID
-            }
-            if (!isBuy && marketTopPrice <= orderPrice - OUTBID_THRESHOLD) {
-                return CancelDecision.OUTBID
+            if (outbidStatus != null) {
+                val relMovePct = (outbidStatus.outbidByCoins / orderPrice) * 100.0
+                val queueWaitMinutes = sideHourlyVolume
+                    ?.takeIf { it.isFinite() && it > 0.0 }
+                    ?.let { (outbidStatus.itemsAhead.toDouble() / it) * 60.0 }
+
+                // Thin level-1 sell bait guard: do not cancel a profitable Sell Offer over a tiny bait dump
+                // when level-2 is still at or above our sell price.
+                val isThinSellBait = !isBuy &&
+                    secondSellOfferPrice != null &&
+                    secondSellOfferPrice.isFinite() &&
+                    secondSellOfferPrice >= orderPrice - OUTBID_THRESHOLD &&
+                    relMovePct >= 8.0 &&
+                    ((queueWaitMinutes != null && queueWaitMinutes < 2.0) ||
+                        (queueWaitMinutes == null && outbidStatus.itemsAhead <= 10L))
+
+                if (!isThinSellBait) {
+                    val materialOutbid = when {
+                        relMovePct >= 0.5 -> true
+                        queueWaitMinutes != null -> queueWaitMinutes >= 2.0
+                        else -> outbidStatus.ordersAhead >= 2 || outbidStatus.itemsAhead >= 10L
+                    }
+                    if (materialOutbid) {
+                        return CancelDecision.OUTBID
+                    }
+                }
+            } else if (marketTopPrice != null && marketTopPrice > 0.0) {
+                if (isBuy && marketTopPrice >= orderPrice + OUTBID_THRESHOLD) {
+                    return CancelDecision.OUTBID
+                }
+                if (!isBuy && marketTopPrice <= orderPrice - OUTBID_THRESHOLD) {
+                    return CancelDecision.OUTBID
+                }
             }
         }
 

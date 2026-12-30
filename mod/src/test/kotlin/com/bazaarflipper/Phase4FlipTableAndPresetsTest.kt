@@ -37,7 +37,7 @@ class Phase4FlipTableAndPresetsTest {
         val hiVol = FlipPresets.applyPreset(base, FilterPreset.HIGH_VOLUME)
 
         assertTrue(safe.filters.excludeManipulatedFlips)
-        assertFalse(bal.filters.excludeManipulatedFlips)
+        assertTrue(bal.filters.excludeManipulatedFlips)
         assertTrue(hiMargin.filters.minMarginPercent > bal.filters.minMarginPercent)
         assertTrue(hiVol.filters.minHourlyVolume > safe.filters.minHourlyVolume)
 
@@ -51,10 +51,10 @@ class Phase4FlipTableAndPresetsTest {
         val reloaded = ConfigStore(ConfigStore.defaultPath(tempDir)).load()
         assertEquals(3.75, reloaded.filters.presets.getValue("SAFE").minMarginPercent, 1e-9)
 
-        // Reset SAFE back to built-in default (2.0%)
+        // Reset SAFE back to built-in default (1.5%)
         val reset = FlipPresets.resetPreset(reloaded, FilterPreset.SAFE)
-        assertEquals(2.0, reset.filters.minMarginPercent, 1e-9)
-        assertEquals(2.0, reset.filters.presets.getValue("SAFE").minMarginPercent, 1e-9)
+        assertEquals(1.5, reset.filters.minMarginPercent, 1e-9)
+        assertEquals(1.5, reset.filters.presets.getValue("SAFE").minMarginPercent, 1e-9)
         store.close()
     }
 
@@ -106,7 +106,7 @@ class Phase4FlipTableAndPresetsTest {
                 "OAK_LOG" to BazaarQuote("OAK_LOG", "Oak Log", 100.0, 140.0, 1_000.0, 1_000.0, 5, 5),
             ),
         )
-        val baseCfg = ModConfig(minMarginCoins = 0.0, minMarginPercent = 0.0, minHourlyVolume = 1.0, minEstimatedProfitPerHour = 0.0)
+        val baseCfg = ModConfig(minMarginCoins = 0.0, minMarginPercent = 0.0, minHourlyVolume = 1.0, minEstimatedProfitPerHour = 0.0, maxSpreadRatio = 10.0)
         val farmingOnly = FlipScorer.analyzeFlips(snap, baseCfg.copy(allowedCategories = setOf("FARMING")))
         assertEquals(listOf("WHEAT"), farmingOnly.passingCandidates.map { it.itemId })
         assertTrue(farmingOnly.rejectedQuotes.all { it.primaryReason == FilterRejectionReason.CATEGORY_EXCLUDED })
