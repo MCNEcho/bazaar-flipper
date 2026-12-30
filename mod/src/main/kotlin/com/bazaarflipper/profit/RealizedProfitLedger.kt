@@ -12,6 +12,9 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
 import kotlin.math.min
 
@@ -87,6 +90,15 @@ class RealizedProfitLedger(
 
     private var accumulatedActiveRunMs: Long = 0L
     private var activeRunStartedAtMs: Long? = null
+
+    @Volatile
+    var lastLoadWarning: String? = null
+        private set
+
+    private val pendingAsyncSave = AtomicReference<Pair<Path, PersistedProfitLedger>?>(null)
+    private val asyncSaveExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "bazaar-profit-ledger-writer").apply { isDaemon = true }
+    }
 
     @Synchronized
     fun startNewSession(nowMs: Long = clockMs()) {
@@ -502,6 +514,18 @@ class RealizedProfitLedger(
     }
 
     @Synchronized
+    fun heldPositionCosts(): Map<String, Double> {
+        if (positions.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<String, Double>(positions.size)
+        for ((id, pos) in positions) {
+            if (pos.quantity > 0L && pos.totalCostCoins.isFinite() && pos.totalCostCoins > 0.0) {
+                out[id] = pos.totalCostCoins
+            }
+        }
+        return out
+    }
+
+    @Synchronized
     fun snapshot(dailyLimitCoins: Double = DEFAULT_DAILY_LIMIT_COINS, nowMs: Long = clockMs()): ProfitSnapshot {
         rollDailyWindowIfNeeded(nowMs)
         return ProfitSnapshot(
@@ -519,14 +543,16 @@ class RealizedProfitLedger(
     }
 
     @Synchronized
-    fun save(path: Path) {
-        val payload = PersistedProfitLedger(
+    private fun capturePersistedPayload(): PersistedProfitLedger =
+        PersistedProfitLedger(
             positions = LinkedHashMap(positions),
             trades = ArrayList(trades),
             allTimeRealizedProfit = allTimeRealizedProfit,
             dailyDateUtc = dailyDateUtc,
             dailyVolumeUsedCoins = dailyVolumeUsedCoins,
         )
+
+    private fun writePayloadAtomically(path: Path, payload: PersistedProfitLedger) {
         val encoded = JSON.encodeToString(payload)
         path.parent?.let { Files.createDirectories(it) }
         val tmp = path.resolveSibling("${path.fileName}.tmp")
@@ -541,10 +567,54 @@ class RealizedProfitLedger(
     }
 
     @Synchronized
+    fun save(path: Path) {
+        pendingAsyncSave.set(null)
+        writePayloadAtomically(path, capturePersistedPayload())
+    }
+
+    /**
+     * Coalesces and writes the ledger off-thread so large trade histories never stall game ticks.
+     */
+    fun saveAsync(path: Path, onFailure: (Throwable) -> Unit = {}) {
+        val payload = capturePersistedPayload()
+        val wasEmpty = pendingAsyncSave.getAndSet(path to payload) == null
+        if (wasEmpty && !asyncSaveExecutor.isShutdown) {
+            asyncSaveExecutor.execute {
+                while (true) {
+                    val next = pendingAsyncSave.getAndSet(null) ?: break
+                    runCatching { writePayloadAtomically(next.first, next.second) }
+                        .onFailure(onFailure)
+                }
+            }
+        }
+    }
+
+    fun flushAndSaveSync(path: Path?, timeoutMs: Long = 2_000L) {
+        if (path != null) {
+            runCatching { save(path) }
+        }
+        asyncSaveExecutor.shutdown()
+        runCatching { asyncSaveExecutor.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS) }
+    }
+
+    @Synchronized
     fun load(path: Path) {
+        lastLoadWarning = null
         if (!Files.exists(path)) return
-        val raw = runCatching { Files.readString(path, StandardCharsets.UTF_8) }.getOrNull() ?: return
-        val parsed = runCatching { JSON.decodeFromString<PersistedProfitLedger>(raw) }.getOrNull() ?: return
+        val raw = try {
+            Files.readString(path, StandardCharsets.UTF_8)
+        } catch (ex: Exception) {
+            val backup = backupCorruptLedger(path)
+            lastLoadWarning = "Failed to read profit ledger (${ex.message}); backed up to ${backup?.fileName ?: "none"}"
+            return
+        }
+        val parsed = try {
+            JSON.decodeFromString<PersistedProfitLedger>(raw)
+        } catch (ex: Exception) {
+            val backup = backupCorruptLedger(path)
+            lastLoadWarning = "Corrupt profit ledger detected (${ex.message}); backed up to ${backup?.fileName ?: "none"}"
+            return
+        }
         positions.clear()
         positions.putAll(parsed.positions)
         trades.clear()
@@ -559,6 +629,13 @@ class RealizedProfitLedger(
             dailyVolumeUsedCoins = 0.0
         }
     }
+
+    private fun backupCorruptLedger(path: Path): Path? =
+        runCatching {
+            val backup = path.resolveSibling("${path.fileName}.corrupt.${clockMs()}")
+            Files.copy(path, backup, StandardCopyOption.REPLACE_EXISTING)
+            backup
+        }.getOrNull()
 
     private fun rollDailyWindowIfNeeded(nowMs: Long) {
         val today = utcDateString(nowMs)

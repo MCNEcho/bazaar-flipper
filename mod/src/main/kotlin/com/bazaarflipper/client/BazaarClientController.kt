@@ -142,7 +142,10 @@ object BazaarClientController {
         },
         humanizedPacingEnabledProvider = { BazaarFlipperClient.config.humanizedPacingEnabled },
         flipSpeedProvider = { BazaarFlipperClient.config.flipSpeed },
+        flipStyleProvider = { BazaarFlipperClient.config.flipStyle },
         naturalBreaksEnabledProvider = { BazaarFlipperClient.config.naturalBreaksEnabled },
+        purseFloorReserveCoinsProvider = { BazaarFlipperClient.config.purseFloorReserveCoins },
+        heldLedgerPositionsProvider = { profitLedger.heldPositionCosts() },
         orderCancelMinutesPerMillionProvider = { BazaarFlipperClient.config.orderCancelMinutesPerMillion },
         cancelSuppressSecProvider = { BazaarFlipperClient.config.cancelSuppressSec },
         marketTopPriceProvider = { side, itemName ->
@@ -418,8 +421,9 @@ object BazaarClientController {
 
     private fun saveLedgerQuietly() {
         val path = ledgerPath ?: return
-        runCatching { profitLedger.save(path) }
-            .onFailure { ModTelemetry.warn("profit", "Failed to persist profit ledger: ${it.message}") }
+        profitLedger.saveAsync(path) { ex ->
+            ModTelemetry.warn("profit", "Failed to persist profit ledger: ${ex.message}")
+        }
     }
 
     fun onCoflnetPlaceOrder(itemName: String, isBuyOrder: Boolean, nowMs: Long = System.currentTimeMillis()) {
@@ -498,6 +502,8 @@ object BazaarClientController {
 
     fun shutdown() {
         onDisconnect()
+        profitLedger.flushAndSaveSync(ledgerPath)
+        automation.orderJournal.flushAndShutdown()
     }
 
     fun register(
@@ -510,7 +516,11 @@ object BazaarClientController {
     ) {
         this.configPath = configPath
         this.ledgerPath = profitLedgerPath ?: configPath.resolveSibling("profit_ledger.json")
-        this.ledgerPath?.let { profitLedger.load(it) }
+        this.ledgerPath?.let { path ->
+            profitLedger.load(path)
+            profitLedger.lastLoadWarning?.let { ModTelemetry.warn("profit", it) }
+        }
+        automation.orderJournal.attach(configPath.resolveSibling("order_journal.jsonl"))
         val customThemesPath = configPath.resolveSibling("custom_themes.json")
         this.themeManager = ThemeManager(ThemeEditorScreen.loadCustomThemes(customThemesPath))
         this.guiSource = guiSource

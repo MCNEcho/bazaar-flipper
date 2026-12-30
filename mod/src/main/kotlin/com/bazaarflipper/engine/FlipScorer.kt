@@ -460,21 +460,23 @@ object FlipScorer {
 
         val maxPurseFraction = min(config.budgetFractionOfPurse, config.maxSingleItemPursePercent / 100.0)
         val validLivePurse = livePurse?.takeIf { it.isFinite() && it > 0.0 }
+        val reserveCoins = config.purseFloorReserveCoins.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+        val spendableLivePurse = validLivePurse?.let { (it - reserveCoins).coerceAtLeast(0.0) }
         val validPortfolio = portfolioCapitalCoins?.takeIf { it.isFinite() && it > 0.0 }
         // Size from total portfolio capital (purse + active orders + held inventory) so orders don't shrink
-        // geometrically as cash gets deployed, while still capping strictly by available live cash.
+        // geometrically as cash gets deployed, while strictly capping by spendable live cash above reserve.
         val sizingCapital = when {
             validPortfolio != null && validLivePurse != null -> max(validPortfolio, validLivePurse)
             validPortfolio != null -> validPortfolio
-            else -> validLivePurse
+            else -> spendableLivePurse
         }
         val targetOrderBudget = if (sizingCapital != null) {
             min(config.maxOrderBudgetCoins, sizingCapital * maxPurseFraction)
         } else {
             config.maxOrderBudgetCoins
         }
-        val effectiveOrderBudget = if (validLivePurse != null) {
-            min(targetOrderBudget, validLivePurse)
+        val effectiveOrderBudget = if (spendableLivePurse != null) {
+            min(targetOrderBudget, spendableLivePurse)
         } else {
             targetOrderBudget
         }

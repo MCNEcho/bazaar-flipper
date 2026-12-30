@@ -129,6 +129,7 @@ data class OrdersAndAutomationConfig(
     val maxRelistLossPercent: Double = 5.0,
     val maxActiveOrdersPerItem: Int = 1,
     val maxSingleItemPursePercent: Double = 25.0,
+    val purseFloorReserveCoins: Double = 0.0,
 )
 
 @Serializable
@@ -348,6 +349,7 @@ data class AppConfig(
             cancelSuppressSec = clampLong("orders.cancelSuppressSec", orders.cancelSuppressSec, 0L, 3_600L),
             actionDelayMs = clampLong("orders.actionDelayMs", orders.actionDelayMs, 50L, 10_000L),
             dailyBazaarLimitCoins = clampDouble("orders.dailyBazaarLimitCoins", orders.dailyBazaarLimitCoins, 1_000_000.0, 100_000_000_000.0, defaults.orders.dailyBazaarLimitCoins),
+            purseFloorReserveCoins = clampDouble("orders.purseFloorReserveCoins", orders.purseFloorReserveCoins, 0.0, 50_000_000_000.0, defaults.orders.purseFloorReserveCoins),
             maxRelistLossPercent = clampDouble("orders.maxRelistLossPercent", orders.maxRelistLossPercent, 0.0, 50.0, defaults.orders.maxRelistLossPercent),
             maxActiveOrdersPerItem = clampInt("orders.maxActiveOrdersPerItem", orders.maxActiveOrdersPerItem, 1, 5),
             maxSingleItemPursePercent = clampDouble("orders.maxSingleItemPursePercent", orders.maxSingleItemPursePercent, 5.0, 100.0, defaults.orders.maxSingleItemPursePercent),
@@ -483,6 +485,7 @@ data class AppConfig(
         maxRelistLossPercent = orders.maxRelistLossPercent,
         maxActiveOrdersPerItem = orders.maxActiveOrdersPerItem,
         maxSingleItemPursePercent = orders.maxSingleItemPursePercent,
+        purseFloorReserveCoins = orders.purseFloorReserveCoins,
         hudEnabled = hud.enabled,
         hudX = hud.topFlips.offsetX.coerceAtLeast(0),
         hudY = hud.topFlips.offsetY.coerceAtLeast(0),
@@ -490,7 +493,7 @@ data class AppConfig(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 10
+        const val CURRENT_SCHEMA_VERSION = 11
 
         fun fromLegacyModConfig(legacy: ModConfig, base: AppConfig = AppConfig()): AppConfig =
             base.copy(
@@ -552,6 +555,7 @@ data class AppConfig(
                     maxRelistLossPercent = legacy.maxRelistLossPercent,
                     maxActiveOrdersPerItem = legacy.maxActiveOrdersPerItem,
                     maxSingleItemPursePercent = legacy.maxSingleItemPursePercent,
+                    purseFloorReserveCoins = legacy.purseFloorReserveCoins,
                 ),
                 dataSource = base.dataSource.copy(
                     marketSourceMode = legacy.marketSourceMode,

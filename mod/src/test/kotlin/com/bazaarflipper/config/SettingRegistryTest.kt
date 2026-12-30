@@ -177,6 +177,7 @@ class SettingRegistryTest {
                 "orders.backgroundRunAndUngrabMouse",
                 "orders.alertOnAutomationPause",
                 "orders.naturalBreaksEnabled",
+                "orders.purseFloorReserveCoins",
                 "general.developerMode",
             ),
             simpleGeneral,

@@ -93,6 +93,16 @@ object SettingRegistry {
             setter = { c, v -> c.copy(orders = c.orders.copy(naturalBreaksEnabled = v)) },
         ),
         spec(
+            id = "orders.purseFloorReserveCoins",
+            category = SettingCategory.GENERAL,
+            group = "quick_start",
+            type = SettingType.DoubleRange(0.0, 500_000_000.0, 1_000_000.0),
+            defaultValue = defaults.orders.purseFloorReserveCoins,
+            keywords = listOf("purse", "reserve", "floor", "keep", "minimum", "cash", "bank", "cookie"),
+            getter = { it.orders.purseFloorReserveCoins },
+            setter = { c, v -> c.copy(orders = c.orders.copy(purseFloorReserveCoins = v.coerceIn(0.0, 50_000_000_000.0))) },
+        ),
+        spec(
             id = "general.developerMode",
             category = SettingCategory.GENERAL,
             group = "mode",

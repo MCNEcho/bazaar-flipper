@@ -142,6 +142,8 @@
   "bazaar_flipper.setting.orders.humanizedPacingEnabled.desc": "Adds subtle bounded Gaussian jitter around click and menu delays so automated actions are never fixed robotic intervals.",
   "bazaar_flipper.setting.orders.naturalBreaksEnabled.name": "Natural AFK Breaks",
   "bazaar_flipper.setting.orders.naturalBreaksEnabled.desc": "Takes occasional 45-90s breaks every ~25-35 minutes during long sessions, only when idle with no pending claims or sells.",
+  "bazaar_flipper.setting.orders.purseFloorReserveCoins.name": "Purse Floor Reserve",
+  "bazaar_flipper.setting.orders.purseFloorReserveCoins.desc": "Minimum coins always kept untouched in your purse so flipping never drains cash to zero.",
   "bazaar_flipper.setting.orders.requireLivePurseForAutoBuy.name": "Require Live Purse",
   "bazaar_flipper.setting.orders.requireLivePurseForAutoBuy.desc": "Pauses auto-buy if the scoreboard purse cannot be read safely.",
   "bazaar_flipper.setting.orders.dailyBazaarLimitCoins.name": "Daily Bazaar Coin Limit",
