@@ -47,16 +47,25 @@ class AutoRecoveryManager(
     companion object {
         const val MIN_DELAY_SEC = 30
         const val MAX_DELAY_SEC = 120
+        const val SCHEDULED_REBOOT_MIN_DELAY_SEC = 65
         const val COMMAND_SETTLE_MS = 10_000L
         const val PURSE_STABLE_MS = 3_000L
         const val PURSE_VERIFY_TIMEOUT_MS = 20_000L
         const val STABLE_RESET_MS = 5L * 60_000L
+
+        // Pre-reboot countdown notices where Hypixel waits ~60s before evacuating the player.
+        private val PRE_REBOOT_WARNING_PATTERNS = listOf(
+            "scheduled reboot",
+            "server will restart",
+            "game update",
+        )
 
         // Explicit allowlist of involuntary kick / reboot / Limbo safety pauses.
         // Intentionally excludes manual warps ("warping...", "sending to server", "sending you to")
         // so typing /hub or /warp yourself pauses safely without dragging you back to /warp home.
         private val RECOVERABLE_PATTERNS = listOf(
             "evacuating to hub",
+            "evacuating to your island",
             "game update",
             "scheduled reboot",
             "server will restart",
@@ -75,6 +84,11 @@ class AutoRecoveryManager(
             if (!reason.startsWith("Server safety auto-pause (", ignoreCase = true)) return false
             val lower = reason.lowercase(java.util.Locale.ROOT)
             return RECOVERABLE_PATTERNS.any { lower.contains(it) }
+        }
+
+        fun isPreRebootWarning(reason: String): Boolean {
+            val lower = reason.lowercase(java.util.Locale.ROOT)
+            return PRE_REBOOT_WARNING_PATTERNS.any { lower.contains(it) }
         }
     }
 
@@ -113,7 +127,12 @@ class AutoRecoveryManager(
             return RecoveryAction.GiveUp("Auto-recovery retry cap reached ($attemptsUsed/$safeMax); staying paused ($reason)")
         }
         triggerReason = reason
-        return scheduleNextAttempt(delaySec = delaySec, maxRetries = safeMax, nowMs = nowMs)
+        return scheduleNextAttempt(
+            delaySec = delaySec,
+            maxRetries = safeMax,
+            nowMs = nowMs,
+            isInitialAttemptForTrigger = true,
+        )
     }
 
     fun tick(
@@ -181,7 +200,12 @@ class AutoRecoveryManager(
                             "Auto-recovery failed to verify scoreboard purse after $attemptsUsed/$safeMax attempts; staying paused",
                         )
                     }
-                    return scheduleNextAttempt(delaySec = delaySec, maxRetries = safeMax, nowMs = nowMs)
+                    return scheduleNextAttempt(
+                        delaySec = delaySec,
+                        maxRetries = safeMax,
+                        nowMs = nowMs,
+                        isInitialAttemptForTrigger = false,
+                    )
                 }
                 return RecoveryAction.None
             }
@@ -200,11 +224,21 @@ class AutoRecoveryManager(
         }
     }
 
-    private fun scheduleNextAttempt(delaySec: Int, maxRetries: Int, nowMs: Long): RecoveryAction.Scheduled {
+    private fun scheduleNextAttempt(
+        delaySec: Int,
+        maxRetries: Int,
+        nowMs: Long,
+        isInitialAttemptForTrigger: Boolean,
+    ): RecoveryAction.Scheduled {
         attemptsUsed++
-        val baseSec = delaySec.coerceIn(MIN_DELAY_SEC, MAX_DELAY_SEC)
+        val minFloorSec = if (isInitialAttemptForTrigger && isPreRebootWarning(triggerReason)) {
+            SCHEDULED_REBOOT_MIN_DELAY_SEC
+        } else {
+            MIN_DELAY_SEC
+        }
+        val baseSec = delaySec.coerceIn(minFloorSec, MAX_DELAY_SEC)
         val jitterSec = jitterRandom.nextInt(16) - 5 // [-5, +10] seconds
-        val effectiveWaitSec = (baseSec + jitterSec).coerceIn(MIN_DELAY_SEC, MAX_DELAY_SEC)
+        val effectiveWaitSec = (baseSec + jitterSec).coerceIn(minFloorSec, MAX_DELAY_SEC)
         state = AutoRecoveryState.WAITING_DELAY
         stepStartedAtMs = nowMs
         nextStepAtMs = nowMs + effectiveWaitSec.toLong() * 1_000L

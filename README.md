@@ -4,7 +4,7 @@ A Minecraft `26.3` Fabric mod (written in Kotlin) for finding, tracking, and aut
 
 ## Quick Start
 
-1. Drop `bazaar-flipper-0.3.0.jar` into your `.minecraft/mods/` folder alongside **Fabric API** and **Fabric Language Kotlin**.
+1. Drop `bazaar-flipper-0.3.2.jar` into your `.minecraft/mods/` folder alongside **Fabric API** and **Fabric Language Kotlin**.
 2. Join SkyBlock and press **`B`** (or run `/bzflip settings`) to open **Quick Start**.
 3. Pick your **Profit Preset** (with live Est./h comparison), **Bazaar Flipper Tax Tier**, **Flip Speed**, and optional **Auto-Scale Order Slots** / **Purse Floor Reserve**, then click **Start** or press **`G`**.
 
@@ -59,7 +59,7 @@ cd mod
 .\gradlew.bat build
 ```
 
-The built mod `.jar` is output to `mod/build/libs/bazaar-flipper-0.3.0.jar`.
+The built mod `.jar` is output to `mod/build/libs/bazaar-flipper-0.3.2.jar`.
 
 ## Project Layout
 
