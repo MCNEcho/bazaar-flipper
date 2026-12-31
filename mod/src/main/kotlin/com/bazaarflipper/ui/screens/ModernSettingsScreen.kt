@@ -305,7 +305,9 @@ class ModernSettingsScreen(
         val undoX = redoX - 4 - undoW
 
         val titleText = if (layout.panel.width < 460) tr("bazaar_flipper.settings.title_short") else tr("bazaar_flipper.settings.title")
-        val searchX = h.x + font.width(titleText) + 14
+        val versionTag = "v${BazaarFlipperClient.modVersion}"
+        val versionPillW = font.width(versionTag) + 8
+        val searchX = h.x + 8 + font.width(titleText) + 5 + versionPillW + 8
         val searchW = (undoX - 8 - searchX).coerceAtLeast(64)
 
         searchBox = ValidatedTextWidget(
@@ -1699,7 +1701,17 @@ class ModernSettingsScreen(
         McGuiCompat.drawRoundedOutline(graphics, h.x, h.y, h.width, h.height, p.border, ctx.cornerStyle)
 
         val titleText = if (layout.panel.width < 460) tr("bazaar_flipper.settings.title_short") else tr("bazaar_flipper.settings.title")
-        McGuiCompat.text(graphics, font, titleText, h.x + 8, h.y + (h.height - font.lineHeight) / 2, p.accent)
+        val textY = h.y + (h.height - font.lineHeight) / 2
+        McGuiCompat.text(graphics, font, titleText, h.x + 8, textY, p.accent)
+
+        val versionTag = "v${BazaarFlipperClient.modVersion}"
+        val versionPillW = font.width(versionTag) + 8
+        val versionPillH = (font.lineHeight + 4).coerceAtMost(h.height - 6)
+        val versionPillX = h.x + 8 + font.width(titleText) + 5
+        val versionPillY = h.y + (h.height - versionPillH) / 2
+        McGuiCompat.drawRoundedRect(graphics, versionPillX, versionPillY, versionPillW, versionPillH, p.raisedSurface, ctx.cornerStyle)
+        McGuiCompat.drawRoundedOutline(graphics, versionPillX, versionPillY, versionPillW, versionPillH, p.border, ctx.cornerStyle)
+        McGuiCompat.text(graphics, font, versionTag, versionPillX + 4, versionPillY + (versionPillH - font.lineHeight) / 2, p.mutedText, shadow = false)
 
         if (layout.panel.width >= 560) {
             val modeTag = if (session.currentConfig.general.developerMode) {
