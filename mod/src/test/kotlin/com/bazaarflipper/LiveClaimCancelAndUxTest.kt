@@ -322,4 +322,86 @@ class LiveClaimCancelAndUxTest {
         val disabledCfg = AppConfig(filters = FilterConfig(blacklist = setOf("booster_cookie"))).toLegacyModConfig()
         assertTrue(FlipScorer.analyzeFlips(snap, disabledCfg, livePurse = 100_000_000.0).passingCandidates.none { it.itemId == "booster_cookie" })
     }
+
+    @Test
+    fun `solo profile Your Bazaar Orders and paged variants classify as MANAGE_ORDERS, complete INSPECT_MANAGE, and stuck timeout logs screen diagnostics`() {
+        val soloTitles = listOf(
+            "Your Bazaar Orders",
+            "Co-op Bazaar Orders",
+            "Bazaar Orders",
+            "(1/2) Your Bazaar Orders",
+            "Your Bazaar Orders (2/2)",
+        )
+        val baseSlots = listOf(
+            orderSlot(10, "BUY", "Enchanted Wheat"),
+            CapturedSlot(30, 30, false, "minecraft:arrow", 1, "Go Back", listOf("To Bazaar")),
+            CapturedSlot(31, 31, false, "minecraft:barrier", 1, "Close", emptyList()),
+        )
+        for (title in soloTitles) {
+            val dump = ScreenCaptureDump(
+                capturedAtUtc = "2026-12-30T00:00:00Z",
+                label = "solo-manage-orders",
+                title = title,
+                screenClass = "ContainerScreen",
+                containerId = 9,
+                totalSlots = 72,
+                containerSlotCount = 36,
+                slots = baseSlots,
+            )
+            val classified = BazaarScreenClassifier.classify(dump)
+            assertEquals(BazaarScreenKind.MANAGE_ORDERS, classified.kind, "Expected MANAGE_ORDERS for '$title'")
+            assertTrue(classified.isManageOrdersLoaded, "Expected loaded Manage Orders for '$title'")
+            assertEquals(1, classified.activeOrders.size)
+            assertTrue(com.bazaarflipper.market.GuiBazaarMarketSource.isNonMarketScreen(title), "Expected non-market screen for '$title'")
+        }
+
+        // Empty Solo Manage Orders screen (0 orders, only Go Back + Close) must also be recognized and complete without hanging
+        val emptySoloScreen = BazaarScreenClassifier.classify(
+            ScreenCaptureDump(
+                capturedAtUtc = "2026-12-30T00:00:00Z",
+                label = "solo-empty-orders",
+                title = "Your Bazaar Orders",
+                screenClass = "ContainerScreen",
+                containerId = 10,
+                totalSlots = 72,
+                containerSlotCount = 36,
+                slots = listOf(
+                    CapturedSlot(30, 30, false, "minecraft:arrow", 1, "Go Back", listOf("To Bazaar")),
+                    CapturedSlot(31, 31, false, "minecraft:barrier", 1, "Close", emptyList()),
+                ),
+            ),
+        )
+        assertEquals(BazaarScreenKind.MANAGE_ORDERS, emptySoloScreen.kind)
+        assertTrue(emptySoloScreen.isManageOrdersLoaded)
+
+        var nowMs = 1_000L
+        val engine = BazaarAutomationEngine(
+            clockMs = { nowMs },
+            actionDelayMsProvider = { 100L },
+            stuckTimeoutMs = 5_000L,
+        )
+        engine.startManageOrders()
+        val done = engine.tick(emptySoloScreen, false)
+        assertTrue(done is AutomationAction.Completed, "Expected Completed on empty Solo 'Your Bazaar Orders', got $done")
+
+        // Stuck timeout diagnostics include open screen kind & title
+        engine.startManageOrders()
+        val unknownScreen = BazaarScreenClassifier.classify(
+            ScreenCaptureDump(
+                capturedAtUtc = "2026-12-30T00:00:00Z",
+                label = "unknown-screen",
+                title = "Some Unexpected Menu",
+                screenClass = "ContainerScreen",
+                containerId = 11,
+                totalSlots = 72,
+                containerSlotCount = 36,
+                slots = emptyList(),
+            ),
+        )
+        nowMs += 5_500L
+        val aborted = engine.tick(unknownScreen, false)
+        assertTrue(aborted is AutomationAction.Aborted)
+        val reason = (aborted as AutomationAction.Aborted).reason
+        assertTrue(reason.contains("NON_BAZAAR") && reason.contains("Some Unexpected Menu"), "Expected screen diagnostics in stuck reason: $reason")
+    }
 }
