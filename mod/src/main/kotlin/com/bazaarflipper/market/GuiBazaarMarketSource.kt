@@ -43,6 +43,8 @@ class GuiBazaarMarketSource : MarketSource {
         private val SELL_PRICE_REGEX = Regex("""^Sell price:\s*(.+)$""", RegexOption.IGNORE_CASE)
         private val PRICE_COINS_REGEX = Regex("""^([0-9,]+(?:\.[0-9]+)?)\s+coins$""", RegexOption.IGNORE_CASE)
         private val PRICE_PER_UNIT_REGEX = Regex("""^Price per unit:\s*([0-9,]+(?:\.[0-9]+)?)\s+coins$""", RegexOption.IGNORE_CASE)
+        private val PAGE_PREFIX_REGEX = Regex("""^\(\d+/\d+\)\s*""")
+        private val PAGE_SUFFIX_REGEX = Regex("""\s*\(\d+/\d+\)$""")
         private val OFFER_COUNT_REGEX = Regex("""^[0-9,]+(?:\.[0-9]+)?[kKmMbB]?\s+in\s+([0-9,]+(?:\.[0-9]+)?[kKmMbB]?)\s+offers?$""", RegexOption.IGNORE_CASE)
         private val ORDER_COUNT_REGEX = Regex("""^[0-9,]+(?:\.[0-9]+)?[kKmMbB]?\s+in\s+([0-9,]+(?:\.[0-9]+)?[kKmMbB]?)\s+orders?$""", RegexOption.IGNORE_CASE)
         private val INSTA_BUYS_7D_REGEX = Regex("""^([0-9,]+(?:\.[0-9]+)?[kKmMbB]?)\s+insta-buys\s+in\s+7d$""", RegexOption.IGNORE_CASE)
@@ -83,7 +85,15 @@ class GuiBazaarMarketSource : MarketSource {
         fun isNonMarketScreen(title: String): Boolean {
             val trimmed = title.trim()
             val lower = trimmed.lowercase(Locale.ROOT)
-            if (lower == "co-op bazaar orders") return true
+            val strippedManage = PAGE_SUFFIX_REGEX
+                .replace(PAGE_PREFIX_REGEX.replace(lower, ""), "")
+                .trim()
+            if (strippedManage == "co-op bazaar orders" ||
+                strippedManage == "your bazaar orders" ||
+                strippedManage == "bazaar orders"
+            ) {
+                return true
+            }
             if (lower == "order options") return true
             if (lower == "confirm" || lower.startsWith("confirm ")) return true
             if (lower.startsWith("how many")) return true

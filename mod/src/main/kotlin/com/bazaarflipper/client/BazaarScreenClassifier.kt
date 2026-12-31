@@ -86,6 +86,7 @@ object BazaarScreenClassifier {
     private val ORDER_OPTION_SLOTS = ((10..16) + (19..25)).toSet()
     private val SIDEBAR_TAB_SLOTS = setOf(0, 9, 18, 27, 36)
     private val PAGE_PREFIX_REGEX = Regex("""^\(\d+/\d+\)\s*""")
+    private val PAGE_SUFFIX_REGEX = Regex("""\s*\(\d+/\d+\)$""")
     private val ORDER_OPTION_IGNORED = setOf("Go Back", "Close", "Flip Order")
     private val ORDER_SIDE_REGEX = Regex("""^(BUY|SELL)\s+(.+)$""", RegexOption.IGNORE_CASE)
     private val ORDER_AMOUNT_REGEX = Regex("""^(?:Order|Offer)\s+amount:\s*([0-9,]+)x$""", RegexOption.IGNORE_CASE)
@@ -510,7 +511,16 @@ object BazaarScreenClassifier {
         lower: String,
         containerSlots: List<CapturedSlot>,
     ): BazaarScreenKind {
-        if (lower == "co-op bazaar orders") return BazaarScreenKind.MANAGE_ORDERS
+        val strippedManageTitle = PAGE_SUFFIX_REGEX
+            .replace(PAGE_PREFIX_REGEX.replace(title, ""), "")
+            .trim()
+            .lowercase(Locale.ROOT)
+        if (strippedManageTitle == "co-op bazaar orders" ||
+            strippedManageTitle == "your bazaar orders" ||
+            strippedManageTitle == "bazaar orders"
+        ) {
+            return BazaarScreenKind.MANAGE_ORDERS
+        }
         if (lower == "order options") return BazaarScreenKind.ORDER_OPTIONS
         if (lower == "how many do you want?") return BazaarScreenKind.BUY_ORDER_QTY
         if (lower == "how much do you want to pay?") return BazaarScreenKind.BUY_ORDER_PRICE
