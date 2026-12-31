@@ -119,6 +119,8 @@
   "bazaar_flipper.setting.filters.excludeGardenMutations.desc": "Blocks all 40 Garden/Greenhouse Mutations from scoring and auto-buy.",
   "bazaar_flipper.setting.filters.excludeEssence.name": "Exclude Essence",
   "bazaar_flipper.setting.filters.excludeEssence.desc": "Skips all SkyBlock Essence types for both buying and selling so your personal Essence pouch is never touched.",
+  "bazaar_flipper.setting.filters.excludeShards.name": "Exclude Shards",
+  "bazaar_flipper.setting.filters.excludeShards.desc": "Skips SkyBlock Attribute Shards (Hunting Box items) from scoring and auto-buy while keeping regular shard materials like Prismarine Shard.",
   "bazaar_flipper.setting.filters.excludeUnstackables.name": "Exclude Unstackables",
   "bazaar_flipper.setting.filters.excludeUnstackables.desc": "Skips 1-stack items (e.g. Recombobulators, Master Stars, Enchanted Books) to save inventory slots.",
   "bazaar_flipper.setting.filters.excludeEnchantedBooks.name": "Exclude Enchanted Books",

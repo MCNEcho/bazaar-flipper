@@ -66,6 +66,7 @@ object LegacyConfigMigrator {
         V11ToV12MigrationStep,
         V12ToV13MigrationStep,
         V13ToV14MigrationStep,
+        V14ToV15MigrationStep,
     )
 
     fun detectVersion(root: JsonObject): Int {
@@ -1075,6 +1076,31 @@ object LegacyConfigMigrator {
                 json = JsonObject(merged),
                 migratedKeys = migratedKeys,
                 warnings = listOf("Migrated config schema v13->v14 (added HUD Profit Sparkline toggle)"),
+            )
+        }
+    }
+
+    private object V14ToV15MigrationStep : MigrationStep {
+        override val fromVersion: Int = 14
+        override val toVersion: Int = 15
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(15)
+
+            val existingFilters = root["filters"] as? JsonObject
+            val filters = LinkedHashMap<String, JsonElement>(existingFilters ?: emptyMap())
+            if ("excludeShards" !in filters) {
+                filters["excludeShards"] = JsonPrimitive(true)
+                migratedKeys.add("filters.excludeShards")
+            }
+            merged["filters"] = JsonObject(filters)
+
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                warnings = listOf("Migrated config schema v14->v15 (added Exclude Shards filter toggle)"),
             )
         }
     }

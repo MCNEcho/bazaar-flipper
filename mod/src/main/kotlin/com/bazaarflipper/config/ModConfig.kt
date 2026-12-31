@@ -126,6 +126,7 @@ data class ModConfig(
     val requireVerifiedBazaarCatalog: Boolean = true,
     val excludeGardenMutations: Boolean = true,
     val excludeEssence: Boolean = false,
+    val excludeShards: Boolean = true,
     val excludeUnstackables: Boolean = false,
     val excludeEnchantedBooks: Boolean = false,
     val maxResults: Int = 20,

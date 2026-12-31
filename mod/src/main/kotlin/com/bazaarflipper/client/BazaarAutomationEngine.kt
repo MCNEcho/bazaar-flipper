@@ -1330,7 +1330,12 @@ class BazaarAutomationEngine(
             return AutomationAction.None
         }
         if (now - lastProgressAtMs >= stuckTimeoutMs) {
-            val reason = "Stuck timeout in $mode/$step"
+            val screenDiag = if (screen != null) {
+                " (screen=${screen.kind}, title='${screen.title}')"
+            } else {
+                " (screen=NONE)"
+            }
+            val reason = "Stuck timeout in $mode/$step$screenDiag"
             onNotification("ALERT", reason)
             return stop(reason)
         }

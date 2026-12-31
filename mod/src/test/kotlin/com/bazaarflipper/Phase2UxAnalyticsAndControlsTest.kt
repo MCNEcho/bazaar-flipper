@@ -81,6 +81,30 @@ class Phase2UxAnalyticsAndControlsTest {
         assertFalse("ENCHANTMENT_ULTIMATE_WISE_5" in noUnstack.passingCandidates.map { it.itemId })
         assertTrue("ENCHANTED_DIAMOND" in noUnstack.passingCandidates.map { it.itemId })
         assertTrue("ESSENCE_WITHER" in noUnstack.passingCandidates.map { it.itemId })
+
+        // Attribute Shards (Hunting Box) are blocked when excludeShards=true while non-attribute shard materials stay tradable
+        assertTrue(com.bazaarflipper.engine.ShardItems.isShardItem("Crow Shard", "SHARD_CROW"))
+        assertTrue(com.bazaarflipper.engine.ShardItems.isShardItem("Abyssal Lanternfish Shard", "ABYSSAL_LANTERNFISH_SHARD"))
+        assertTrue(com.bazaarflipper.engine.ShardItems.isShardItem("Crow Shard"))
+        assertFalse(com.bazaarflipper.engine.ShardItems.isShardItem("Prismarine Shard", "PRISMARINE_SHARD"))
+        assertFalse(com.bazaarflipper.engine.ShardItems.isShardItem("Enchanted Prismarine Shard", "ENCHANTED_PRISMARINE_SHARD"))
+        assertFalse(com.bazaarflipper.engine.ShardItems.isShardItem("Spooky Shard", "SPOOKY_SHARD"))
+        assertFalse(com.bazaarflipper.engine.ShardItems.isShardItem("Glacite Shard", "GLACITE_SHARD"))
+        assertFalse(com.bazaarflipper.engine.ShardItems.isShardItem("Meteor Shard", "METEOR_SHARD"))
+        assertFalse(com.bazaarflipper.engine.ShardItems.isShardItem("Thunder Shards", "THUNDER_SHARDS"))
+
+        val crowShard = BazaarQuote("SHARD_CROW", "Crow Shard", 150_000.0, 175_000.0, 300.0, 300.0, 10, 10)
+        val prismarineShard = BazaarQuote("ENCHANTED_PRISMARINE_SHARD", "Enchanted Prismarine Shard", 1_500.0, 1_800.0, 2_000.0, 2_000.0, 10, 10)
+        val shardSnap = MarketSnapshot("test", 10_000L, listOf(crowShard, prismarineShard).associateBy { it.itemId })
+
+        val shardsExcluded = FlipScorer.analyzeFlips(shardSnap, baseCfg.copy(excludeShards = true))
+        assertFalse("SHARD_CROW" in shardsExcluded.passingCandidates.map { it.itemId })
+        assertTrue("ENCHANTED_PRISMARINE_SHARD" in shardsExcluded.passingCandidates.map { it.itemId })
+        assertEquals(FilterRejectionReason.EXCLUDED_SHARD, shardsExcluded.rejectedQuotes.single { it.quote.itemId == "SHARD_CROW" }.primaryReason)
+
+        val shardsAllowed = FlipScorer.analyzeFlips(shardSnap, baseCfg.copy(excludeShards = false))
+        assertTrue("SHARD_CROW" in shardsAllowed.passingCandidates.map { it.itemId })
+        assertTrue("ENCHANTED_PRISMARINE_SHARD" in shardsAllowed.passingCandidates.map { it.itemId })
     }
 
     @Test
@@ -265,10 +289,31 @@ class Phase2UxAnalyticsAndControlsTest {
         val loaded = store.load()
         assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, loaded.schemaVersion)
         assertFalse(loaded.filters.excludeEssence)
+        assertTrue(loaded.filters.excludeShards)
         assertFalse(loaded.filters.excludeUnstackables)
         assertFalse(loaded.filters.excludeEnchantedBooks)
         assertTrue(loaded.orders.alertOnAutomationPause)
         assertTrue(Files.exists(path.resolveSibling("config.json.v8.bak")))
         store.close()
+
+        // v14 -> v15 config migration backfills excludeShards=true while preserving existing settings
+        val pathV14 = ConfigStore.defaultPath(tempDir.resolve("v14"))
+        Files.createDirectories(pathV14.parent)
+        Files.writeString(
+            pathV14,
+            """
+            {
+              "schemaVersion": 14,
+              "filters": { "excludeEssence": true }
+            }
+            """.trimIndent(),
+            StandardCharsets.UTF_8,
+        )
+        val storeV14 = ConfigStore(pathV14)
+        val loadedV14 = storeV14.load()
+        assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, loadedV14.schemaVersion)
+        assertTrue(loadedV14.filters.excludeEssence)
+        assertTrue(loadedV14.filters.excludeShards)
+        storeV14.close()
     }
 }
