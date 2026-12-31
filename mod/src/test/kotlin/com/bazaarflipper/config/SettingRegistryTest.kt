@@ -52,6 +52,7 @@ class SettingRegistryTest {
             "filters.minOrderCount",
             "filters.applyUndercut",
             "filters.maxResults",
+            "filters.excludeShards",
             "dataSource.marketSourceMode",
             "orders.bazaarNavigationMode",
             "dataSource.coflnetApiBaseUrl",

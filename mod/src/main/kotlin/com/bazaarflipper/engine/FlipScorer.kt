@@ -23,6 +23,7 @@ enum class FilterRejectionReason(val description: String) {
     NOT_FAVORITE("favoritesOnly enabled and item is not pinned"),
     EXCLUDED_GARDEN_MUTATION("Garden/Greenhouse Mutation excluded while excludeGardenMutations=true"),
     EXCLUDED_ESSENCE("Essence excluded while excludeEssence=true"),
+    EXCLUDED_SHARD("Attribute Shard excluded while excludeShards=true"),
     EXCLUDED_UNSTACKABLE("Unstackable item excluded while excludeUnstackables=true"),
     EXCLUDED_ENCHANTED_BOOK("Enchanted Book excluded while excludeEnchantedBooks=true"),
     NOT_IN_BAZAAR_CATALOG("Item not found in verified /bz menu catalog while requireVerifiedBazaarCatalog=true"),
@@ -390,6 +391,11 @@ object FlipScorer {
         if (config.excludeEssence && EssenceItems.isEssenceItem(quote.displayName, quote.itemId)) {
             return EvaluationOutcome.Rejected(
                 RejectedQuote(quote, FilterRejectionReason.EXCLUDED_ESSENCE, listOf(FilterRejectionReason.EXCLUDED_ESSENCE), null, null, null, null, null, effectiveHourlyVolume, volumeUnknown, null, null)
+            )
+        }
+        if (config.excludeShards && ShardItems.isShardItem(quote.displayName, quote.itemId)) {
+            return EvaluationOutcome.Rejected(
+                RejectedQuote(quote, FilterRejectionReason.EXCLUDED_SHARD, listOf(FilterRejectionReason.EXCLUDED_SHARD), null, null, null, null, null, effectiveHourlyVolume, volumeUnknown, null, null)
             )
         }
         if (config.excludeEnchantedBooks && UnstackableItems.isEnchantedBook(quote.displayName, quote.itemId)) {

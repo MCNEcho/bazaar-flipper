@@ -92,6 +92,7 @@ data class FilterConfig(
     val requireVerifiedBazaarCatalog: Boolean = true,
     val excludeGardenMutations: Boolean = true,
     val excludeEssence: Boolean = false,
+    val excludeShards: Boolean = true,
     val excludeUnstackables: Boolean = false,
     val excludeEnchantedBooks: Boolean = false,
     val maxResults: Int = 20,
@@ -471,6 +472,7 @@ data class AppConfig(
         requireVerifiedBazaarCatalog = filters.requireVerifiedBazaarCatalog,
         excludeGardenMutations = filters.excludeGardenMutations,
         excludeEssence = filters.excludeEssence,
+        excludeShards = filters.excludeShards,
         excludeUnstackables = filters.excludeUnstackables,
         excludeEnchantedBooks = filters.excludeEnchantedBooks,
         maxResults = filters.maxResults,
@@ -535,7 +537,7 @@ data class AppConfig(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 14
+        const val CURRENT_SCHEMA_VERSION = 15
 
         fun fromLegacyModConfig(legacy: ModConfig, base: AppConfig = AppConfig()): AppConfig =
             base.copy(
@@ -564,6 +566,7 @@ data class AppConfig(
                     requireVerifiedBazaarCatalog = legacy.requireVerifiedBazaarCatalog,
                     excludeGardenMutations = legacy.excludeGardenMutations,
                     excludeEssence = legacy.excludeEssence,
+                    excludeShards = legacy.excludeShards,
                     excludeUnstackables = legacy.excludeUnstackables,
                     excludeEnchantedBooks = legacy.excludeEnchantedBooks,
                     maxResults = legacy.maxResults,
