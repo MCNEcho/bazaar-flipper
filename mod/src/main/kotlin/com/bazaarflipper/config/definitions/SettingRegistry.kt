@@ -208,6 +208,16 @@ object SettingRegistry {
             setter = { c, v -> c.copy(filters = c.filters.copy(excludeEssence = v)) },
         ),
         spec(
+            id = "filters.excludeShards",
+            category = SettingCategory.FLIP_FINDER,
+            group = "exclusions_and_pins",
+            type = SettingType.BoolType,
+            defaultValue = defaults.filters.excludeShards,
+            keywords = listOf("shard", "shards", "attribute", "hunting", "box", "exclude"),
+            getter = { it.filters.excludeShards },
+            setter = { c, v -> c.copy(filters = c.filters.copy(excludeShards = v)) },
+        ),
+        spec(
             id = "filters.excludeUnstackables",
             category = SettingCategory.FLIP_FINDER,
             group = "exclusions_and_pins",
