@@ -61,6 +61,7 @@ data class AutomationStatus(
 object ServerSafetyDetector {
     private val SAFETY_SUBSTRING_PATTERNS = listOf(
         "evacuating to hub",
+        "evacuating to your island",
         "game update",
         "scheduled reboot",
         "server will restart",
