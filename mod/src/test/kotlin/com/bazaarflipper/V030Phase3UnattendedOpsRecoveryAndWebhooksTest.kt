@@ -8,6 +8,7 @@ import com.bazaarflipper.client.BazaarScreenClassifier
 import com.bazaarflipper.client.ClassifiedBazaarScreen
 import com.bazaarflipper.client.RecoveryAction
 import com.bazaarflipper.client.ScreenCaptureCodec
+import com.bazaarflipper.client.ServerSafetyDetector
 import com.bazaarflipper.client.SessionAutoUnwindGuard
 import com.bazaarflipper.config.model.AppConfig
 import com.bazaarflipper.config.storage.ConfigStore
@@ -489,5 +490,132 @@ class V030Phase3UnattendedOpsRecoveryAndWebhooksTest {
         assertTrue(userPauseEngine.isUserPaused())
         userPauseEngine.onChatMessage("You were spawned in Limbo.")
         assertEquals(1, userPauseCallbacks.size, "Cancelled recovery must stay user-paused across subsequent Limbo kicks")
+    }
+
+    @Test
+    fun `7 Issue 45 scheduled reboot enforces 65s initial delay floor and Evacuating to Your Island is recoverable`() {
+        // (a) Evacuating to Your Island is detected as a recoverable safety pause (and player chat is still ignored).
+        val islandReason = ServerSafetyDetector.detectPauseReason("Evacuating to Your Island...")
+        assertEquals("Server safety auto-pause (evacuating to your island)", islandReason)
+        assertTrue(AutoRecoveryManager.isRecoverableSafetyPause(islandReason!!))
+        assertFalse(AutoRecoveryManager.isPreRebootWarning(islandReason))
+        assertNull(ServerSafetyDetector.detectPauseReason("[MVP+] SomePlayer: Evacuating to Your Island..."))
+
+        // (b) Pre-reboot countdown warnings enforce >= 65s initial delay even with delaySec = 30..45,
+        //     while retries after purse verification timeout fall back to normal delaySec.
+        for (warning in listOf("scheduled reboot", "server will restart", "game update")) {
+            var nowMs = 10_000L
+            val mgr = AutoRecoveryManager(clockMs = { nowMs }, jitterRandom = Random(7L))
+            val reason = "Server safety auto-pause ($warning)"
+            assertTrue(AutoRecoveryManager.isPreRebootWarning(reason))
+
+            val first = mgr.onSafetyPause(reason, enabled = true, delaySec = 45, maxRetries = 3, nowMs = nowMs)
+            assertTrue(first is RecoveryAction.Scheduled, "Expected Scheduled for $warning")
+            val firstWait = (first as RecoveryAction.Scheduled).waitSeconds
+            assertTrue(
+                firstWait in AutoRecoveryManager.SCHEDULED_REBOOT_MIN_DELAY_SEC..75,
+                "Initial $warning wait must be >= ${AutoRecoveryManager.SCHEDULED_REBOOT_MIN_DELAY_SEC}s (got ${firstWait}s)",
+            )
+
+            // Let attempt 1 time out during VERIFYING_PURSE -> retry attempt 2 uses normal delaySec (40..55s), not 65s floor.
+            nowMs += firstWait.toLong() * 1_000L
+            assertTrue(mgr.tick(null, true, 45, 3, nowMs) is RecoveryAction.SendCommand)
+            nowMs += AutoRecoveryManager.COMMAND_SETTLE_MS
+            assertTrue(mgr.tick(null, true, 45, 3, nowMs) is RecoveryAction.SendCommand)
+            nowMs += AutoRecoveryManager.COMMAND_SETTLE_MS
+            mgr.tick(null, true, 45, 3, nowMs)
+            nowMs += AutoRecoveryManager.PURSE_VERIFY_TIMEOUT_MS
+            val retry = mgr.tick(null, true, 45, 3, nowMs)
+            assertTrue(retry is RecoveryAction.Scheduled && retry.attempt == 2)
+            val retryWait = (retry as RecoveryAction.Scheduled).waitSeconds
+            assertTrue(retryWait in 40..55, "Retry after reboot elapsed should use normal 45s delay (got ${retryWait}s)")
+        }
+
+        // (c) Longer user-configured delaySec (90s) is respected above the 65s floor.
+        val longDelayMgr = AutoRecoveryManager(clockMs = { 10_000L }, jitterRandom = Random(0L))
+        val longSched = longDelayMgr.onSafetyPause(
+            "Server safety auto-pause (scheduled reboot)",
+            enabled = true,
+            delaySec = 90,
+            maxRetries = 3,
+            nowMs = 10_000L,
+        ) as RecoveryAction.Scheduled
+        assertTrue(longSched.waitSeconds in 85..100, "Expected 85..100s for delaySec=90, got ${longSched.waitSeconds}s")
+
+        // (d) Second distinct scheduled reboot within 5m (attemptsUsed already > 0) still enforces >= 65s floor.
+        var tPrior = 10_000L
+        val priorMgr = AutoRecoveryManager(clockMs = { tPrior }, jitterRandom = Random(1L))
+        val kick1 = priorMgr.onSafetyPause(islandReason, enabled = true, delaySec = 30, maxRetries = 3, nowMs = tPrior) as RecoveryAction.Scheduled
+        assertTrue(kick1.waitSeconds in 30..40, "Immediate island evacuation should use normal delaySec=30, got ${kick1.waitSeconds}s")
+        tPrior += kick1.waitSeconds.toLong() * 1_000L
+        priorMgr.tick(null, true, 30, 3, tPrior)
+        tPrior += AutoRecoveryManager.COMMAND_SETTLE_MS
+        priorMgr.tick(null, true, 30, 3, tPrior)
+        tPrior += AutoRecoveryManager.COMMAND_SETTLE_MS
+        priorMgr.tick(null, true, 30, 3, tPrior)
+        priorMgr.tick(100_000_000.0, true, 30, 3, tPrior)
+        tPrior += AutoRecoveryManager.PURSE_STABLE_MS
+        assertTrue(priorMgr.tick(100_000_000.0, true, 30, 3, tPrior) is RecoveryAction.ResumeFlipping)
+        assertEquals(1, priorMgr.attemptsUsed)
+        val rebootAfterKick = priorMgr.onSafetyPause(
+            "Server safety auto-pause (scheduled reboot)",
+            enabled = true,
+            delaySec = 30,
+            maxRetries = 3,
+            nowMs = tPrior + 60_000L,
+        ) as RecoveryAction.Scheduled
+        assertEquals(2, rebootAfterKick.attempt)
+        assertTrue(
+            rebootAfterKick.waitSeconds >= AutoRecoveryManager.SCHEDULED_REBOOT_MIN_DELAY_SEC,
+            "Distinct scheduled reboot after prior kick must still wait >=65s (got ${rebootAfterKick.waitSeconds}s)",
+        )
+
+        // (e) End-to-end live Hypixel reboot sequence:
+        //     0s: Scheduled Reboot -> 58s: Evacuating to Your Island... -> 58s: Sending to server mini73BK...
+        //     Only 1 alert, recovery stays active until >=65s, then runs /play sb -> /warp home -> resumes!
+        var liveMs = 100_000L
+        val liveMgr = AutoRecoveryManager(clockMs = { liveMs }, jitterRandom = Random(42L))
+        val alerts = ArrayList<String>()
+        val scheduledEvents = ArrayList<RecoveryAction.Scheduled>()
+        val liveEngine = BazaarAutomationEngine(
+            clockMs = { liveMs },
+            actionDelayMsProvider = { 50L },
+            suppressServerSafetyProvider = { liveMgr.isSuppressingSafetyPauses() },
+            onServerSafetyPause = { reason ->
+                val act = liveMgr.onSafetyPause(reason, enabled = true, delaySec = 45, maxRetries = 3, nowMs = liveMs)
+                if (act is RecoveryAction.Scheduled) scheduledEvents.add(act)
+            },
+            onNotification = { level, msg -> if (level == "ALERT") alerts.add(msg) },
+        )
+        liveEngine.startAutoFlipPortfolio { emptyList() }
+        liveEngine.onChatMessage("[Important] This server will restart soon: Scheduled Reboot")
+        assertTrue(liveEngine.isPaused())
+        assertEquals(1, alerts.size)
+        assertEquals(1, scheduledEvents.size)
+        val waitSec = scheduledEvents.single().waitSeconds
+        assertTrue(waitSec >= 65)
+
+        // At t=58s, Hypixel evacuates to island and transfers server; must NOT fire /play sb early or reset recovery.
+        liveMs += 58_000L
+        liveEngine.onChatMessage("Evacuating to Your Island...")
+        liveEngine.onChatMessage("Sending to server mini73BK...")
+        assertEquals(1, alerts.size, "Follow-up evacuation/transfer lines must not emit duplicate ALERTs")
+        assertEquals(1, scheduledEvents.size, "Active recovery must not re-schedule on follow-up evacuation lines")
+        assertEquals(RecoveryAction.None, liveMgr.tick(null, true, 45, 3, liveMs), "Must not send /play sb before 60s evacuation finishes")
+
+        // After full wait (>=65s), recovery runs /play sb -> /warp home -> verifies purse -> resumes!
+        liveMs = 100_000L + waitSec.toLong() * 1_000L
+        val play = liveMgr.tick(null, true, 45, 3, liveMs)
+        assertTrue(play is RecoveryAction.SendCommand && play.command == "play sb")
+        liveMs += AutoRecoveryManager.COMMAND_SETTLE_MS
+        val home = liveMgr.tick(null, true, 45, 3, liveMs)
+        assertTrue(home is RecoveryAction.SendCommand && home.command == "warp home")
+        liveMs += AutoRecoveryManager.COMMAND_SETTLE_MS
+        liveMgr.tick(null, true, 45, 3, liveMs)
+        liveMgr.tick(600_000_000.0, true, 45, 3, liveMs)
+        liveMs += AutoRecoveryManager.PURSE_STABLE_MS
+        assertTrue(liveMgr.tick(600_000_000.0, true, 45, 3, liveMs) is RecoveryAction.ResumeFlipping)
+        liveEngine.resumeFromRecovery()
+        assertFalse(liveEngine.isPaused())
     }
 }
