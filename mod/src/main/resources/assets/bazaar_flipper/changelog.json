@@ -11,7 +11,7 @@
             "No-Render / Low-Power AFK mode (#59): suppresses 3D world and particle rendering, lowers FPS/render distance, protects options.txt on save, and displays a clean dark status screen (/bzflip norender, keybind, Settings toggle, or Auto No-Render While Flipping).",
             "Large Purse preset & HUD Capital Utilization (#54): new Whale/Large Purse preset (250M max/order + Dynamic Slot Scaling with automatic restore when switching away), Max Order Budget promoted to Simple Mode, and live Deployed / Cap lines on the HUD.",
             "One-Click Redacted Support Bundle (.zip) export (#68): export summary, redacted config, debug log tail, order journal, and profit ledger from Settings -> About or /bzflip support (never includes secrets.json).",
-            "Hide HUD When Idle (#52): optional toggle in HUD settings to hide panels whenever flipping is stopped.",
+            "Hide HUD When Idle ON by default & persistent HUD trackers (#52, #72): HUD panels stay hidden while idle and remain crisp on top of No-Render and open Bazaar menus while flipping, with a live session Runtime timer and Reset Profit Tracker button + /bzflip profit reset (/bzflip stats reset, /bzflip resetprofit).",
             "In-Client Changelog (#70): view release notes anytime in Settings -> About -> What's New or via /bzflip changelog."
           ]
         },

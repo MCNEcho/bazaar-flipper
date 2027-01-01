@@ -20,6 +20,9 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.screens.Screen
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen
 import net.minecraft.resources.Identifier
 import java.util.Locale
 
@@ -214,16 +217,61 @@ object FlipHudOverlay {
         }
     }
 
+    fun formatDuration(seconds: Double): String {
+        val totalSec = if (seconds.isFinite() && seconds > 0.0) seconds.toLong() else 0L
+        val hrs = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        return when {
+            hrs > 0L -> String.format(Locale.US, "%dh %02dm %02ds", hrs, mins, secs)
+            mins > 0L -> String.format(Locale.US, "%dm %02ds", mins, secs)
+            else -> "${secs}s"
+        }
+    }
+
+    fun isContainerOverlayScreen(screen: Screen?): Boolean =
+        screen is AbstractContainerScreen<*> || screen is AbstractSignEditScreen
+
+    /**
+     * Returns true when HUD boxes should be rendered on top of an open container/sign screen via
+     * [ContainerOverlayController] instead of underneath on the base HUD layer: only during
+     * active unpaused automation or while No-Render is suppressing the 3D world.
+     */
+    fun shouldUseContainerOverlay(
+        isContainerOrSignScreen: Boolean,
+        isAutomationRunning: Boolean,
+        isAutomationPaused: Boolean,
+        isNoRenderSuppressed: Boolean,
+    ): Boolean = isContainerOrSignScreen && (isNoRenderSuppressed || (isAutomationRunning && !isAutomationPaused))
+
+    /** Safe centered exclusion rect for a container chest (up to 6 rows) or sign edit screen. */
+    fun containerExclusionRect(screenW: Int, screenH: Int, isSignScreen: Boolean): HudRect =
+        if (isSignScreen) {
+            val w = 148
+            val h = 124
+            HudRect((screenW - w) / 2, 34, w, h)
+        } else {
+            val w = 184
+            val h = 226
+            HudRect((screenW - w) / 2, (screenH - h) / 2, w, h)
+        }
+
+    fun filterNonOverlappingBoxes(
+        boxes: List<HudBoxRenderData>,
+        exclusion: HudRect,
+    ): List<HudBoxRenderData> = boxes.filterNot { it.rect.intersects(exclusion) }
+
+    fun hasAnyVisibleActiveBox(hudCfg: HudLayoutConfig): Boolean =
+        HudBoxId.entries.any { id -> id !in failedElements && elementConfig(hudCfg, id).visible }
+
     fun shouldRenderOverlay(
         hudCfg: HudLayoutConfig,
         isHudHidden: Boolean,
         isDebugScreenShown: Boolean,
         hasOpenScreen: Boolean,
         isAutomationRunning: Boolean,
-        isNoRenderSuppressed: Boolean = false,
     ): Boolean {
         if (!hudCfg.enabled) return false
-        if (isNoRenderSuppressed) return false
         if (hudCfg.hideInF1 && isHudHidden) return false
         if (hudCfg.hideInF3 && isDebugScreenShown) return false
         if (hudCfg.hideInMenus && hasOpenScreen) return false
@@ -231,41 +279,118 @@ object FlipHudOverlay {
         return true
     }
 
-    private fun render(graphics: GuiGraphicsExtractor) {
-        val appCfg = BazaarFlipperClient.appConfig
-        val hudCfg = appCfg.hud
-        if (!hudCfg.enabled) return
+    fun shouldRenderBaseHud(client: Minecraft): Boolean {
+        if (client.player == null) return false
+        val screen = client.gui.screen()
+        val isRunning = BazaarClientController.automation.isRunning()
+        val isPaused = BazaarClientController.isPaused()
+        if (shouldUseContainerOverlay(
+                isContainerOrSignScreen = isContainerOverlayScreen(screen),
+                isAutomationRunning = isRunning,
+                isAutomationPaused = isPaused,
+                isNoRenderSuppressed = NoRenderController.isRenderingSuppressed(),
+            )
+        ) {
+            return false
+        }
+        return shouldRenderOverlay(
+            hudCfg = BazaarFlipperClient.appConfig.hud,
+            isHudHidden = McGuiCompat.isHudHidden(client),
+            isDebugScreenShown = McGuiCompat.isDebugScreenShown(client),
+            hasOpenScreen = screen != null,
+            isAutomationRunning = isRunning,
+        )
+    }
 
-        val client = Minecraft.getInstance()
-        if (client.player == null) return
+    /**
+     * Renders non-overlapping HUD panels on top of an open container/sign screen when active
+     * unpaused automation or No-Render is running. Returns the rects actually rendered so callers
+     * can avoid placing hints over them.
+     */
+    fun renderOnContainerScreen(
+        client: Minecraft,
+        screen: Screen,
+        graphics: GuiGraphicsExtractor,
+    ): List<HudRect> {
+        if (client.player == null) return emptyList()
+        val isRunning = BazaarClientController.automation.isRunning()
+        val isPaused = BazaarClientController.isPaused()
+        if (!shouldUseContainerOverlay(
+                isContainerOrSignScreen = isContainerOverlayScreen(screen),
+                isAutomationRunning = isRunning,
+                isAutomationPaused = isPaused,
+                isNoRenderSuppressed = NoRenderController.isRenderingSuppressed(),
+            )
+        ) {
+            return emptyList()
+        }
+        val hudCfg = BazaarFlipperClient.appConfig.hud
         if (!shouldRenderOverlay(
                 hudCfg = hudCfg,
                 isHudHidden = McGuiCompat.isHudHidden(client),
                 isDebugScreenShown = McGuiCompat.isDebugScreenShown(client),
-                hasOpenScreen = client.gui.screen() != null,
-                isAutomationRunning = BazaarClientController.automation.isRunning(),
-                isNoRenderSuppressed = NoRenderController.isRenderingSuppressed(),
+                hasOpenScreen = true,
+                isAutomationRunning = isRunning,
             )
         ) {
-            return
+            return emptyList()
         }
+        val exclusion = containerExclusionRect(
+            screenW = client.window.guiScaledWidth,
+            screenH = client.window.guiScaledHeight,
+            isSignScreen = screen is AbstractSignEditScreen,
+        )
+        return renderVisibleBoxes(client, graphics, hudCfg, exclusion = exclusion)
+    }
 
+    fun computeCurrentBaseBoxRects(client: Minecraft): List<HudRect> {
+        if (!shouldRenderBaseHud(client)) return emptyList()
+        val hudCfg = BazaarFlipperClient.appConfig.hud
+        val palette = BazaarClientController.activeThemePalette()
+        return computeBoxes(
+            screenW = client.window.guiScaledWidth,
+            screenH = client.window.guiScaledHeight,
+            font = client.font,
+            layout = hudCfg,
+            palette = palette,
+            includeHidden = false,
+            samplePreview = false,
+        ).filter { it.id !in failedElements }.map { it.rect }
+    }
+
+    private fun render(graphics: GuiGraphicsExtractor) {
+        val client = Minecraft.getInstance()
+        if (!shouldRenderBaseHud(client)) return
+        renderVisibleBoxes(client, graphics, BazaarFlipperClient.appConfig.hud, exclusion = null)
+    }
+
+    private fun renderVisibleBoxes(
+        client: Minecraft,
+        graphics: GuiGraphicsExtractor,
+        hudCfg: HudLayoutConfig,
+        exclusion: HudRect?,
+    ): List<HudRect> {
+        val appCfg = BazaarFlipperClient.appConfig
         val palette = BazaarClientController.activeThemePalette()
         val cornerStyle = if (appCfg.appearance.roundedCorners) CornerStyle.ROUNDED else CornerStyle.SQUARE
         val font = client.font
         val screenW = client.window.guiScaledWidth
         val screenH = client.window.guiScaledHeight
 
-        val boxes = computeBoxes(screenW, screenH, font, hudCfg, palette, includeHidden = false, samplePreview = false)
+        val allBoxes = computeBoxes(screenW, screenH, font, hudCfg, palette, includeHidden = false, samplePreview = false)
+        val boxes = if (exclusion != null) filterNonOverlappingBoxes(allBoxes, exclusion) else allBoxes
+        val rendered = ArrayList<HudRect>(boxes.size)
         for (box in boxes) {
             if (box.id in failedElements) continue
             try {
                 renderBox(graphics, font, box, palette, cornerStyle)
+                rendered.add(box.rect)
             } catch (ex: Exception) {
                 failedElements.add(box.id)
                 ModTelemetry.error("hud", "Disabled failing HUD element ${box.id}: ${ex.message}", ex)
             }
         }
+        return rendered
     }
 
     private fun buildLines(
@@ -357,7 +482,7 @@ object FlipHudOverlay {
                 lines
             }
             HudBoxId.SESSION_PROFIT -> {
-                val lines = ArrayList<Pair<String, Int>>(5)
+                val lines = ArrayList<Pair<String, Int>>(6)
                 val profitCol = when {
                     profit.sessionRealizedProfit < 0.0 -> palette.error
                     profit.sessionRealizedProfit > 0.0 -> palette.bazaarProfit
@@ -368,7 +493,13 @@ object FlipHudOverlay {
                 } else {
                     "0/h"
                 }
+                val runtimeStr = if (samplePreview && profit.activeRunSeconds < 1.0) {
+                    "42m 18s"
+                } else {
+                    formatDuration(profit.activeRunSeconds)
+                }
                 lines.add("Profit: ${BazaarClientController.formatSignedCompact(profit.sessionRealizedProfit)} ($rateLabel)" to profitCol)
+                lines.add("Runtime: $runtimeStr" to palette.primaryText)
                 lines.add("Est: ${BazaarClientController.formatCompact(pred.conservativeCoinsPerHour)}-${BazaarClientController.formatCompact(pred.optimisticCoinsPerHour)}/h" to palette.info)
                 val capSnap = BazaarClientController.capitalUtilizationSnapshot()
                 if (capSnap != null) {

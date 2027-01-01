@@ -2,6 +2,7 @@ package com.bazaarflipper.ui
 
 import com.bazaarflipper.BazaarFlipperClient
 import com.bazaarflipper.client.BazaarClientController
+import com.bazaarflipper.client.NoRenderController
 import com.bazaarflipper.ui.compat.CornerStyle
 import com.bazaarflipper.ui.compat.McGuiCompat
 import com.bazaarflipper.ui.compat.McScreenAdapter
@@ -35,6 +36,9 @@ object ContainerOverlayController {
         registered = true
         ScreenEvents.AFTER_INIT.register { client, screen, _, _ ->
             if (screen is AbstractSignEditScreen) {
+                ScreenEvents.afterExtract(screen).register { s, graphics, _, _, _ ->
+                    FlipHudOverlay.renderOnContainerScreen(client, s, graphics)
+                }
                 ScreenKeyboardEvents.allowKeyPress(screen).register { _, event ->
                     !BazaarClientController.handleSignKeyEvent(client, event)
                 }
@@ -43,7 +47,8 @@ object ContainerOverlayController {
             if (screen !is AbstractContainerScreen<*>) return@register
 
             ScreenEvents.afterExtract(screen).register { s, graphics, mouseX, mouseY, _ ->
-                renderBar(client, s, graphics, mouseX, mouseY)
+                val renderedHudRects = FlipHudOverlay.renderOnContainerScreen(client, s, graphics)
+                renderBar(client, s, graphics, mouseX, mouseY, renderedHudRects)
             }
             ScreenMouseEvents.allowMouseClick(screen).register { s, event ->
                 val btn = McScreenAdapter.normalizeMouseButton(event.button())
@@ -104,6 +109,7 @@ object ContainerOverlayController {
         graphics: GuiGraphicsExtractor,
         mouseX: Int,
         mouseY: Int,
+        renderedHudRects: List<HudRect>,
     ) {
         val p = BazaarClientController.activeThemePalette()
         val cs = if (BazaarFlipperClient.appConfig.appearance.roundedCorners) CornerStyle.ROUNDED else CornerStyle.SQUARE
@@ -155,5 +161,25 @@ object ContainerOverlayController {
         McGuiCompat.drawRoundedRect(graphics, gRect.x, gRect.y, gRect.width, gRect.height, gBg, cs)
         McGuiCompat.drawRoundedOutline(graphics, gRect.x, gRect.y, gRect.width, gRect.height, p.border, cs)
         McGuiCompat.centeredText(graphics, font, "Settings", gRect.centerX, BAR_Y + 5, p.primaryText, shadow = false)
+
+        if (NoRenderController.isRenderingSuppressed()) {
+            val keyHint = BazaarClientController.noRenderKeyDisplayName()
+            val nrText = if (keyHint != null) {
+                "No-Render ON · [$keyHint] to restore"
+            } else {
+                "No-Render ON · /bzflip norender"
+            }
+            val pillH = font.lineHeight + 4
+            val pillY = BAR_Y + BAR_H + 3
+            val clipped = McGuiCompat.ellipsize(font, nrText, (screen.width - 24).coerceAtLeast(80))
+            val pillW = font.width(clipped) + 10
+            val pillRect = HudRect((screen.width - pillW) / 2, pillY, pillW, pillH)
+            val chestRect = FlipHudOverlay.containerExclusionRect(screen.width, screen.height, isSignScreen = false)
+            if (!pillRect.intersects(chestRect) && renderedHudRects.none { it.intersects(pillRect) }) {
+                McGuiCompat.drawRoundedRect(graphics, pillRect.x, pillRect.y, pillRect.width, pillRect.height, p.surface, cs)
+                McGuiCompat.drawRoundedOutline(graphics, pillRect.x, pillRect.y, pillRect.width, pillRect.height, p.border, cs)
+                McGuiCompat.centeredText(graphics, font, clipped, pillRect.centerX, pillRect.y + 2, p.mutedText, shadow = false)
+            }
+        }
     }
 }

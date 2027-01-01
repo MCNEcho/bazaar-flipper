@@ -17,6 +17,9 @@ data class HudRect(
 
     fun contains(px: Double, py: Double): Boolean =
         px >= x && px < right && py >= y && py < bottom
+
+    fun intersects(other: HudRect): Boolean =
+        x < other.right && right > other.x && y < other.bottom && bottom > other.y
 }
 
 data class HudSnapResult(

@@ -191,7 +191,7 @@ data class HudElementConfig(
 @Serializable
 data class HudLayoutConfig(
     val enabled: Boolean = true,
-    val hideWhenIdle: Boolean = false,
+    val hideWhenIdle: Boolean = true,
     val hideInF1: Boolean = true,
     val hideInF3: Boolean = true,
     val hideInMenus: Boolean = false,
@@ -562,7 +562,7 @@ data class AppConfig(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 16
+        const val CURRENT_SCHEMA_VERSION = 17
 
         fun fromLegacyModConfig(legacy: ModConfig, base: AppConfig = AppConfig()): AppConfig =
             base.copy(

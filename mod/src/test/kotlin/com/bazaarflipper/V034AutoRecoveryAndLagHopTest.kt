@@ -45,9 +45,9 @@ class V034AutoRecoveryAndLagHopTest {
     fun `61 Auto-Recovery defaults to enabled and migrates v15 configs while respecting explicit v16 opt-out`() {
         assertTrue(AppConfig().orders.autoRecoveryEnabled)
         assertTrue(ModConfig().autoRecoveryEnabled)
-        assertEquals(16, AppConfig.CURRENT_SCHEMA_VERSION)
+        assertTrue(AppConfig.CURRENT_SCHEMA_VERSION >= 16)
 
-        // Existing v15 config with autoRecoveryEnabled=false migrates to v16 with autoRecoveryEnabled=true.
+        // Existing v15 config with autoRecoveryEnabled=false migrates through v16 with autoRecoveryEnabled=true.
         val v15Json = """
             {
               "schemaVersion": 15,
@@ -57,7 +57,7 @@ class V034AutoRecoveryAndLagHopTest {
             }
         """.trimIndent()
         val (migrated, warnings) = ConfigStore.decodeResilient(v15Json, "v15.json")
-        assertEquals(16, migrated.schemaVersion)
+        assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, migrated.schemaVersion)
         assertTrue(migrated.orders.autoRecoveryEnabled, "v15->v16 migration must enable Auto-Recovery by default")
         assertTrue(warnings.any { it.contains("v15->v16") })
 
@@ -71,7 +71,7 @@ class V034AutoRecoveryAndLagHopTest {
             }
         """.trimIndent()
         val (optOut, _) = ConfigStore.decodeResilient(v16OptOutJson, "v16.json")
-        assertEquals(16, optOut.schemaVersion)
+        assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, optOut.schemaVersion)
         assertFalse(optOut.orders.autoRecoveryEnabled, "Explicit v16 autoRecoveryEnabled=false must be preserved")
     }
 

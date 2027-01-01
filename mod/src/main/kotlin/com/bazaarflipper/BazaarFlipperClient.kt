@@ -254,8 +254,8 @@ object BazaarFlipperClient : ClientModInitializer {
             coflnetSource = coflnet,
             profitLedgerPath = ledgerPath,
         )
-        FlipHudOverlay.register()
         NoRenderOverlay.register()
+        FlipHudOverlay.register()
         ContainerOverlayController.register()
 
         ClientPlayConnectionEvents.DISCONNECT.register { _, client ->

@@ -6,6 +6,7 @@ import com.bazaarflipper.client.BazaarClientController
 import com.bazaarflipper.client.NoRenderController
 import com.bazaarflipper.ui.compat.CornerStyle
 import com.bazaarflipper.ui.compat.McGuiCompat
+import com.bazaarflipper.ui.hud.HudRect
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
 import net.minecraft.client.Minecraft
@@ -37,12 +38,62 @@ object NoRenderOverlay {
         val screenH = client.window.guiScaledHeight
         graphics.fill(0, 0, screenW, screenH, BACKDROP_COLOR)
 
-        // When an automated Bazaar chest/sign screen is open, keep the dark backdrop behind it
-        // without drawing the centered card underneath container slots.
+        // When an automated Bazaar chest/sign screen is open, keep the dark backdrop behind it;
+        // ContainerOverlayController renders the HUD trackers and top bar cleanly on top.
         if (client.gui.screen() != null) return
 
         val font = client.font
         val palette = BazaarClientController.activeThemePalette()
+        val keyHint = BazaarClientController.noRenderKeyDisplayName()
+        val restoreHint = if (keyHint != null) {
+            "Press [$keyHint] or run /bzflip norender to restore rendering"
+        } else {
+            "Run /bzflip norender (or bind Toggle No-Render) to restore rendering"
+        }
+
+        // When at least one corner HUD panel is actively rendering on top of this backdrop, draw
+        // only a compact restore pill in guaranteed free space (between top or bottom HUD boxes).
+        val hudCfg = BazaarFlipperClient.appConfig.hud
+        if (FlipHudOverlay.shouldRenderBaseHud(client) && FlipHudOverlay.hasAnyVisibleActiveBox(hudCfg)) {
+            val hudRects = FlipHudOverlay.computeCurrentBaseBoxRects(client)
+            val compactText = if (keyHint != null) {
+                "No-Render ON · [$keyHint] to restore"
+            } else {
+                "No-Render ON · /bzflip norender"
+            }
+            val topBand = HudRect(0, 4, screenW, 24)
+            val topLeftRight = hudRects.filter { it.intersects(topBand) && it.centerX < screenW / 2 }
+                .maxOfOrNull { it.right } ?: 0
+            val topRightLeft = hudRects.filter { it.intersects(topBand) && it.centerX >= screenW / 2 }
+                .minOfOrNull { it.x } ?: screenW
+            val topGap = topRightLeft - topLeftRight - 12
+
+            val bottomBand = HudRect(0, screenH - 26, screenW, 22)
+            val botLeftRight = hudRects.filter { it.intersects(bottomBand) && it.centerX < screenW / 2 }
+                .maxOfOrNull { it.right } ?: 0
+            val botRightLeft = hudRects.filter { it.intersects(bottomBand) && it.centerX >= screenW / 2 }
+                .minOfOrNull { it.x } ?: screenW
+            val botGap = botRightLeft - botLeftRight - 12
+
+            val placement = when {
+                topGap >= 110 -> Triple(topLeftRight + 6, 8, topGap)
+                botGap >= 110 -> Triple(botLeftRight + 6, screenH - 22, botGap)
+                else -> null
+            }
+            if (placement != null) {
+                val (slotX, pillY, availW) = placement
+                val clipped = McGuiCompat.ellipsize(font, compactText, (availW - 12).coerceAtLeast(60))
+                val pillW = (font.width(clipped) + 12).coerceAtMost(availW)
+                val pillX = slotX + (availW - pillW) / 2
+                val pillH = font.lineHeight + 6
+                val cs = if (BazaarFlipperClient.appConfig.appearance.roundedCorners) CornerStyle.ROUNDED else CornerStyle.SQUARE
+                McGuiCompat.drawRoundedRect(graphics, pillX, pillY, pillW, pillH, palette.surface, cs)
+                McGuiCompat.drawRoundedOutline(graphics, pillX, pillY, pillW, pillH, palette.border, cs)
+                McGuiCompat.centeredText(graphics, font, clipped, pillX + pillW / 2, pillY + 3, palette.mutedText, shadow = false)
+            }
+            return
+        }
+
         val cfg = BazaarFlipperClient.config
         val autoStatus = BazaarClientController.automation.status()
         val profit = BazaarClientController.profitLedger.snapshot(cfg.dailyBazaarLimitCoins)
@@ -65,6 +116,7 @@ object NoRenderOverlay {
         } else {
             "0/h"
         }
+        val runtimeLabel = FlipHudOverlay.formatDuration(profit.activeRunSeconds)
         val deployedLine = if (capSnap != null) {
             val dep = BazaarClientController.formatCompact(capSnap.deployedCoins)
             val tot = BazaarClientController.formatCompact(capSnap.totalPortfolioCoins)
@@ -73,17 +125,11 @@ object NoRenderOverlay {
         } else {
             "Purse: $purseLabel"
         }
-        val keyHint = BazaarClientController.noRenderKeyDisplayName()
-        val restoreHint = if (keyHint != null) {
-            "Press [$keyHint] or run /bzflip norender to restore rendering"
-        } else {
-            "Run /bzflip norender (or bind Toggle No-Render) to restore rendering"
-        }
 
         val lines = listOf(
             "BAZAAR FLIPPER — LOW-POWER AFK MODE" to palette.accent,
             "Status: $modeText" to if (autoStatus.paused) palette.warning else palette.primaryText,
-            "Profit: ${BazaarClientController.formatSignedCompact(profit.sessionRealizedProfit)} ($rateLabel)" to
+            "Profit: ${BazaarClientController.formatSignedCompact(profit.sessionRealizedProfit)} ($rateLabel) · Runtime: $runtimeLabel" to
                 if (profit.sessionRealizedProfit < 0.0) palette.error else palette.bazaarProfit,
             "Orders: ${autoStatus.activeOrdersCount}/$slotCap slots (${buyCnt}B · ${sellCnt}S)" to palette.info,
             deployedLine to palette.primaryText,

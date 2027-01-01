@@ -613,14 +613,22 @@ class V034SlowCancelAndHudTest {
 
     @Test
     @Suppress("UNCHECKED_CAST")
-    fun `52 Hide HUD When Idle defaults off, persists cleanly, registers in Simple Mode, and hides only when IDLE`() {
+    fun `52 and 72 Hide HUD When Idle defaults ON, migrates v16 to v17, keeps HUD visible in No-Render and Bazaar menus while running`() {
         val defaults = AppConfig()
-        assertFalse(defaults.hud.hideWhenIdle, "hud.hideWhenIdle must default to false")
+        assertTrue(defaults.hud.hideWhenIdle, "hud.hideWhenIdle must default to true (#72)")
+        assertEquals(17, AppConfig.CURRENT_SCHEMA_VERSION)
 
-        // Backwards compatibility: existing JSON without hideWhenIdle decodes cleanly as false.
-        val legacyHudJson = """{"schemaVersion":16,"hud":{"enabled":true}}"""
-        val (decodedLegacy, _) = ConfigStore.decodeResilient(legacyHudJson, "legacy-hud.json")
-        assertFalse(decodedLegacy.hud.hideWhenIdle)
+        // Schema v16 configs migrate to v17 with hideWhenIdle=true.
+        val v16HudJson = """{"schemaVersion":16,"hud":{"enabled":true,"hideWhenIdle":false}}"""
+        val (migratedV16, warnings) = ConfigStore.decodeResilient(v16HudJson, "v16-hud.json")
+        assertEquals(17, migratedV16.schemaVersion)
+        assertTrue(migratedV16.hud.hideWhenIdle, "v16->v17 migration should enable hideWhenIdle by default")
+        assertTrue(warnings.any { it.contains("v16->v17") })
+
+        // Explicit v17 config with hideWhenIdle=false is respected.
+        val explicitV17Json = """{"schemaVersion":17,"hud":{"enabled":true,"hideWhenIdle":false}}"""
+        val (decodedV17, _) = ConfigStore.decodeResilient(explicitV17Json, "v17-hud.json")
+        assertFalse(decodedV17.hud.hideWhenIdle)
 
         // SettingRegistry exposes hud.hideWhenIdle in Simple Mode under HUD category & enabledWhen hud.enabled.
         val spec = SettingRegistry.byId("hud.hideWhenIdle") as? SettingSpec<Boolean>
@@ -633,28 +641,114 @@ class V034SlowCancelAndHudTest {
         val simpleHudIds = SettingsSession(defaults).visibleSpecs(SettingCategory.HUD).map { it.id }
         assertTrue("hud.hideWhenIdle" in simpleHudIds)
 
-        val enabledCfg = spec.setter(defaults, true)
-        assertTrue(enabledCfg.hud.hideWhenIdle)
+        val disabledCfg = spec.setter(defaults, false)
+        assertFalse(disabledCfg.hud.hideWhenIdle)
 
-        // FlipHudOverlay.shouldRenderOverlay behavior across idle vs active states.
-        val hudHideIdle = HudLayoutConfig(enabled = true, hideWhenIdle = true, hideInF1 = true, hideInF3 = true, hideInMenus = false)
+        // FlipHudOverlay.shouldRenderOverlay behavior across idle, active, menu, and No-Render states.
+        val hudDefault = HudLayoutConfig(enabled = true, hideWhenIdle = true, hideInF1 = true, hideInF3 = true, hideInMenus = false)
         assertFalse(
-            FlipHudOverlay.shouldRenderOverlay(hudHideIdle, isHudHidden = false, isDebugScreenShown = false, hasOpenScreen = false, isAutomationRunning = false),
+            FlipHudOverlay.shouldRenderOverlay(hudDefault, isHudHidden = false, isDebugScreenShown = false, hasOpenScreen = false, isAutomationRunning = false),
             "HUD must hide when hideWhenIdle=true and automation is IDLE",
         )
         assertTrue(
-            FlipHudOverlay.shouldRenderOverlay(hudHideIdle, isHudHidden = false, isDebugScreenShown = false, hasOpenScreen = false, isAutomationRunning = true),
+            FlipHudOverlay.shouldRenderOverlay(hudDefault, isHudHidden = false, isDebugScreenShown = false, hasOpenScreen = false, isAutomationRunning = true),
             "HUD must render when hideWhenIdle=true and automation is running",
         )
+        assertTrue(
+            FlipHudOverlay.shouldRenderOverlay(hudDefault, isHudHidden = false, isDebugScreenShown = false, hasOpenScreen = true, isAutomationRunning = true),
+            "HUD must stay visible during No-Render and open Bazaar menus while automation is running",
+        )
         assertFalse(
-            FlipHudOverlay.shouldRenderOverlay(hudHideIdle, isHudHidden = true, isDebugScreenShown = false, hasOpenScreen = false, isAutomationRunning = true),
+            FlipHudOverlay.shouldRenderOverlay(hudDefault.copy(hideInMenus = true), isHudHidden = false, isDebugScreenShown = false, hasOpenScreen = true, isAutomationRunning = true),
+            "hideInMenus=true must still suppress HUD when a screen is open",
+        )
+        assertFalse(
+            FlipHudOverlay.shouldRenderOverlay(hudDefault, isHudHidden = true, isDebugScreenShown = false, hasOpenScreen = false, isAutomationRunning = true),
             "F1 hide must still apply when running",
         )
+
+        // Container overlay routing and container-bounds overlap filtering (#72)
+        assertTrue(FlipHudOverlay.shouldUseContainerOverlay(true, isAutomationRunning = true, isAutomationPaused = false, isNoRenderSuppressed = false))
+        assertTrue(FlipHudOverlay.shouldUseContainerOverlay(true, isAutomationRunning = false, isAutomationPaused = false, isNoRenderSuppressed = true))
+        assertFalse(FlipHudOverlay.shouldUseContainerOverlay(true, isAutomationRunning = true, isAutomationPaused = true, isNoRenderSuppressed = false))
+        assertFalse(FlipHudOverlay.shouldUseContainerOverlay(false, isAutomationRunning = true, isAutomationPaused = false, isNoRenderSuppressed = true))
+
+        val dummyEl = com.bazaarflipper.config.model.HudElementConfig()
+        fun box(id: com.bazaarflipper.ui.HudBoxId, x: Int, y: Int, w: Int, h: Int) =
+            com.bazaarflipper.ui.HudBoxRenderData(id, w, h, emptyList(), dummyEl, com.bazaarflipper.ui.hud.HudRect(x, y, w, h))
+
+        // At 960x540 (1080p GUI scale 2), all 4 corner boxes sit cleanly outside the centered chest.
+        val chest960 = FlipHudOverlay.containerExclusionRect(960, 540, isSignScreen = false)
+        val boxes960 = listOf(
+            box(com.bazaarflipper.ui.HudBoxId.STATUS_FLIPS, 8, 8, 236, 85),
+            box(com.bazaarflipper.ui.HudBoxId.ACTIVE_ORDERS, 8, 460, 190, 72),
+            box(com.bazaarflipper.ui.HudBoxId.SESSION_PROFIT, 750, 442, 202, 90),
+            box(com.bazaarflipper.ui.HudBoxId.DATA_AGE, 790, 8, 162, 46),
+        )
+        assertEquals(4, FlipHudOverlay.filterNonOverlappingBoxes(boxes960, chest960).size)
+
+        // At 480x270 (1080p GUI scale 4), boxes intersecting the chest are filtered out so zero slots are covered.
+        val chest480 = FlipHudOverlay.containerExclusionRect(480, 270, isSignScreen = false)
+        val boxes480 = listOf(
+            box(com.bazaarflipper.ui.HudBoxId.STATUS_FLIPS, 8, 8, 236, 85), // overlaps chest (x=148..332, y=22..248)
+            box(com.bazaarflipper.ui.HudBoxId.DATA_AGE, 340, 8, 132, 46),   // clears chest (x=340 >= 332)
+        )
+        val filtered480 = FlipHudOverlay.filterNonOverlappingBoxes(boxes480, chest480)
+        assertEquals(listOf(com.bazaarflipper.ui.HudBoxId.DATA_AGE), filtered480.map { it.id })
+
+        // NoRenderOverlay fallback helper: returns false if every HUD box is hidden.
+        val allHidden = hudDefault.copy(
+            topFlips = hudDefault.topFlips.copy(visible = false),
+            activeOrders = hudDefault.activeOrders.copy(visible = false),
+            sessionProfit = hudDefault.sessionProfit.copy(visible = false),
+            dataAge = hudDefault.dataAge.copy(visible = false),
+        )
+        assertTrue(FlipHudOverlay.hasAnyVisibleActiveBox(hudDefault))
+        assertFalse(FlipHudOverlay.hasAnyVisibleActiveBox(allHidden))
 
         val hudAlwaysShow = HudLayoutConfig(enabled = true, hideWhenIdle = false)
         assertTrue(
             FlipHudOverlay.shouldRenderOverlay(hudAlwaysShow, isHudHidden = false, isDebugScreenShown = false, hasOpenScreen = false, isAutomationRunning = false),
             "HUD must remain visible when hideWhenIdle=false even while IDLE",
         )
+    }
+
+    @Test
+    fun `72 session runtime formatting and profit tracker reset preserve open positions and daily limit`() {
+        assertEquals("0s", FlipHudOverlay.formatDuration(0.0))
+        assertEquals("0s", FlipHudOverlay.formatDuration(-10.0))
+        assertEquals("0s", FlipHudOverlay.formatDuration(Double.NaN))
+        assertEquals("45s", FlipHudOverlay.formatDuration(45.9))
+        assertEquals("1m 00s", FlipHudOverlay.formatDuration(60.0))
+        assertEquals("12m 34s", FlipHudOverlay.formatDuration(754.2))
+        assertEquals("1h 01m 01s", FlipHudOverlay.formatDuration(3661.0))
+
+        var fakeNow = 1_700_000_000_000L
+        val ledger = com.bazaarflipper.profit.RealizedProfitLedger(clockMs = { fakeNow })
+        ledger.onAutoFlipStarted(fakeNow)
+        ledger.recordBuyFill("Summoning Eye", 10, 1_000_000.0, fakeNow)
+        fakeNow += 300_000L // +5m
+        ledger.recordSellFill("Summoning Eye", 4, 1_200_000.0, taxRate = 0.01, nowMs = fakeNow)
+
+        val beforeReset = ledger.snapshot(dailyLimitCoins = 10_000_000_000.0)
+        assertTrue(beforeReset.sessionRealizedProfit > 0.0)
+        assertEquals(300.0, beforeReset.activeRunSeconds, 0.01)
+        assertTrue(beforeReset.dailyVolumeUsedCoins > 0.0)
+        assertEquals(1, ledger.openPositionCount())
+        assertTrue(ledger.sessionProfitSeries().size >= 2)
+
+        // Reset session profit & runtime while active; preserve open positions & daily volume.
+        ledger.startNewSession(fakeNow)
+        ledger.onAutoFlipStarted(fakeNow)
+        val rightAfterReset = ledger.snapshot(dailyLimitCoins = 10_000_000_000.0)
+        assertEquals(0.0, rightAfterReset.sessionRealizedProfit, 0.01)
+        assertEquals(0.0, rightAfterReset.activeRunSeconds, 0.01)
+        assertEquals(listOf(0.0), ledger.sessionProfitSeries())
+        assertEquals(1, ledger.openPositionCount(), "Open positions must be preserved across session reset")
+        assertEquals(beforeReset.dailyVolumeUsedCoins, rightAfterReset.dailyVolumeUsedCoins, 0.01, "Daily Bazaar limit usage must be preserved")
+
+        // Runtime continues ticking from 0s after reset while active.
+        fakeNow += 95_000L
+        assertEquals("1m 35s", FlipHudOverlay.formatDuration(ledger.activeRunSeconds(fakeNow)))
     }
 }

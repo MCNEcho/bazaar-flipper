@@ -123,6 +123,7 @@ class ModernSettingsScreen(
         NONE,
         RESET_CATEGORY,
         RESET_ALL,
+        RESET_PROFIT,
         UNSAVED_CHANGES,
     }
 
@@ -154,6 +155,7 @@ class ModernSettingsScreen(
             val button: ActionButtonWidget,
             override var y: Int,
             override val height: Int,
+            val dynamicTag: String? = null,
         ) : ListRow
 
         data class QuickControlsRow(
@@ -647,6 +649,29 @@ class ModernSettingsScreen(
         }
     }
 
+    private fun formatResetProfitButtonLabel(): String {
+        val profitSnap = BazaarClientController.profitLedger.snapshot(session.currentConfig.orders.dailyBazaarLimitCoins)
+        return "${tr("bazaar_flipper.settings.reset_profit")} (${BazaarClientController.formatSignedCompact(profitSnap.sessionRealizedProfit)} · ${FlipHudOverlay.formatDuration(profitSnap.activeRunSeconds)})"
+    }
+
+    private fun addResetProfitActionRow(c: LayoutRect, listTop: Int, cursorY: Int): Int {
+        val resetLabel = formatResetProfitButtonLabel()
+        val resetProfitBtn = ActionButtonWidget(
+            x = c.x + 8,
+            y = listTop + cursorY + 4,
+            width = (c.width - 20).coerceIn(140, 240),
+            height = 18,
+            label = resetLabel,
+            variant = ButtonVariant.SECONDARY,
+            tooltip = "Resets session profit, HUD sparkline, and runtime timer while keeping open positions & daily limit (/bzflip profit reset)",
+        ) {
+            openModal(ConfirmModalKind.RESET_PROFIT)
+        }
+        listRows.add(ListRow.ExtraActionRow(resetLabel, resetProfitBtn, listTop + cursorY, 26, dynamicTag = "reset_profit"))
+        rowRelativeY.add(cursorY)
+        return cursorY + 26
+    }
+
     private fun rebuildRows() {
         if (activeCategory !in visibleCategories()) {
             activeCategory = SettingCategory.GENERAL
@@ -775,6 +800,8 @@ class ModernSettingsScreen(
             listRows.add(ListRow.ExtraActionRow("No-Render AFK Mode", noRenderBtn, listTop + cursorY, 26))
             rowRelativeY.add(cursorY)
             cursorY += 26
+
+            cursorY = addResetProfitActionRow(c, listTop, cursorY)
         }
 
         // Persistent 1-line slot headroom status/warning under Quick Start (updates in-place with zero focus loss)
@@ -824,6 +851,8 @@ class ModernSettingsScreen(
             listRows.add(ListRow.ExtraActionRow(tr("bazaar_flipper.settings.edit_hud_layout"), hudBtn, listTop + cursorY, 26))
             rowRelativeY.add(cursorY)
             cursorY += 26
+
+            cursorY = addResetProfitActionRow(c, listTop, cursorY)
         }
 
         // Quick Theme selector + Theme Editor button at top of Appearance category
@@ -1764,6 +1793,20 @@ class ModernSettingsScreen(
                     },
                 )
             }
+            ConfirmModalKind.RESET_PROFIT -> {
+                modalButtons.add(
+                    ActionButtonWidget(mx + mw - 166, by, 76, 18, tr("bazaar_flipper.settings.confirm"), ButtonVariant.DANGER) {
+                        BazaarClientController.resetSessionProfitFromUi()
+                        closeModal()
+                        rebuildRows()
+                    },
+                )
+                modalButtons.add(
+                    ActionButtonWidget(mx + mw - 84, by, 76, 18, tr("bazaar_flipper.settings.cancel"), ButtonVariant.SECONDARY) {
+                        closeModal()
+                    },
+                )
+            }
             ConfirmModalKind.UNSAVED_CHANGES -> {
                 val bw = ((mw - 24) / 3).coerceAtLeast(62)
                 modalButtons.add(
@@ -1997,6 +2040,9 @@ class ModernSettingsScreen(
                         McGuiCompat.text(graphics, font, groupLabel, c.x + 10, row.y + 6, p.accent, shadow = false)
                     }
                     is ListRow.ExtraActionRow -> {
+                        if (row.dynamicTag == "reset_profit") {
+                            row.button.label = formatResetProfitButtonLabel()
+                        }
                         row.button.render(graphics, ctx, mouseX, effMouseY)
                     }
                     is ListRow.QuickControlsRow -> {
@@ -2680,6 +2726,7 @@ class ModernSettingsScreen(
         val (titleKey, bodyKey) = when (activeModal) {
             ConfirmModalKind.RESET_CATEGORY -> "bazaar_flipper.modal.reset_category.title" to "bazaar_flipper.modal.reset_category.body"
             ConfirmModalKind.RESET_ALL -> "bazaar_flipper.modal.reset_all.title" to "bazaar_flipper.modal.reset_all.body"
+            ConfirmModalKind.RESET_PROFIT -> "bazaar_flipper.modal.reset_profit.title" to "bazaar_flipper.modal.reset_profit.body"
             ConfirmModalKind.UNSAVED_CHANGES -> "bazaar_flipper.modal.unsaved.title" to "bazaar_flipper.modal.unsaved.body"
             ConfirmModalKind.NONE -> return
         }
