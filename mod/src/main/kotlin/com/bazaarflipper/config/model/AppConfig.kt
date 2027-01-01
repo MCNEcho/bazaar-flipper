@@ -181,6 +181,7 @@ data class HudElementConfig(
 @Serializable
 data class HudLayoutConfig(
     val enabled: Boolean = true,
+    val hideWhenIdle: Boolean = false,
     val hideInF1: Boolean = true,
     val hideInF3: Boolean = true,
     val hideInMenus: Boolean = false,

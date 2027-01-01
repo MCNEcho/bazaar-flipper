@@ -2,6 +2,7 @@ package com.bazaarflipper.ui.screens
 
 import com.bazaarflipper.BazaarFlipperClient
 import com.bazaarflipper.client.BazaarClientController
+import com.bazaarflipper.client.DynamicSlotScaler
 import com.bazaarflipper.config.BazaarTaxTier
 import com.bazaarflipper.config.FlipSortBy
 import com.bazaarflipper.config.FlipSpeed
@@ -74,6 +75,46 @@ class ModernSettingsScreen(
         var lastScrollOffset: Int = 0
         private val collapsedGroups = LinkedHashSet<String>()
         private var detailsPanelRequested: Boolean = true
+
+        /**
+         * Returns a non-blocking SELL headroom hint when Dynamic Slot Scaling is off and
+         * `maxActiveOrders` leaves fewer than `DynamicSlotScaler.reservedSellHeadroom(tier)` free
+         * Bazaar slots for SELL offers/claims; returns null when headroom is healthy or scaling is on.
+         */
+        fun sellHeadroomWarning(cfg: AppConfig): String? {
+            if (cfg.orders.dynamicSlotScalingEnabled) return null
+            val tier = cfg.general.bazaarFlipperUpgrade
+            val tierMax = tier.maxBazaarOrderSlots
+            val headroom = DynamicSlotScaler.reservedSellHeadroom(tier)
+            val safeCeiling = (tierMax - headroom).coerceAtLeast(1)
+            val effectiveConfigured = cfg.orders.maxActiveOrders.coerceIn(1, tierMax)
+            if (effectiveConfigured <= safeCeiling) return null
+            val remainingSellSlots = (tierMax - effectiveConfigured).coerceAtLeast(0)
+            return if (remainingSellSlots == 0) {
+                "Tip: Use <=$safeCeiling orders or Dynamic Slot Scaling ($effectiveConfigured/$tierMax leaves 0 SELL slots)."
+            } else {
+                "Tip: Use <=$safeCeiling orders or Dynamic Slot Scaling ($effectiveConfigured/$tierMax leaves $remainingSellSlots SELL slot(s))."
+            }
+        }
+
+        /**
+         * Live single-line slot headroom status rendered under Quick Start in `SettingCategory.GENERAL`.
+         * Kept persistently in the row list so crossing the warning threshold updates text/color in place
+         * without rebuilding widgets or dropping slider/dropdown focus.
+         */
+        fun slotHeadroomStatusLine(cfg: AppConfig): Pair<String, Boolean> {
+            sellHeadroomWarning(cfg)?.let { return it to true }
+            val tier = cfg.general.bazaarFlipperUpgrade
+            val tierMax = tier.maxBazaarOrderSlots
+            val headroom = DynamicSlotScaler.reservedSellHeadroom(tier)
+            val safeCeiling = (tierMax - headroom).coerceAtLeast(1)
+            if (cfg.orders.dynamicSlotScalingEnabled) {
+                return "Slots: Dynamic scaling active (up to $safeCeiling/$tierMax order cap, $headroom SELL slots reserved)." to false
+            }
+            val effectiveConfigured = cfg.orders.maxActiveOrders.coerceIn(1, tierMax)
+            val remainingSellSlots = (tierMax - effectiveConfigured).coerceAtLeast(0)
+            return "Slots: $effectiveConfigured/$tierMax max orders ($remainingSellSlots SELL slot(s) free)." to false
+        }
     }
 
     private enum class ConfirmModalKind {
@@ -161,9 +202,11 @@ class ModernSettingsScreen(
         ) : ListRow
 
         data class InfoLineRow(
-            val text: String,
+            var text: String,
             override var y: Int,
             override val height: Int,
+            var isWarning: Boolean = false,
+            val dynamicTag: String? = null,
         ) : ListRow
     }
 
@@ -661,6 +704,22 @@ class ModernSettingsScreen(
             listRows.add(ListRow.QuickControlsRow(startBtn, pauseBtn, sellOffBtn, listTop + cursorY, 24))
             rowRelativeY.add(cursorY)
             cursorY += 26
+        }
+
+        // Persistent 1-line slot headroom status/warning under Quick Start (updates in-place with zero focus loss)
+        if (!searching && activeCategory == SettingCategory.GENERAL) {
+            val (statusText, isWarn) = slotHeadroomStatusLine(session.currentConfig)
+            listRows.add(
+                ListRow.InfoLineRow(
+                    text = statusText,
+                    y = listTop + cursorY,
+                    height = 18,
+                    isWarning = isWarn,
+                    dynamicTag = "sell_headroom",
+                ),
+            )
+            rowRelativeY.add(cursorY)
+            cursorY += 20
         }
 
         // Finding #5: Surface a clear hint in Simple Mode when hidden Developer Mode filter overrides are active
@@ -1210,6 +1269,7 @@ class ModernSettingsScreen(
                 ) { next ->
                     session.setValue(intSpec, next.roundToInt().coerceIn(type.min, type.max))
                     refreshPreviewAnalysis()
+                    updateDynamicSlotHeadroomRow()
                     syncChromeEnabled()
                 } to null
             }
@@ -1437,6 +1497,15 @@ class ModernSettingsScreen(
         refreshPreviewAnalysis()
         rebuildRows()
         syncChromeEnabled()
+    }
+
+    private fun updateDynamicSlotHeadroomRow() {
+        val row = listRows.firstOrNull {
+            it is ListRow.InfoLineRow && it.dynamicTag == "sell_headroom"
+        } as? ListRow.InfoLineRow ?: return
+        val (statusText, isWarn) = slotHeadroomStatusLine(session.currentConfig)
+        row.text = statusText
+        row.isWarning = isWarn
     }
 
     private fun countHiddenDeveloperOverrides(cfg: AppConfig): Int {
@@ -1899,7 +1968,8 @@ class ModernSettingsScreen(
                         row.actionButton.render(graphics, ctx, mouseX, effMouseY)
                     }
                     is ListRow.InfoLineRow -> {
-                        McGuiCompat.text(graphics, font, McGuiCompat.ellipsize(font, row.text, c.width - 24), c.x + 12, row.y + 5, p.mutedText, shadow = false)
+                        val color = if (row.isWarning) p.warning else p.mutedText
+                        McGuiCompat.text(graphics, font, McGuiCompat.ellipsize(font, row.text, c.width - 24), c.x + 12, row.y + 5, color, shadow = false)
                     }
                     is ListRow.SettingRow -> {
                         val isSelected = row.spec.id == selectedSpecId
