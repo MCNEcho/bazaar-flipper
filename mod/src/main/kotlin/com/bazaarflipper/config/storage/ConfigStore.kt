@@ -295,6 +295,23 @@ class ConfigStore(
         writeAtomic(validated.config)
     }
 
+    /**
+     * Applies [transform] onto the last persisted [current] snapshot and saves it atomically to disk
+     * without flushing any unsaved preview draft held in [liveConfig]. Returns the transformed
+     * [liveConfig] (validated) so callers can keep their in-memory preview synchronized.
+     */
+    fun persistMetadataOnCommitted(
+        liveConfig: AppConfig,
+        transform: (AppConfig) -> AppConfig,
+    ): AppConfig {
+        val persistedBase = current
+        val updatedPersisted = transform(persistedBase).validated().config
+        if (updatedPersisted != persistedBase) {
+            saveNow(updatedPersisted)
+        }
+        return transform(liveConfig).validated().config
+    }
+
     fun flushSave() {
         synchronized(schedulerLock) {
             pendingFuture?.cancel(false)

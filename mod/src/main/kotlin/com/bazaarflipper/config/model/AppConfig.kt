@@ -2,6 +2,7 @@ package com.bazaarflipper.config.model
 
 import com.bazaarflipper.config.BazaarNavigationMode
 import com.bazaarflipper.config.BazaarTaxTier
+import com.bazaarflipper.config.ChangelogCatalog
 import com.bazaarflipper.config.FlipSortBy
 import com.bazaarflipper.config.FlipSpeed
 import com.bazaarflipper.config.FlipStyle
@@ -50,6 +51,8 @@ data class GeneralConfig(
     val quickSetupShown: Boolean = false,
     val riskAgreementAcceptedVersion: Int = 0,
     val riskAgreementAcceptedAtEpochMs: Long = 0L,
+    val lastSeenChangelogVersion: String = "",
+    val lastNotifiedChangelogVersion: String = "",
     val updateCheckEnabled: Boolean = true,
     val flipStyle: FlipStyle = FlipStyle.ACTIVE,
     val flipSpeed: FlipSpeed = FlipSpeed.NORMAL,
@@ -449,6 +452,8 @@ data class AppConfig(
         val fixedGeneral = general.copy(
             riskAgreementAcceptedVersion = general.riskAgreementAcceptedVersion.coerceAtLeast(0),
             riskAgreementAcceptedAtEpochMs = general.riskAgreementAcceptedAtEpochMs.coerceAtLeast(0L),
+            lastSeenChangelogVersion = ChangelogCatalog.normalizeVersion(general.lastSeenChangelogVersion),
+            lastNotifiedChangelogVersion = ChangelogCatalog.normalizeVersion(general.lastNotifiedChangelogVersion),
         )
 
         return AppConfigValidationResult(

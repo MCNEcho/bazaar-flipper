@@ -2,6 +2,7 @@ package com.bazaarflipper.client
 
 import com.bazaarflipper.BazaarFlipperClient
 import com.bazaarflipper.config.BazaarNavigationMode
+import com.bazaarflipper.config.ChangelogCatalog
 import com.bazaarflipper.config.MarketSourceMode
 import com.bazaarflipper.config.RiskAgreement
 import com.bazaarflipper.config.RiskAgreementGate
@@ -33,6 +34,7 @@ import com.bazaarflipper.config.model.HudLayoutConfig
 import com.bazaarflipper.ui.FlipHudOverlay
 import com.bazaarflipper.ui.compat.CornerStyle
 import com.bazaarflipper.ui.compat.McGuiCompat
+import com.bazaarflipper.ui.screens.ChangelogScreen
 import com.bazaarflipper.ui.screens.HudEditorScreen
 import com.bazaarflipper.ui.screens.ModernSettingsScreen
 import com.bazaarflipper.ui.screens.RiskAgreementScreen
@@ -143,6 +145,9 @@ object BazaarClientController {
     @Volatile
     private var welcomeHintShownThisSession: Boolean = false
 
+    @Volatile
+    private var changelogHintShownThisSession: Boolean = false
+
     private lateinit var toggleHudKey: KeyMapping
     private lateinit var emergencyStopKey: KeyMapping
     private lateinit var openSettingsKey: KeyMapping
@@ -161,6 +166,9 @@ object BazaarClientController {
 
     @Volatile
     private var pendingOpenRiskAgreement = false
+
+    @Volatile
+    private var pendingOpenChangelog = false
 
     @Volatile
     private var pendingCloseScreenForLagHop = false
@@ -805,6 +813,15 @@ object BazaarClientController {
     fun isRiskAgreementAccepted(): Boolean =
         RiskAgreement.isAccepted(BazaarFlipperClient.appConfig)
 
+    fun markChangelogSeenNow() {
+        val changed = BazaarFlipperClient.persistMetadataUpdate {
+            ChangelogCatalog.markSeen(it, BazaarFlipperClient.modVersion)
+        }
+        if (changed) {
+            ModTelemetry.info("ui", "Marked changelog seen for v${BazaarFlipperClient.modVersion}")
+        }
+    }
+
     fun acceptRiskAgreementNow() {
         val resumed = riskAgreementGate.onUserAccepted {
             val updated = RiskAgreement.markAccepted(BazaarFlipperClient.appConfig)
@@ -1247,6 +1264,20 @@ object BazaarClientController {
                 .executes { ctx ->
                     pendingOpenRiskAgreement = true
                     ctx.source.sendFeedback(Component.literal("[BazaarFlipper] Opening Disclaimer & Risk Agreement..."))
+                    Command.SINGLE_SUCCESS
+                }
+        )
+        .then(
+            ClientCommands.literal("changelog")
+                .executes { _ ->
+                    pendingOpenChangelog = true
+                    Command.SINGLE_SUCCESS
+                }
+        )
+        .then(
+            ClientCommands.literal("whatsnew")
+                .executes { _ ->
+                    pendingOpenChangelog = true
                     Command.SINGLE_SUCCESS
                 }
         )
@@ -2218,6 +2249,22 @@ object BazaarClientController {
             )
             return
         }
+        if (pendingOpenChangelog) {
+            pendingOpenChangelog = false
+            val appCfg = BazaarFlipperClient.appConfig
+            val cs = if (appCfg.appearance.roundedCorners) CornerStyle.ROUNDED else CornerStyle.SQUARE
+            client.gui.setScreen(
+                ChangelogScreen(
+                    parent = client.gui.screen(),
+                    currentVersion = BazaarFlipperClient.modVersion,
+                    paletteProvider = ::activeThemePalette,
+                    cornerStyle = cs,
+                    reducedMotion = appCfg.appearance.reduceMotion,
+                    onMarkSeen = ::markChangelogSeenNow,
+                ),
+            )
+            return
+        }
         if (pendingOpenHudEditor) {
             pendingOpenHudEditor = false
             val appCfg = BazaarFlipperClient.appConfig
@@ -2246,13 +2293,21 @@ object BazaarClientController {
                     configDir = configPath.parent,
                     themeManager = themeManager,
                     onPreview = { preview ->
+                        val live = BazaarFlipperClient.appConfig
                         BazaarFlipperClient.previewAppConfig(
-                            RiskAgreement.preserveAcceptance(preview, BazaarFlipperClient.appConfig),
+                            ChangelogCatalog.preserveState(
+                                RiskAgreement.preserveAcceptance(preview, live),
+                                live,
+                            ),
                         )
                         recomputeAnalysis()
                     },
                     onCommit = { updated ->
-                        val preserved = RiskAgreement.preserveAcceptance(updated, BazaarFlipperClient.appConfig)
+                        val live = BazaarFlipperClient.appConfig
+                        val preserved = ChangelogCatalog.preserveState(
+                            RiskAgreement.preserveAcceptance(updated, live),
+                            live,
+                        )
                         BazaarFlipperClient.commitAppConfig(preserved)
                         recomputeAnalysis()
                         ModTelemetry.info(
@@ -2263,12 +2318,17 @@ object BazaarClientController {
                     },
                     onRevert = { original ->
                         val live = BazaarFlipperClient.appConfig
-                        val reverted = RiskAgreement.preserveAcceptance(original, live)
+                        val reverted = ChangelogCatalog.preserveState(
+                            RiskAgreement.preserveAcceptance(original, live),
+                            live,
+                        )
                         if (reverted.general.riskAgreementAcceptedVersion != original.general.riskAgreementAcceptedVersion) {
                             // User accepted Risk Agreement from About (which saved previewed edits to disk),
                             // then chose Discard -> persist the reverted settings while preserving acceptance!
                             BazaarFlipperClient.commitAppConfig(reverted)
                         } else {
+                            // Changelog seen/notified flags were persisted directly onto ConfigStore.current
+                            // without flushing unsaved drafts, so reverting memory preview is sufficient.
                             BazaarFlipperClient.previewAppConfig(reverted)
                         }
                         recomputeAnalysis()
@@ -2336,6 +2396,19 @@ object BazaarClientController {
             welcomeHintShownThisSession = true
             player.sendSystemMessage(
                 Component.literal("[BazaarFlipper] Quick Setup: press [B] to pick your Profit Preset, Tax Tier & Flip Speed, then press [G] to start!"),
+            )
+        }
+        if (!changelogHintShownThisSession &&
+            ChangelogCatalog.shouldShowUpgradeChatNotice(BazaarFlipperClient.appConfig, BazaarFlipperClient.modVersion)
+        ) {
+            changelogHintShownThisSession = true
+            BazaarFlipperClient.persistMetadataUpdate {
+                ChangelogCatalog.markNotified(it, BazaarFlipperClient.modVersion)
+            }
+            player.sendSystemMessage(
+                Component.literal(
+                    "[BazaarFlipper] Updated to v${BazaarFlipperClient.modVersion}! Run /bzflip changelog or open Settings -> About -> What's New.",
+                ),
             )
         }
 

@@ -5,6 +5,7 @@ import com.bazaarflipper.client.BazaarClientController
 import com.bazaarflipper.client.DynamicSlotScaler
 import com.bazaarflipper.client.NoRenderController
 import com.bazaarflipper.config.BazaarTaxTier
+import com.bazaarflipper.config.ChangelogCatalog
 import com.bazaarflipper.config.FlipSortBy
 import com.bazaarflipper.config.FlipSpeed
 import com.bazaarflipper.config.FlipStyle
@@ -280,6 +281,7 @@ class ModernSettingsScreen(
     private lateinit var cancelButton: ActionButtonWidget
     private lateinit var doneButton: ActionButtonWidget
     private lateinit var exportSupportBundleButton: ActionButtonWidget
+    private lateinit var openChangelogButton: ActionButtonWidget
     private lateinit var openConfigFolderButton: ActionButtonWidget
     private lateinit var copyDebugInfoButton: ActionButtonWidget
     private lateinit var viewRiskAgreementButton: ActionButtonWidget
@@ -516,13 +518,15 @@ class ModernSettingsScreen(
 
     private fun buildAboutWidgets() {
         val c = layout.center
-        val btnW = ((c.width - 24) / 2).coerceIn(90, 150)
-        // Compact 2x2 button grid pinned near bottom of About panel so it never covers text even at GUI scale 3/4.
+        val row1W = ((c.width - 22) / 2).coerceIn(88, 160)
+        val row2W = ((c.width - 26) / 3).coerceIn(58, 110)
+        // Compact 2-row action grid (2 primary actions on row 1, 3 utility actions on row 2) so About text never overlaps.
         val btnY = (c.bottom - 58).coerceAtLeast(c.y + 116)
+        val hasUnreadChangelog = ChangelogCatalog.hasUnreadUpdate(BazaarFlipperClient.appConfig, BazaarFlipperClient.modVersion)
         exportSupportBundleButton = ActionButtonWidget(
             x = c.x + 8,
             y = btnY,
-            width = btnW,
+            width = row1W,
             height = 18,
             label = tr("bazaar_flipper.about.export_support_bundle"),
             variant = ButtonVariant.PRIMARY,
@@ -541,46 +545,47 @@ class ModernSettingsScreen(
                 },
             )
         }
-        openConfigFolderButton = ActionButtonWidget(
-            x = c.x + 8,
-            y = btnY + 22,
-            width = btnW,
+        openChangelogButton = ActionButtonWidget(
+            x = c.x + 14 + row1W,
+            y = btnY,
+            width = row1W,
             height = 18,
-            label = tr("bazaar_flipper.about.open_config_folder"),
-            variant = ButtonVariant.SECONDARY,
+            label = if (hasUnreadChangelog) tr("bazaar_flipper.about.whats_new_unread") else tr("bazaar_flipper.about.whats_new"),
+            variant = if (hasUnreadChangelog) ButtonVariant.PRIMARY else ButtonVariant.SECONDARY,
+            tooltip = "View release notes for Bazaar Flipper v${BazaarFlipperClient.modVersion} and prior versions (/bzflip changelog)",
         ) {
-            McGuiCompat.openPath(configDir)
-        }
-        viewRiskAgreementButton = ActionButtonWidget(
-            x = c.x + 14 + btnW,
-            y = btnY + 22,
-            width = btnW,
-            height = 18,
-            label = tr("bazaar_flipper.about.view_risk_agreement"),
-            variant = ButtonVariant.SECONDARY,
-        ) {
-            val liveCfg = BazaarFlipperClient.appConfig
             minecraft.gui.setScreen(
-                RiskAgreementScreen(
+                ChangelogScreen(
                     parent = this,
-                    alreadyAccepted = RiskAgreement.isAccepted(liveCfg),
-                    statusText = RiskAgreement.formatAcceptedStatus(liveCfg),
-                    pendingActionLabel = null,
+                    currentVersion = BazaarFlipperClient.modVersion,
                     paletteProvider = ::palette,
                     cornerStyle = cornerStyle(),
                     reducedMotion = reducedMotion(),
-                    onAccept = { BazaarClientController.acceptRiskAgreementNow() },
-                    onDecline = { BazaarClientController.declineRiskAgreementNow() },
+                    onMarkSeen = {
+                        BazaarClientController.markChangelogSeenNow()
+                    },
                 ),
             )
         }
+        openConfigFolderButton = ActionButtonWidget(
+            x = c.x + 8,
+            y = btnY + 22,
+            width = row2W,
+            height = 18,
+            label = tr("bazaar_flipper.about.open_config_folder"),
+            variant = ButtonVariant.SECONDARY,
+            tooltip = "Open the bazaar_flipper config and logs folder",
+        ) {
+            McGuiCompat.openPath(configDir)
+        }
         copyDebugInfoButton = ActionButtonWidget(
-            x = c.x + 14 + btnW,
-            y = btnY,
-            width = btnW,
+            x = c.x + 13 + row2W,
+            y = btnY + 22,
+            width = row2W,
             height = 18,
             label = tr("bazaar_flipper.about.copy_debug_info"),
             variant = ButtonVariant.SECONDARY,
+            tooltip = "Copy redacted version and runtime diagnostics to your clipboard",
         ) {
             val cfg = session.currentConfig
             val mcVer = FabricLoader.getInstance().getModContainer("minecraft")
@@ -615,6 +620,30 @@ class ModernSettingsScreen(
             )
             McGuiCompat.setClipboard(info)
             aboutCopyNotice = tr("bazaar_flipper.about.debug_copied")
+        }
+        viewRiskAgreementButton = ActionButtonWidget(
+            x = c.x + 18 + row2W * 2,
+            y = btnY + 22,
+            width = row2W,
+            height = 18,
+            label = tr("bazaar_flipper.about.view_risk_agreement"),
+            variant = ButtonVariant.SECONDARY,
+            tooltip = "Review the Disclaimer & Risk Agreement acceptance status",
+        ) {
+            val liveCfg = BazaarFlipperClient.appConfig
+            minecraft.gui.setScreen(
+                RiskAgreementScreen(
+                    parent = this,
+                    alreadyAccepted = RiskAgreement.isAccepted(liveCfg),
+                    statusText = RiskAgreement.formatAcceptedStatus(liveCfg),
+                    pendingActionLabel = null,
+                    paletteProvider = ::palette,
+                    cornerStyle = cornerStyle(),
+                    reducedMotion = reducedMotion(),
+                    onAccept = { BazaarClientController.acceptRiskAgreementNow() },
+                    onDecline = { BazaarClientController.declineRiskAgreementNow() },
+                ),
+            )
         }
     }
 
@@ -1890,7 +1919,12 @@ class ModernSettingsScreen(
                     McGuiCompat.drawRoundedRect(graphics, s.x + 3, ry + 1, s.width - 6, catRowH - 2, ColorMath.multiplyAlpha(p.raisedSurface, 0.55), cs)
                 }
             }
-            val rawLabel = if (layout.compactSidebar) tr(cat.shortTitleKey) else tr(cat.titleKey)
+            val baseLabel = if (layout.compactSidebar) tr(cat.shortTitleKey) else tr(cat.titleKey)
+            val rawLabel = if (cat == SettingCategory.ABOUT && ChangelogCatalog.hasUnreadUpdate(BazaarFlipperClient.appConfig, BazaarFlipperClient.modVersion)) {
+                "$baseLabel •"
+            } else {
+                baseLabel
+            }
             val label = McGuiCompat.ellipsize(font, rawLabel, s.width - 22)
             val textCol = if (isActive) p.primaryText else p.mutedText
             McGuiCompat.text(graphics, font, label, s.x + 10, ry + (catRowH - font.lineHeight) / 2, textCol, shadow = false)
@@ -2092,6 +2126,7 @@ class ModernSettingsScreen(
         }
 
         exportSupportBundleButton.render(graphics, ctx, mouseX, mouseY)
+        openChangelogButton.render(graphics, ctx, mouseX, mouseY)
         openConfigFolderButton.render(graphics, ctx, mouseX, mouseY)
         copyDebugInfoButton.render(graphics, ctx, mouseX, mouseY)
         viewRiskAgreementButton.render(graphics, ctx, mouseX, mouseY)
@@ -2735,6 +2770,7 @@ class ModernSettingsScreen(
         val c = layout.center
         if (searchQuery.isBlank() && activeCategory == SettingCategory.ABOUT) {
             if (exportSupportBundleButton.mouseClicked(mouseX, mouseY, button)) return true
+            if (openChangelogButton.mouseClicked(mouseX, mouseY, button)) return true
             if (openConfigFolderButton.mouseClicked(mouseX, mouseY, button)) return true
             if (copyDebugInfoButton.mouseClicked(mouseX, mouseY, button)) return true
             if (viewRiskAgreementButton.mouseClicked(mouseX, mouseY, button)) return true
