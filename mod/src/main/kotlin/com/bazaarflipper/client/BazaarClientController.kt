@@ -157,6 +157,12 @@ object BazaarClientController {
     @Volatile
     private var pendingOpenRiskAgreement = false
 
+    @Volatile
+    private var pendingCloseScreenForLagHop = false
+
+    @Volatile
+    private var autoRecoveryOffHintSent = false
+
     private val riskAgreementGate = RiskAgreementGate()
 
     @Volatile
@@ -271,9 +277,102 @@ object BazaarClientController {
                     transferPauseStartedAtMs = 0L
                     ModTelemetry.warn("recovery", act.reason)
                     pendingChatAlerts.add(act.reason)
+                    if (cfg.alertOnAutomationPause) {
+                        val soundNow = System.currentTimeMillis()
+                        if (soundNow - lastPauseAlertSoundAtMs >= PAUSE_ALERT_SOUND_COOLDOWN_MS) {
+                            lastPauseAlertSoundAtMs = soundNow
+                            pendingPauseAlertSound = true
+                        }
+                    }
                     discordWebhook.notifyAutoRecovery("Gave Up", act.reason, isError = true)
                 }
-                else -> Unit
+                else -> {
+                    if (!cfg.autoRecoveryEnabled && AutoRecoveryManager.isRecoverableSafetyPause(reason) && !autoRecoveryOffHintSent) {
+                        autoRecoveryOffHintSent = true
+                        pendingChatAlerts.add(
+                            "Auto-Recovery is OFF — enable it in Settings -> Orders & Profit -> Unattended to auto-resume after reboots/kicks, or press [P] to resume.",
+                        )
+                    }
+                }
+            }
+        },
+        onServerTooLaggy = { reason ->
+            val cfg = BazaarFlipperClient.config
+            pendingCloseScreenForLagHop = true
+            when (
+                val act = autoRecovery.onServerTooLaggy(
+                    reason = reason,
+                    enabled = cfg.autoRecoveryEnabled,
+                    maxRetries = cfg.autoRecoveryMaxRetries,
+                )
+            ) {
+                is RecoveryAction.Scheduled -> {
+                    transferPauseStartedAtMs = 0L
+                    val msg = "Bazaar lobby too laggy — warping /warp home -> /hub in ${act.waitSeconds}s (attempt ${act.attempt}/${act.maxRetries})"
+                    ModTelemetry.warn("recovery", msg)
+                    pendingChatAlerts.add(msg)
+                    discordWebhook.notifyAutoRecovery("Lag Lobby-Hop", msg, isError = false)
+                }
+                is RecoveryAction.GiveUp -> {
+                    transferPauseStartedAtMs = 0L
+                    ModTelemetry.warn("recovery", act.reason)
+                    pendingChatAlerts.add(act.reason)
+                    if (cfg.alertOnAutomationPause) {
+                        val soundNow = System.currentTimeMillis()
+                        if (soundNow - lastPauseAlertSoundAtMs >= PAUSE_ALERT_SOUND_COOLDOWN_MS) {
+                            lastPauseAlertSoundAtMs = soundNow
+                            pendingPauseAlertSound = true
+                        }
+                    }
+                    discordWebhook.notifyAutoRecovery("Gave Up", act.reason, isError = true)
+                }
+                else -> {
+                    if (!cfg.autoRecoveryEnabled && !autoRecoveryOffHintSent) {
+                        autoRecoveryOffHintSent = true
+                        val offMsg = "Bazaar lobby is too laggy (Auto-Recovery is OFF) — switch lobbies manually and press [P] to resume, or enable Auto-Recovery in Settings."
+                        pendingChatAlerts.add(offMsg)
+                        if (cfg.alertOnAutomationPause) {
+                            val soundNow = System.currentTimeMillis()
+                            if (soundNow - lastPauseAlertSoundAtMs >= PAUSE_ALERT_SOUND_COOLDOWN_MS) {
+                                lastPauseAlertSoundAtMs = soundNow
+                                pendingPauseAlertSound = true
+                            }
+                        }
+                        val profitSnap = profitLedger.snapshot(cfg.dailyBazaarLimitCoins)
+                        discordWebhook.notifyAlertPause(
+                            reason = offMsg,
+                            activeOrders = automation.activeOrdersCount,
+                            sessionProfitText = formatSignedCompact(profitSnap.sessionRealizedProfit),
+                        )
+                    }
+                }
+            }
+        },
+        onStuckMenuOpenRecovery = { reason ->
+            val cfg = BazaarFlipperClient.config
+            when (
+                val act = autoRecovery.onServerTooLaggy(
+                    reason = reason,
+                    enabled = cfg.autoRecoveryEnabled,
+                    maxRetries = cfg.autoRecoveryMaxRetries,
+                )
+            ) {
+                is RecoveryAction.Scheduled -> {
+                    transferPauseStartedAtMs = 0L
+                    val msg = "Bazaar menu unresponsive ($reason) — warping /warp home -> /hub in ${act.waitSeconds}s (attempt ${act.attempt}/${act.maxRetries})"
+                    ModTelemetry.warn("recovery", msg)
+                    pendingChatAlerts.add(msg)
+                    discordWebhook.notifyAutoRecovery("Frozen Lobby Recovery", msg, isError = false)
+                    true
+                }
+                is RecoveryAction.GiveUp -> {
+                    transferPauseStartedAtMs = 0L
+                    ModTelemetry.warn("recovery", act.reason)
+                    pendingChatAlerts.add(act.reason)
+                    discordWebhook.notifyAutoRecovery("Gave Up", act.reason, isError = true)
+                    false
+                }
+                else -> false
             }
         },
         maxRelistLossPercentProvider = { BazaarFlipperClient.config.maxRelistLossPercent },
@@ -426,6 +525,8 @@ object BazaarClientController {
         }
         val nowPaused = automation.togglePause()
         if (!nowPaused) {
+            autoRecovery.reset(clearAttempts = true)
+            autoRecoveryOffHintSent = false
             transferPauseStartedAtMs = 0L
         }
         val msg = if (nowPaused) "Flipping paused (orders kept open)." else "Flipping resumed."
@@ -656,6 +757,8 @@ object BazaarClientController {
 
     fun onDisconnect() {
         riskAgreementGate.onUserDeclined()
+        pendingCloseScreenForLagHop = false
+        autoRecoveryOffHintSent = false
         restorePauseOnLostFocus(runCatching { Minecraft.getInstance() }.getOrNull())
         val wasRunning = automation.isRunning()
         val openOrders = automation.activeOrdersCount
@@ -1301,6 +1404,7 @@ object BazaarClientController {
         val now = System.currentTimeMillis()
         val cfg = BazaarFlipperClient.config
         autoRecovery.reset(clearAttempts = true)
+        autoRecoveryOffHintSent = false
         transferPauseStartedAtMs = 0L
         profitLedger.onAutoFlipStarted()
         val baselineProfit = profitLedger.snapshot(cfg.dailyBazaarLimitCoins).sessionRealizedProfit
@@ -2027,6 +2131,12 @@ object BazaarClientController {
         cachedFreeSlots = ScoreboardPurseReader.countFreeMainInventorySlots(client)
         cachedHeldSellItem = findHeldFlipItemName(player.inventory)
 
+        if (pendingCloseScreenForLagHop) {
+            pendingCloseScreenForLagHop = false
+            if (client.gui.screen() != null) {
+                player.closeContainer()
+            }
+        }
         val liveCfg = BazaarFlipperClient.config
         val nowMs = System.currentTimeMillis()
         when (

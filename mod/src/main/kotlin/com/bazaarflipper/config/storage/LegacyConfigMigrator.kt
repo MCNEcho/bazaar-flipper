@@ -67,6 +67,7 @@ object LegacyConfigMigrator {
         V12ToV13MigrationStep,
         V13ToV14MigrationStep,
         V14ToV15MigrationStep,
+        V15ToV16MigrationStep,
     )
 
     fun detectVersion(root: JsonObject): Int {
@@ -1101,6 +1102,32 @@ object LegacyConfigMigrator {
                 json = JsonObject(merged),
                 migratedKeys = migratedKeys,
                 warnings = listOf("Migrated config schema v14->v15 (added Exclude Shards filter toggle)"),
+            )
+        }
+    }
+
+    private object V15ToV16MigrationStep : MigrationStep {
+        override val fromVersion: Int = 15
+        override val toVersion: Int = 16
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(16)
+
+            val existingOrders = root["orders"] as? JsonObject
+            val orders = LinkedHashMap<String, JsonElement>(existingOrders ?: emptyMap())
+            val prevEnabled = (orders["autoRecoveryEnabled"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
+            if (prevEnabled != true) {
+                orders["autoRecoveryEnabled"] = JsonPrimitive(true)
+                migratedKeys.add("orders.autoRecoveryEnabled")
+            }
+            merged["orders"] = JsonObject(orders)
+
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                warnings = listOf("Migrated config schema v15->v16 (enabled Auto-Recovery by default for server reboots and hub kicks)"),
             )
         }
     }

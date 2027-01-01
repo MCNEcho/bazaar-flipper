@@ -127,7 +127,7 @@ data class OrdersAndAutomationConfig(
     val sessionAutoUnwindMinutes: Int = 0,
     val sessionProfitTargetCoins: Double = 0.0,
     val sessionDailyLimitStopPercent: Double = 0.0,
-    val autoRecoveryEnabled: Boolean = false,
+    val autoRecoveryEnabled: Boolean = true,
     val autoRecoveryDelaySec: Int = 45,
     val autoRecoveryMaxRetries: Int = 3,
     val discordWebhookAlertsEnabled: Boolean = false,
@@ -545,7 +545,7 @@ data class AppConfig(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 15
+        const val CURRENT_SCHEMA_VERSION = 16
 
         fun fromLegacyModConfig(legacy: ModConfig, base: AppConfig = AppConfig()): AppConfig =
             base.copy(

@@ -324,7 +324,8 @@ class V030Phase3UnattendedOpsRecoveryAndWebhooksTest {
         assertEquals(0, loaded.orders.sessionAutoUnwindMinutes)
         assertEquals(0.0, loaded.orders.sessionProfitTargetCoins, 1e-6)
         assertEquals(0.0, loaded.orders.sessionDailyLimitStopPercent, 1e-6)
-        assertFalse(loaded.orders.autoRecoveryEnabled)
+        // Schema v15->v16 (#61) enables Auto-Recovery by default when migrating from <= v15.
+        assertTrue(loaded.orders.autoRecoveryEnabled)
         assertEquals(45, loaded.orders.autoRecoveryDelaySec)
         assertEquals(3, loaded.orders.autoRecoveryMaxRetries)
         assertFalse(loaded.orders.discordWebhookAlertsEnabled)

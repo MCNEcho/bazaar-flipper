@@ -169,6 +169,8 @@ class BazaarAutomationEngine(
     private val baselineReadyProvider: (candidate: FlipCandidate) -> Boolean = { true },
     private val suppressServerSafetyProvider: () -> Boolean = { false },
     private val onServerSafetyPause: ((reason: String) -> Unit)? = null,
+    private val onServerTooLaggy: ((reason: String) -> Unit)? = null,
+    private val onStuckMenuOpenRecovery: ((reason: String) -> Boolean)? = null,
     private val maxRelistLossPercentProvider: () -> Double = { 5.0 },
     private val maxActiveOrdersPerItemProvider: () -> Int = { 1 },
     private val maxSingleItemPursePercentProvider: () -> Double = { 25.0 },
@@ -1325,14 +1327,20 @@ class BazaarAutomationEngine(
         }
         val now = clockMs()
         ServerSafetyDetector.detectPauseReason(clean)?.let { reason ->
-            if (isRunning() && !suppressServerSafetyProvider()) {
+            if (isRunning()) {
+                val suppressed = suppressServerSafetyProvider()
                 val canRecover = !userPaused && (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF)
-                val alreadySafetyPaused = paused && lastMessage.startsWith("Server safety auto-pause", ignoreCase = true)
-                pause(reason)
-                if (!alreadySafetyPaused && !userPaused) {
-                    onNotification("ALERT", reason)
-                }
-                if (canRecover) {
+                if (!suppressed) {
+                    val alreadySafetyPaused = paused && lastMessage.startsWith("Server safety auto-pause", ignoreCase = true)
+                    pause(reason)
+                    if (!alreadySafetyPaused && !userPaused) {
+                        onNotification("ALERT", reason)
+                    }
+                    if (canRecover) {
+                        onServerSafetyPause?.invoke(reason)
+                    }
+                } else if (canRecover && AutoRecoveryManager.isRecoverableSafetyPause(reason)) {
+                    // Real kick/Limbo/reboot occurring mid-lag-hop must escalate to full /play sb recovery.
                     onServerSafetyPause?.invoke(reason)
                 }
             }
@@ -1599,6 +1607,30 @@ class BazaarAutomationEngine(
                 }
                 return
             }
+            is BazaarChatEvent.ServerTooLaggy -> {
+                onDiagnosticLog("WARN", "Bazaar lobby too laggy: ${event.rawMessage}")
+                if (mode == AutomationMode.BUY_ORDER || mode == AutomationMode.SELL_OFFER || mode == AutomationMode.MANAGE_ORDERS) {
+                    val pending = pendingSubmitVerification
+                    if (pending != null && !pending.confirmedBySetup) {
+                        rollbackPendingSubmit(saveForLateRestore = true, now = now)
+                    }
+                    stop("Bazaar server too laggy: ${event.rawMessage}", closeScreen = true)
+                } else if (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) {
+                    if (!paused && !suppressServerSafetyProvider()) {
+                        // Preserve pendingSubmitVerification so resumeFromRecovery() verifies it in Manage Orders
+                        // instead of falsely rolling back an order that already landed before the lag line arrived.
+                        pendingCancelOrder = null
+                        pendingCancelDecision = null
+                        pendingCancelConfirmation = null
+                        awaitingClaimCheck = null
+                        pendingPartialClaimAndCancel = null
+                        pendingPartialClaimAtMs = 0L
+                        pause("Bazaar lobby too laggy")
+                        onServerTooLaggy?.invoke(event.rawMessage)
+                    }
+                }
+                return
+            }
             is BazaarChatEvent.OrderCooldown -> {
                 val hadPendingSubmit = pendingSubmitVerification != null
                 if (hadPendingSubmit) {
@@ -1731,6 +1763,23 @@ class BazaarAutomationEngine(
                 " (screen=NONE)"
             }
             val reason = "Stuck timeout in $mode/$step$screenDiag"
+            val isMenuOpenFreeze = screen == null &&
+                !signOpen &&
+                (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) &&
+                (
+                    bzCommandSentAtMs > 0L ||
+                        step == Step.OPEN_MANAGE ||
+                        step == Step.OPEN_BZ ||
+                        step == Step.INSPECT_MANAGE ||
+                        pendingSubmitVerification?.needsManageVerify == true
+                    )
+            if (isMenuOpenFreeze && onStuckMenuOpenRecovery?.invoke(reason) == true) {
+                // Lobby is likely freezing right before a reboot/evacuation (/bz stopped opening).
+                // Stay paused in AutoRecoveryManager instead of stopping to IDLE so `/warp home -> /hub`
+                // runs AND any delayed `Evacuating to Your Island...` chat still escalates cleanly.
+                pause(reason)
+                return AutomationAction.None
+            }
             onNotification("ALERT", reason)
             return stop(reason)
         }
