@@ -7,6 +7,7 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.extract.LevelExtractor;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -19,6 +20,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(GameRenderer.class)
 public class GameRendererMixin {
+    @Unique
+    private static volatile boolean bazaarFlipper$extractLogged = false;
+    @Unique
+    private static volatile boolean bazaarFlipper$renderLogged = false;
+
     @WrapWithCondition(
         method = "extract(Lnet/minecraft/client/DeltaTracker;Z)V",
         at = @At(
@@ -33,11 +39,19 @@ public class GameRendererMixin {
         Camera camera,
         float partialTick
     ) {
+        if (!bazaarFlipper$extractLogged) {
+            bazaarFlipper$extractLogged = true;
+            NoRenderController.INSTANCE.recordMixinHook("GameRenderer.extract");
+        }
         return !NoRenderController.INSTANCE.isRenderingSuppressed();
     }
 
     @Inject(method = "renderLevel()V", at = @At("HEAD"), cancellable = true, require = 0)
     private void bazaarFlipper$cancelRenderLevel(CallbackInfo ci) {
+        if (!bazaarFlipper$renderLogged) {
+            bazaarFlipper$renderLogged = true;
+            NoRenderController.INSTANCE.recordMixinHook("GameRenderer.renderLevel");
+        }
         if (NoRenderController.INSTANCE.isRenderingSuppressed()) {
             ci.cancel();
         }

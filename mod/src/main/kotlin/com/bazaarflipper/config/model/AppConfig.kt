@@ -657,11 +657,6 @@ data class AppConfig(
                 ),
                 hud = base.hud.copy(
                     enabled = legacy.hudEnabled,
-                    topFlips = base.hud.topFlips.copy(
-                        anchor = HudAnchor.TOP_LEFT,
-                        offsetX = legacy.hudX,
-                        offsetY = legacy.hudY,
-                    ),
                 ),
                 flipTable = base.flipTable.copy(
                     pinnedItems = legacy.pinnedItems,
