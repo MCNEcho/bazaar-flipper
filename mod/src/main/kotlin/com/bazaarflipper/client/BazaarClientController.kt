@@ -34,6 +34,7 @@ import com.bazaarflipper.config.model.HudLayoutConfig
 import com.bazaarflipper.ui.FlipHudOverlay
 import com.bazaarflipper.ui.compat.CornerStyle
 import com.bazaarflipper.ui.compat.McGuiCompat
+import com.bazaarflipper.ui.compat.McScreenAdapter
 import com.bazaarflipper.ui.screens.ChangelogScreen
 import com.bazaarflipper.ui.screens.HudEditorScreen
 import com.bazaarflipper.ui.screens.ModernSettingsScreen
@@ -55,6 +56,8 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.screens.ChatScreen
+import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen
 import net.minecraft.client.input.CharacterEvent
@@ -141,6 +144,11 @@ object BazaarClientController {
 
     @Volatile
     private var pendingCoflnetOutbidWake: Boolean = false
+
+    @Volatile
+    private var pendingBackgroundOutbidWake: Boolean = false
+
+    private var wasInWorld: Boolean = false
 
     @Volatile
     private var welcomeHintShownThisSession: Boolean = false
@@ -372,6 +380,7 @@ object BazaarClientController {
             ) {
                 is RecoveryAction.Scheduled -> {
                     transferPauseStartedAtMs = 0L
+                    pendingCloseScreenForLagHop = true
                     val msg = "Bazaar menu unresponsive ($reason) — warping /warp home -> /hub in ${act.waitSeconds}s (attempt ${act.attempt}/${act.maxRetries})"
                     ModTelemetry.warn("recovery", msg)
                     pendingChatAlerts.add(msg)
@@ -1130,7 +1139,7 @@ object BazaarClientController {
         }
         outdatedOrdersRef = detected
         if (anyNewAlert && engineActive) {
-            automation.notifyBackgroundOutbid()
+            pendingBackgroundOutbidWake = true
         }
     }
 
@@ -1628,16 +1637,16 @@ object BazaarClientController {
     }
 
     private fun cmdSetNav(source: FabricClientCommandSource, mode: BazaarNavigationMode): Int {
-        val updated = BazaarFlipperClient.config.copy(bazaarNavigationMode = mode)
-        BazaarFlipperClient.onConfigUpdated(updated)
+        val cur = BazaarFlipperClient.appConfig
+        BazaarFlipperClient.commitAppConfig(cur.copy(orders = cur.orders.copy(bazaarNavigationMode = mode)))
         ModTelemetry.info("config", "Navigation mode set to $mode")
         source.sendFeedback(Component.literal("[BazaarFlipper] Navigation mode -> $mode"))
         return Command.SINGLE_SUCCESS
     }
 
     private fun cmdSetSource(source: FabricClientCommandSource, mode: MarketSourceMode): Int {
-        val updated = BazaarFlipperClient.config.copy(marketSourceMode = mode)
-        BazaarFlipperClient.onConfigUpdated(updated)
+        val cur = BazaarFlipperClient.appConfig
+        BazaarFlipperClient.commitAppConfig(cur.copy(dataSource = cur.dataSource.copy(marketSourceMode = mode)))
         if (mode == MarketSourceMode.COFLNET) {
             coflnetSource?.requestRefresh()
         }
@@ -2207,10 +2216,14 @@ object BazaarClientController {
     }
 
     private fun toggleHud(): Boolean {
-        val updated = BazaarFlipperClient.config.copy(hudEnabled = !BazaarFlipperClient.config.hudEnabled)
-        BazaarFlipperClient.onConfigUpdated(updated)
-        return updated.hudEnabled
+        val cur = BazaarFlipperClient.appConfig
+        val nextEnabled = !cur.hud.enabled
+        BazaarFlipperClient.commitAppConfig(cur.copy(hud = cur.hud.copy(enabled = nextEnabled)))
+        return nextEnabled
     }
+
+    fun shouldHoldEngineForUserScreen(screen: Screen?): Boolean =
+        screen is McScreenAdapter || screen is ChatScreen
 
     private fun formatHudToggleFeedback(enabled: Boolean): String =
         if (!enabled) {
@@ -2388,9 +2401,13 @@ object BazaarClientController {
                 }
                 return
             }
-            onDisconnect()
+            if (wasInWorld) {
+                wasInWorld = false
+                onDisconnect()
+            }
             return
         }
+        wasInWorld = true
         if (transferPauseStartedAtMs > 0L) {
             val nowTransfer = System.currentTimeMillis()
             if (autoRecovery.isActive() || !automation.isPaused()) {
@@ -2449,6 +2466,12 @@ object BazaarClientController {
         }
         if (pendingCoflnetOutbidWake) {
             pendingCoflnetOutbidWake = false
+            if (automation.isRunning()) {
+                automation.notifyBackgroundOutbid()
+            }
+        }
+        if (pendingBackgroundOutbidWake) {
+            pendingBackgroundOutbidWake = false
             if (automation.isRunning()) {
                 automation.notifyBackgroundOutbid()
             }
@@ -2586,6 +2609,11 @@ object BazaarClientController {
         }
 
         if (!automation.isRunning()) {
+            return
+        }
+
+        if (shouldHoldEngineForUserScreen(screen)) {
+            automation.touchProgress()
             return
         }
 

@@ -728,6 +728,7 @@ class BazaarAutomationEngine(
         staleManageOrdersRefreshAtMs = 0L
         nullScreenSinceMs = 0L
         lastSignActivityAtMs = 0L
+        navReopenCycles = 0
         clearPendingNavClick()
         needsManageOrdersReopen = false
         forceManageOrdersRefresh = false
@@ -744,6 +745,13 @@ class BazaarAutomationEngine(
             step = Step.OPEN_MANAGE
         }
         lastMessage = "Resumed after auto-recovery"
+    }
+
+    /** Refreshes the stuck-progress timer while user-opened mod/chat screens intentionally hold ticking. */
+    fun touchProgress(nowMs: Long = clockMs()) {
+        if (isRunning() && !paused) {
+            lastProgressAtMs = maxOf(lastProgressAtMs, nowMs)
+        }
     }
 
     fun togglePause(): Boolean {
@@ -1940,20 +1948,40 @@ class BazaarAutomationEngine(
                 " (screen=NONE)"
             }
             val reason = "Stuck timeout in $mode/$step$screenDiag"
-            val isMenuOpenFreeze = screen == null &&
-                !signOpen &&
-                (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) &&
+            val isAutoMode = mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF
+            val isPreSubmitNavStall = isAutoMode &&
+                screen != null &&
+                pendingSubmitVerification == null &&
+                !submitSent &&
+                !confirmClicked &&
+                (autoNextMode == AutomationMode.BUY_ORDER || autoNextMode == AutomationMode.SELL_OFFER) &&
                 (
-                    bzCommandSentAtMs > 0L ||
+                    step == Step.OPEN_BZ ||
+                        step == Step.SEARCH_SIGN ||
+                        step == Step.SELECT_PRODUCT ||
+                        step == Step.MENU_STEP ||
+                        step == Step.ITEM_OPEN_BUY ||
+                        step == Step.ITEM_OPEN_SELL
+                    )
+            if (isPreSubmitNavStall) {
+                val side = if (autoNextMode == AutomationMode.SELL_OFFER) "SELL" else "BUY"
+                return handleConfirmFailure(side, reason, now)
+            }
+            val canHandOffToRecovery = isAutoMode &&
+                (
+                    screen != null ||
+                        bzCommandSentAtMs > 0L ||
                         step == Step.OPEN_MANAGE ||
                         step == Step.OPEN_BZ ||
                         step == Step.INSPECT_MANAGE ||
+                        step == Step.SELL_CONFIRM ||
+                        step == Step.BUY_CONFIRM ||
                         pendingSubmitVerification?.needsManageVerify == true
                     )
-            if (isMenuOpenFreeze && onStuckMenuOpenRecovery?.invoke(reason) == true) {
-                // Lobby is likely freezing right before a reboot/evacuation (/bz stopped opening).
+            if (canHandOffToRecovery && onStuckMenuOpenRecovery?.invoke(reason) == true) {
+                // Lobby is likely freezing/stalled (either /bz stopped opening or an open menu stopped responding).
                 // Stay paused in AutoRecoveryManager instead of stopping to IDLE so `/warp home -> /hub`
-                // runs AND any delayed `Evacuating to Your Island...` chat still escalates cleanly.
+                // runs cleanly while preserving any pending submit verification.
                 pause(reason)
                 return AutomationAction.None
             }
@@ -4036,7 +4064,10 @@ class BazaarAutomationEngine(
         return when (currentPhase) {
             AutomationMode.MANAGE_ORDERS -> {
                 val action = tickManageOrders(now, screen)
-                if (action is AutomationAction.None && screen?.kind == BazaarScreenKind.MANAGE_ORDERS) {
+                if (action is AutomationAction.None &&
+                    screen?.kind == BazaarScreenKind.MANAGE_ORDERS &&
+                    screen.isManageOrdersLoaded
+                ) {
                     lastProgressAtMs = now
                 }
                 action

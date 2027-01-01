@@ -14,9 +14,11 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.security.SecureRandom
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -66,8 +68,9 @@ data class SupportBundleResult(
 
 /**
  * Exports a single, strictly redacted `.zip` diagnostic bundle to
- * `config/bazaar_flipper/support-bundles/bazaar-flipper-support-<timestamp>.zip` so testers can
- * drag-and-drop one file for bug triage without manually gathering files or leaking secrets.
+ * `config/bazaar_flipper/support-bundles/bazaar-flipper-support-<timestamp>-<hash>.zip` so testers
+ * can drag-and-drop one uniquely named file for bug triage without manually gathering files,
+ * overwriting previous downloads, or leaking secrets.
  *
  * Strictly never reads or includes `secrets.json`.
  */
@@ -79,6 +82,8 @@ object SupportBundleExporter {
 
     private val timestampFormatter: DateTimeFormatter =
         DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC)
+
+    private val random = SecureRandom()
 
     private val prettyJson = Json {
         prettyPrint = true
@@ -147,8 +152,10 @@ object SupportBundleExporter {
         )
         fileStatuses[ledgerExport.entryName] = ledgerExport.status
 
+        val (bundleId, bundleBaseName, bundlePath) = nextUniqueBundleTarget(outputDir, input.exportedAt)
         val summaryText = buildSummary(
             input = input,
+            bundleId = bundleId,
             warnCount = warnCount,
             errorCount = errorCount,
             recentKeyEvents = recentKeyEvents,
@@ -156,17 +163,18 @@ object SupportBundleExporter {
             sanitizer = sanitizer,
         )
 
-        val bundlePath = nextUniqueBundlePath(outputDir, input.exportedAt)
         val tmpPath = outputDir.resolve("${bundlePath.fileName}.tmp")
         val includedEntries = ArrayList<String>(5)
+        val entryPrefix = "$bundleBaseName/"
 
         try {
             ZipOutputStream(BufferedOutputStream(Files.newOutputStream(tmpPath))).use { zip ->
                 fun addUtf8Entry(name: String, content: String) {
-                    zip.putNextEntry(ZipEntry(name))
+                    val fullName = "$entryPrefix$name"
+                    zip.putNextEntry(ZipEntry(fullName))
                     zip.write(content.toByteArray(StandardCharsets.UTF_8))
                     zip.closeEntry()
-                    includedEntries.add(name)
+                    includedEntries.add(fullName)
                 }
 
                 addUtf8Entry("summary.txt", summaryText)
@@ -214,6 +222,7 @@ object SupportBundleExporter {
 
     private fun buildSummary(
         input: SupportBundleInput,
+        bundleId: String,
         warnCount: Int,
         errorCount: Int,
         recentKeyEvents: List<String>,
@@ -223,6 +232,7 @@ object SupportBundleExporter {
         val cfg = input.appConfig
         val raw = buildString {
             appendLine("Bazaar Flipper Support Bundle Summary (redacted)")
+            appendLine("bundle_id: $bundleId")
             appendLine("exported_utc: ${input.exportedAt}")
             appendLine("mod_version: ${input.modVersion}")
             appendLine("minecraft_version: ${input.minecraftVersion}")
@@ -535,15 +545,22 @@ object SupportBundleExporter {
         return decoder.decode(ByteBuffer.wrap(bytes)).toString()
     }
 
-    private fun nextUniqueBundlePath(outputDir: Path, instant: Instant): Path {
+    private fun nextShortHash(): String {
+        val bytes = ByteArray(4)
+        random.nextBytes(bytes)
+        return bytes.joinToString("") { String.format(Locale.ROOT, "%02x", it.toInt() and 0xFF) }
+    }
+
+    private fun nextUniqueBundleTarget(outputDir: Path, instant: Instant): Triple<String, String, Path> {
         val stamp = timestampFormatter.format(instant)
-        var candidate = outputDir.resolve("$BUNDLE_PREFIX$stamp$BUNDLE_SUFFIX")
-        var counter = 1
-        while (Files.exists(candidate)) {
-            candidate = outputDir.resolve("$BUNDLE_PREFIX$stamp-$counter$BUNDLE_SUFFIX")
-            counter++
+        while (true) {
+            val hash = nextShortHash()
+            val baseName = "$BUNDLE_PREFIX$stamp-$hash"
+            val candidate = outputDir.resolve("$baseName$BUNDLE_SUFFIX")
+            if (!Files.exists(candidate)) {
+                return Triple(hash, baseName, candidate)
+            }
         }
-        return candidate
     }
 
     private fun pruneOldBundles(outputDir: Path, keepBundle: Path, maxRetained: Int) {

@@ -103,6 +103,9 @@ class SettingsSession(
     private val undoStack = ArrayDeque<AppConfig>()
     private val redoStack = ArrayDeque<AppConfig>()
 
+    var committed: Boolean = false
+        private set
+
     val isDirty: Boolean
         get() = currentConfig != initialConfig
 
@@ -127,6 +130,7 @@ class SettingsSession(
             undoStack.removeFirst()
         }
         redoStack.clear()
+        committed = false
         currentConfig = next
         onPreview(currentConfig)
         return currentConfig
@@ -138,6 +142,7 @@ class SettingsSession(
     fun undo(): AppConfig? {
         val previous = undoStack.removeLastOrNull() ?: return null
         redoStack.addLast(currentConfig)
+        committed = false
         currentConfig = previous
         onPreview(currentConfig)
         return currentConfig
@@ -146,6 +151,7 @@ class SettingsSession(
     fun redo(): AppConfig? {
         val next = redoStack.removeLastOrNull() ?: return null
         undoStack.addLast(currentConfig)
+        committed = false
         currentConfig = next
         onPreview(currentConfig)
         return currentConfig
@@ -180,12 +186,23 @@ class SettingsSession(
     fun search(query: String, resolver: (String) -> String = { it }): List<SettingSpec<*>> =
         SettingRegistry.search(query, resolver).filter { it.visibleWhen(currentConfig) }
 
-    fun commit(): AppConfig = currentConfig.validated().config
+    fun commit(): AppConfig {
+        committed = true
+        return currentConfig.validated().config
+    }
+
+    /** Reverts unsaved preview edits if closed without committing; returns true if a revert occurred. */
+    fun revertIfUncommitted(): Boolean {
+        if (committed || !isDirty) return false
+        revert()
+        return true
+    }
 
     fun revert(): AppConfig {
         val target = initialConfig.validated().config
         undoStack.clear()
         redoStack.clear()
+        committed = false
         currentConfig = target
         onPreview(target)
         return target

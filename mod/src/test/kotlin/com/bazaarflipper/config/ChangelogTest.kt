@@ -25,10 +25,11 @@ class ChangelogTest {
         val releases = ChangelogCatalog.loadBundled()
         assertTrue(releases.isNotEmpty(), "Bundled changelog should have at least one release")
         val topVersion = ChangelogCatalog.normalizeVersion(releases.first().version)
+        val fallbackBase = ChangelogCatalog.normalizeVersion(BazaarFlipperClient.FALLBACK_VERSION).substringBefore('-')
         assertEquals(
-            BazaarFlipperClient.FALLBACK_VERSION,
+            fallbackBase,
             topVersion,
-            "Top changelog release should match current mod fallback version",
+            "Top changelog release should match current mod fallback base version",
         )
 
         val gradleProps = Path.of("gradle.properties").takeIf { Files.exists(it) }
@@ -39,8 +40,13 @@ class ChangelogTest {
             assertNotNull(modVer, "gradle.properties must define mod_version")
             assertEquals(
                 ChangelogCatalog.normalizeVersion(modVer!!),
+                ChangelogCatalog.normalizeVersion(BazaarFlipperClient.FALLBACK_VERSION),
+                "FALLBACK_VERSION should match gradle.properties mod_version",
+            )
+            assertEquals(
+                ChangelogCatalog.normalizeVersion(modVer).substringBefore('-'),
                 topVersion,
-                "Top changelog release should match gradle.properties mod_version",
+                "Top changelog release should match gradle.properties base mod_version",
             )
         }
 

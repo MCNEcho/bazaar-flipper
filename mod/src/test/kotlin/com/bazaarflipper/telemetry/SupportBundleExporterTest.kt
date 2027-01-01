@@ -133,10 +133,10 @@ class SupportBundleExporterTest {
             SupportBundleInput(
                 modConfigDir = modDir,
                 appConfig = cfg,
-                modVersion = "0.3.4",
+                modVersion = "0.3.4-beta.4",
                 minecraftVersion = "26.3",
                 loaderVersion = "0.20.1",
-                javaVersion = "25",
+                javaVersion = "25.0.1.8",
                 osSummary = "Windows 11 (amd64)",
                 bazaarQuoteCount = 1234,
                 passingFlipCount = 87,
@@ -153,16 +153,28 @@ class SupportBundleExporterTest {
         )
 
         assertTrue(Files.isRegularFile(result.bundlePath))
-        assertEquals("bazaar-flipper-support-20270101-080000.zip", result.bundlePath.fileName.toString())
+        val zipName = result.bundlePath.fileName.toString()
+        val match = Regex("""^bazaar-flipper-support-20270101-080000-([0-9a-f]{8})\.zip$""").matchEntire(zipName)
+        assertNotNull(match, "Zip name should include 8-char hex hash, got $zipName")
+        val bundleBase = zipName.removeSuffix(".zip")
+        val bundleHash = match!!.groupValues[1]
         assertEquals(2, result.warnCount)
         assertEquals(1, result.errorCount)
 
         val entries = readZipEntries(result.bundlePath)
         assertEquals(
-            setOf("summary.txt", "config-redacted.json", "debug-redacted.log", "order_journal-tail.jsonl", "profit_ledger.json"),
+            setOf(
+                "$bundleBase/summary.txt",
+                "$bundleBase/config-redacted.json",
+                "$bundleBase/debug-redacted.log",
+                "$bundleBase/order_journal-tail.jsonl",
+                "$bundleBase/profit_ledger.json",
+            ),
             entries.keys,
         )
-        assertFalse("secrets.json" in entries, "secrets.json must NEVER be included in support bundle")
+        assertFalse(entries.keys.any { it.endsWith("secrets.json") }, "secrets.json must NEVER be included in support bundle")
+
+        fun entry(leaf: String): String = entries.getValue("$bundleBase/$leaf")
 
         // Verify NO sensitive value leaked into ANY entry of the zip!
         val forbidden = listOf(
@@ -191,7 +203,7 @@ class SupportBundleExporterTest {
         }
 
         // Verify config-redacted.json is valid JSON, preserves normal https:// URLs and maxActiveOrders=1000!
-        val cfgObj = Json.parseToJsonElement(entries.getValue("config-redacted.json")).jsonObject
+        val cfgObj = Json.parseToJsonElement(entry("config-redacted.json")).jsonObject
         assertEquals(16, cfgObj["schemaVersion"]!!.jsonPrimitive.content.toInt())
         assertEquals(1000, cfgObj["orders"]!!.jsonObject["maxActiveOrders"]!!.jsonPrimitive.content.toInt())
         val ds = cfgObj["dataSource"]!!.jsonObject
@@ -201,25 +213,27 @@ class SupportBundleExporterTest {
         assertEquals("[REDACTED]", ds["coflnetSessionToken"]!!.jsonPrimitive.content)
 
         // Verify normal URLs survive in debug-redacted.log while query secrets & forward-slash paths are redacted!
-        val debugLog = entries.getValue("debug-redacted.log")
+        val debugLog = entry("debug-redacted.log")
         assertTrue(debugLog.contains("https://api.hypixel.net/v2/skyblock/bazaar"), "Normal https:// URL must survive redaction")
         assertTrue(debugLog.contains("wss://sky.coflnet.com/modsocket?SId=[REDACTED_SECRET]&conId=[REDACTED_SECRET]"))
         assertTrue(debugLog.contains("Rotated older line"))
         assertTrue(debugLog.indexOf("Rotated older line") < debugLog.indexOf("Initialized telemetry log"))
 
         // Verify rotated order_journal.jsonl.1 + order_journal.jsonl combined into last 5 valid JSONL lines (4..8)!
-        val journalLines = entries.getValue("order_journal-tail.jsonl").trim().lines()
+        val journalLines = entry("order_journal-tail.jsonl").trim().lines()
         assertEquals(5, journalLines.size)
         val parsedIds = journalLines.map { Json.parseToJsonElement(it).jsonObject["orderId"]!!.jsonPrimitive.content.toInt() }
         assertEquals(listOf(4, 5, 6, 7, 8), parsedIds)
 
         // Verify profit_ledger.json is valid JSON with numeric 1000 preserved!
-        val ledgerObj = Json.parseToJsonElement(entries.getValue("profit_ledger.json")).jsonObject
+        val ledgerObj = Json.parseToJsonElement(entry("profit_ledger.json")).jsonObject
         assertEquals(1000, ledgerObj["positions"]!!.jsonObject["SUMMONING_EYE"]!!.jsonPrimitive.content.toInt())
         assertEquals("[REDACTED]", ledgerObj["owner"]!!.jsonPrimitive.content)
 
-        // Verify summary.txt contains file statuses and key events
-        val summary = entries.getValue("summary.txt")
+        // Verify summary.txt contains bundle_id, unredacted 4-segment java_version, file statuses and key events
+        val summary = entry("summary.txt")
+        assertTrue(summary.contains("bundle_id: $bundleHash"))
+        assertTrue(summary.contains("java_version: 25.0.1.8"), "4-part java_version must not be redacted as IPv4, got:\n$summary")
         assertTrue(summary.contains("bundle_files:"))
         assertTrue(summary.contains("debug_log_warn_count: 2"))
         assertTrue(summary.contains("debug_log_error_count: 1"))
@@ -259,10 +273,11 @@ class SupportBundleExporterTest {
             ),
         )
         val entries = readZipEntries(res.bundlePath)
-        assertTrue("debug-redacted.log" in entries, "Malformed UTF-8 byte must not drop debug.log")
-        assertTrue("profit_ledger.json" in entries)
+        val base = res.bundlePath.fileName.toString().removeSuffix(".zip")
+        assertTrue("$base/debug-redacted.log" in entries, "Malformed UTF-8 byte must not drop debug.log")
+        assertTrue("$base/profit_ledger.json" in entries)
 
-        val ledgerObj = Json.parseToJsonElement(entries.getValue("profit_ledger.json")).jsonObject
+        val ledgerObj = Json.parseToJsonElement(entries.getValue("$base/profit_ledger.json")).jsonObject
         assertNotNull(ledgerObj["positions"], "positions must be preserved when trimming oversized profit_ledger.json")
         val keptTrades = ledgerObj["trades"]!!.jsonArray
         assertEquals(5, keptTrades.size)
@@ -287,9 +302,16 @@ class SupportBundleExporterTest {
             SupportBundleInput(modDir, AppConfig(), "0.3.4", "26.3", "0.20.1", "25", exportedAt = fixedTime.plusSeconds(2), maxRetainedBundles = 2),
         )
 
-        assertEquals("bazaar-flipper-support-20270101-093000.zip", r1.bundlePath.fileName.toString())
-        assertEquals("bazaar-flipper-support-20270101-093000-1.zip", r2.bundlePath.fileName.toString())
-        assertEquals("bazaar-flipper-support-20270101-093002.zip", r3.bundlePath.fileName.toString())
+        val hashRegex = Regex("""^bazaar-flipper-support-\d{8}-\d{6}-[0-9a-f]{8}\.zip$""")
+        val n1 = r1.bundlePath.fileName.toString()
+        val n2 = r2.bundlePath.fileName.toString()
+        val n3 = r3.bundlePath.fileName.toString()
+        assertTrue(hashRegex.matches(n1), "Expected unique hash in $n1")
+        assertTrue(hashRegex.matches(n2), "Expected unique hash in $n2")
+        assertTrue(hashRegex.matches(n3), "Expected unique hash in $n3")
+        assertTrue(n1 != n2, "Same-second exports must get distinct random hashes")
+        assertTrue(n1.startsWith("bazaar-flipper-support-20270101-093000-"))
+        assertTrue(n3.startsWith("bazaar-flipper-support-20270101-093002-"))
         assertTrue(Files.exists(r3.bundlePath), "Newest bundle must never be pruned")
 
         val remaining = Files.list(r3.outputDir).use { it.toList() }

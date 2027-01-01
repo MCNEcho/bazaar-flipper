@@ -25,6 +25,7 @@ abstract class McScreenAdapter(
         }
     }
     protected open val useBlurredBackground: Boolean = true
+    private var closingToParent: Boolean = false
 
     override fun isPauseScreen(): Boolean = false
 
@@ -85,17 +86,25 @@ abstract class McScreenAdapter(
     protected open fun onKeyPressed(scancode: Int, keycode: Int, modifiers: Int): Boolean = false
     protected open fun onCharTyped(codepoint: Int): Boolean = false
 
+    /** Invoked on a parent [McScreenAdapter] if a child screen is forcibly closed without returning to it. */
+    internal open fun onChildScreenForceClosed() {}
+
     override fun init() {
         super.init()
+        closingToParent = false
         McGuiCompat.startTextInput(this)
     }
 
     override fun removed() {
         McGuiCompat.stopTextInput(this)
+        if (!closingToParent) {
+            (parent as? McScreenAdapter)?.onChildScreenForceClosed()
+        }
         super.removed()
     }
 
     override fun onClose() {
+        closingToParent = true
         McGuiCompat.stopTextInput(this)
         minecraft.gui.setScreen(parent)
     }

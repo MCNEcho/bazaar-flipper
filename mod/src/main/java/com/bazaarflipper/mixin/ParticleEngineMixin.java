@@ -9,6 +9,7 @@ import net.minecraft.client.renderer.state.level.ParticlesRenderState;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -20,8 +21,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(ParticleEngine.class)
 public class ParticleEngineMixin {
+    @Unique
+    private static volatile boolean bazaarFlipper$addLogged = false;
+    @Unique
+    private static volatile boolean bazaarFlipper$extractLogged = false;
+
     @Inject(method = "add(Lnet/minecraft/client/particle/Particle;)V", at = @At("HEAD"), cancellable = true, require = 0)
     private void bazaarFlipper$cancelParticleAdd(Particle particle, CallbackInfo ci) {
+        if (!bazaarFlipper$addLogged) {
+            bazaarFlipper$addLogged = true;
+            NoRenderController.INSTANCE.recordMixinHook("ParticleEngine.add");
+        }
         if (NoRenderController.INSTANCE.isRenderingSuppressed()) {
             ci.cancel();
         }
@@ -64,6 +74,10 @@ public class ParticleEngineMixin {
         float partialTick,
         CallbackInfo ci
     ) {
+        if (!bazaarFlipper$extractLogged) {
+            bazaarFlipper$extractLogged = true;
+            NoRenderController.INSTANCE.recordMixinHook("ParticleEngine.extract");
+        }
         if (NoRenderController.INSTANCE.isRenderingSuppressed()) {
             ci.cancel();
         }

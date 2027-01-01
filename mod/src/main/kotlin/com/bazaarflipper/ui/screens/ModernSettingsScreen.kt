@@ -253,6 +253,8 @@ class ModernSettingsScreen(
     private val liveFlipClicks = ArrayList<ClickRect>()
     private val activeColumnRects = ArrayList<ColumnRect>()
     private var activeModal: ConfirmModalKind = ConfirmModalKind.NONE
+    private var reopeningViaChildScreen: Boolean = false
+    private var closeHandled: Boolean = false
     private var aboutCopyNotice: String = ""
     private var lastFrameNanos: Long = System.nanoTime()
 
@@ -326,6 +328,7 @@ class ModernSettingsScreen(
 
     override fun init() {
         super.init()
+        reopeningViaChildScreen = false
         if (activeCategory !in visibleCategories()) {
             activeCategory = SettingCategory.GENERAL
         }
@@ -556,6 +559,7 @@ class ModernSettingsScreen(
             variant = if (hasUnreadChangelog) ButtonVariant.PRIMARY else ButtonVariant.SECONDARY,
             tooltip = "View release notes for Bazaar Flipper v${BazaarFlipperClient.modVersion} and prior versions (/bzflip changelog)",
         ) {
+            reopeningViaChildScreen = true
             minecraft.gui.setScreen(
                 ChangelogScreen(
                     parent = this,
@@ -633,6 +637,7 @@ class ModernSettingsScreen(
             tooltip = "Review the Disclaimer & Risk Agreement acceptance status",
         ) {
             val liveCfg = BazaarFlipperClient.appConfig
+            reopeningViaChildScreen = true
             minecraft.gui.setScreen(
                 RiskAgreementScreen(
                     parent = this,
@@ -734,10 +739,12 @@ class ModernSettingsScreen(
                     rebuildRows()
                 } else {
                     // Save dirty edits & mark quickSetupShown before closing screen & launching /bz so settings are never lost!
+                    val needsCommit = session.isDirty || !session.currentConfig.general.quickSetupShown
                     val committed = session.commit().let { cfg ->
                         if (cfg.general.quickSetupShown) cfg else cfg.copy(general = cfg.general.copy(quickSetupShown = true))
                     }
-                    if (session.isDirty || !session.currentConfig.general.quickSetupShown) {
+                    closeHandled = true
+                    if (needsCommit) {
                         onCommit(committed)
                     }
                     onClose()
@@ -767,14 +774,12 @@ class ModernSettingsScreen(
                 variant = ButtonVariant.SECONDARY,
                 tooltip = "Unlist all BUY orders and keep relisting & claiming open SELL offers until all coins return to your purse",
             ) {
-                if (session.isDirty || !session.currentConfig.general.quickSetupShown) {
-                    val committed = if (!session.currentConfig.general.quickSetupShown) {
-                        session.commit().let { cfg ->
-                            cfg.copy(general = cfg.general.copy(quickSetupShown = true))
-                        }
-                    } else {
-                        session.commit()
-                    }
+                val needsCommit = session.isDirty || !session.currentConfig.general.quickSetupShown
+                val committed = session.commit().let { cfg ->
+                    if (cfg.general.quickSetupShown) cfg else cfg.copy(general = cfg.general.copy(quickSetupShown = true))
+                }
+                closeHandled = true
+                if (needsCommit) {
                     onCommit(committed)
                 }
                 onClose()
@@ -1725,6 +1730,7 @@ class ModernSettingsScreen(
                 session.apply { it.copy(appearance = it.appearance.copy(themeId = themeId)) }
             },
         )
+        reopeningViaChildScreen = true
         minecraft.gui.setScreen(editor)
     }
 
@@ -1740,6 +1746,7 @@ class ModernSettingsScreen(
                 FlipHudOverlay.resetCircuitBreaker()
             },
         )
+        reopeningViaChildScreen = true
         minecraft.gui.setScreen(editor)
     }
 
@@ -1813,6 +1820,7 @@ class ModernSettingsScreen(
                     ActionButtonWidget(mx + 8, by, bw, 18, tr("bazaar_flipper.settings.discard"), ButtonVariant.DANGER) {
                         session.revert()
                         onRevert(session.initialConfig)
+                        closeHandled = true
                         closeModal()
                         onClose()
                     },
@@ -1848,6 +1856,7 @@ class ModernSettingsScreen(
         } else {
             raw.copy(general = raw.general.copy(quickSetupShown = true))
         }
+        closeHandled = true
         onCommit(finalConfig)
         onClose()
     }
@@ -1856,6 +1865,20 @@ class ModernSettingsScreen(
         lastCategoryId = activeCategory.id
         lastScrollOffset = scrollOffset
         super.onClose()
+    }
+
+    override fun onChildScreenForceClosed() {
+        reopeningViaChildScreen = false
+        if (!closeHandled && session.revertIfUncommitted()) {
+            onRevert(session.initialConfig)
+        }
+    }
+
+    override fun removed() {
+        if (!reopeningViaChildScreen && !closeHandled && session.revertIfUncommitted()) {
+            onRevert(session.initialConfig)
+        }
+        super.removed()
     }
 
     override fun renderContent(

@@ -28,6 +28,7 @@ object AboutDebugInfo {
     private val windowsForwardPathRegex = Regex("""(?<![A-Za-z0-9])[A-Za-z]:/(?!/)[^\s"'<>|]+""")
     private val unixSensitivePathRegex = Regex("""/(?:Users|home|var|tmp|opt|etc|mnt|Volumes)/[^\s"'<>|]+""")
     private val ipv4Regex = Regex("""\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b""")
+    private val versionFieldPrefixRegex = Regex("""(?i)(?:java|mod|minecraft|fabric_loader|loader)_version:[ \t]*\z""")
     private val hostPortRegex = Regex("""\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+:\d{2,5}\b""")
     private val discordWebhookRegex = Regex("""https?://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/webhooks/[^\s"'<>|]+""", RegexOption.IGNORE_CASE)
     private val jsonSecretFieldRegex = Regex("""("(?:apiKey|coflnetSessionToken|discordWebhookUrl|sessionToken)"\s*:\s*)"([^"]+)"""", RegexOption.IGNORE_CASE)
@@ -99,7 +100,10 @@ object AboutDebugInfo {
             result = windowsPathRegex.replace(result, "[REDACTED_PATH]")
             result = windowsForwardPathRegex.replace(result, "[REDACTED_PATH]")
             result = unixSensitivePathRegex.replace(result, "[REDACTED_PATH]")
-            result = ipv4Regex.replace(result, "[REDACTED_ADDR]")
+            result = ipv4Regex.replace(result) { m ->
+                val prefix = result.substring((m.range.first - 28).coerceAtLeast(0), m.range.first)
+                if (versionFieldPrefixRegex.containsMatchIn(prefix)) m.value else "[REDACTED_ADDR]"
+            }
             result = hostPortRegex.replace(result, "[REDACTED_ADDR]")
             result = uuidRegex.replace(result, "[REDACTED_UUID]")
             return result

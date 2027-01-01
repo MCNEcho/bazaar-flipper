@@ -203,6 +203,14 @@ object NoRenderController {
     @Volatile
     private var requestedVolatile: Boolean = false
 
+    private val recordedMixinHooks = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun recordMixinHook(hookName: String) {
+        if (recordedMixinHooks.add(hookName)) {
+            ModTelemetry.info("norender", "Verified Mixin hook active: $hookName")
+        }
+    }
+
     fun isRenderingSuppressed(): Boolean = renderingSuppressedVolatile
 
     fun isRequested(): Boolean = requestedVolatile
