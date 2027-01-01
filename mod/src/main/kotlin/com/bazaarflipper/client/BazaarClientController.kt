@@ -26,9 +26,13 @@ import com.bazaarflipper.profit.RealizedProfitLedger
 import com.bazaarflipper.telemetry.DiscordWebhookNotifier
 import com.bazaarflipper.telemetry.GitHubUpdateChecker
 import com.bazaarflipper.telemetry.ModTelemetry
+import com.bazaarflipper.telemetry.SupportBundleExporter
+import com.bazaarflipper.telemetry.SupportBundleInput
+import com.bazaarflipper.telemetry.SupportBundleResult
 import com.bazaarflipper.config.model.HudLayoutConfig
 import com.bazaarflipper.ui.FlipHudOverlay
 import com.bazaarflipper.ui.compat.CornerStyle
+import com.bazaarflipper.ui.compat.McGuiCompat
 import com.bazaarflipper.ui.screens.HudEditorScreen
 import com.bazaarflipper.ui.screens.ModernSettingsScreen
 import com.bazaarflipper.ui.screens.RiskAgreementScreen
@@ -1199,6 +1203,14 @@ object BazaarClientController {
                 )
         )
         .then(
+            ClientCommands.literal("support")
+                .executes { ctx -> cmdExportSupportBundle(ctx.source) }
+        )
+        .then(
+            ClientCommands.literal("exportlogs")
+                .executes { ctx -> cmdExportSupportBundle(ctx.source) }
+        )
+        .then(
             ClientCommands.literal("reload")
                 .executes { ctx -> cmdReload(ctx.source) }
         )
@@ -1488,6 +1500,80 @@ object BazaarClientController {
                 estHr,
             )
             source.sendFeedback(Component.literal(line))
+        }
+        return Command.SINGLE_SUCCESS
+    }
+
+    fun exportSupportBundle(
+        draftConfigForRedaction: AppConfig? = null,
+        openFolder: Boolean = true,
+    ): Result<SupportBundleResult> {
+        if (!::configPath.isInitialized) {
+            return Result.failure(IllegalStateException("Config path not initialized yet"))
+        }
+        val liveCfg = BazaarFlipperClient.appConfig
+        val mcVer = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("minecraft")
+            .map { it.metadata.version.friendlyString }.orElse("26.3")
+        val loaderVer = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("fabricloader")
+            .map { it.metadata.version.friendlyString }.orElse("unknown")
+        val client = runCatching { Minecraft.getInstance() }.getOrNull()
+        val exactSecrets = listOfNotNull(
+            liveCfg.dataSource.apiKey,
+            liveCfg.dataSource.coflnetSessionToken,
+            draftConfigForRedaction?.dataSource?.apiKey,
+            draftConfigForRedaction?.dataSource?.coflnetSessionToken,
+            secretsStore.discordWebhookUrl(),
+            configPath.parent?.toString(),
+        )
+        val identifiers = listOfNotNull(client?.user?.name)
+        val hosts = listOfNotNull(client?.currentServer?.ip)
+        val input = SupportBundleInput(
+            modConfigDir = configPath.parent,
+            appConfig = liveCfg,
+            modVersion = BazaarFlipperClient.modVersion,
+            minecraftVersion = mcVer,
+            loaderVersion = loaderVer,
+            javaVersion = System.getProperty("java.version") ?: "25",
+            bazaarQuoteCount = bazaarCount(),
+            passingFlipCount = latestAnalysis()?.knownPassedCount ?: 0,
+            activeOrdersCount = automation.activeOrdersCount,
+            freeInventorySlots = freeInventorySlots(),
+            noRenderActive = NoRenderController.isRequested(),
+            hasDiscordWebhook = secretsStore.hasDiscordWebhook(),
+            sensitiveValues = exactSecrets,
+            identifierValues = identifiers,
+            hostValues = hosts,
+        )
+        return runCatching {
+            val result = SupportBundleExporter.export(input)
+            if (openFolder) {
+                try {
+                    McGuiCompat.openPath(result.outputDir)
+                } catch (ex: Throwable) {
+                    ModTelemetry.warn("support", "Support bundle exported but failed to open folder: ${ex.message}")
+                }
+            }
+            ModTelemetry.info(
+                "support",
+                "Exported redacted support bundle ${result.bundlePath.fileName} (${result.includedEntries.size} files, warns=${result.warnCount}, errors=${result.errorCount})",
+            )
+            result
+        }
+    }
+
+    private fun cmdExportSupportBundle(source: FabricClientCommandSource): Int {
+        val outcome = exportSupportBundle(openFolder = true)
+        outcome.onSuccess { res ->
+            source.sendFeedback(
+                Component.literal(
+                    "[BazaarFlipper] Exported redacted support bundle: ${res.bundlePath.fileName} " +
+                        "(${res.includedEntries.size} files; opened support-bundles folder; secrets.json excluded).",
+                ),
+            )
+        }.onFailure { ex ->
+            source.sendFeedback(
+                Component.literal("[BazaarFlipper] Failed to export support bundle: ${ex.message ?: "unknown error"}"),
+            )
         }
         return Command.SINGLE_SUCCESS
     }

@@ -279,6 +279,7 @@ class ModernSettingsScreen(
     private lateinit var resetAllButton: ActionButtonWidget
     private lateinit var cancelButton: ActionButtonWidget
     private lateinit var doneButton: ActionButtonWidget
+    private lateinit var exportSupportBundleButton: ActionButtonWidget
     private lateinit var openConfigFolderButton: ActionButtonWidget
     private lateinit var copyDebugInfoButton: ActionButtonWidget
     private lateinit var viewRiskAgreementButton: ActionButtonWidget
@@ -516,22 +517,45 @@ class ModernSettingsScreen(
     private fun buildAboutWidgets() {
         val c = layout.center
         val btnW = ((c.width - 24) / 2).coerceIn(90, 150)
-        val btnY = (c.y + 162).coerceAtMost(c.bottom - 68)
-        openConfigFolderButton = ActionButtonWidget(
+        // Compact 2x2 button grid pinned near bottom of About panel so it never covers text even at GUI scale 3/4.
+        val btnY = (c.bottom - 58).coerceAtLeast(c.y + 116)
+        exportSupportBundleButton = ActionButtonWidget(
             x = c.x + 8,
             y = btnY,
             width = btnW,
-            height = 20,
+            height = 18,
+            label = tr("bazaar_flipper.about.export_support_bundle"),
+            variant = ButtonVariant.PRIMARY,
+            tooltip = "Exports a single redacted .zip with config, debug log tail, order journal, profit ledger, and summary (never includes secrets.json)",
+        ) {
+            val outcome = BazaarClientController.exportSupportBundle(
+                draftConfigForRedaction = session.currentConfig,
+                openFolder = true,
+            )
+            aboutCopyNotice = outcome.fold(
+                onSuccess = { res ->
+                    "${tr("bazaar_flipper.about.bundle_exported")} ${res.bundlePath.fileName}"
+                },
+                onFailure = { ex ->
+                    "${tr("bazaar_flipper.about.bundle_failed")}: ${ex.message ?: "unknown error"}"
+                },
+            )
+        }
+        openConfigFolderButton = ActionButtonWidget(
+            x = c.x + 8,
+            y = btnY + 22,
+            width = btnW,
+            height = 18,
             label = tr("bazaar_flipper.about.open_config_folder"),
             variant = ButtonVariant.SECONDARY,
         ) {
             McGuiCompat.openPath(configDir)
         }
         viewRiskAgreementButton = ActionButtonWidget(
-            x = c.x + 8,
-            y = btnY + 26,
-            width = (btnW * 2 + 6).coerceAtMost(c.width - 16),
-            height = 20,
+            x = c.x + 14 + btnW,
+            y = btnY + 22,
+            width = btnW,
+            height = 18,
             label = tr("bazaar_flipper.about.view_risk_agreement"),
             variant = ButtonVariant.SECONDARY,
         ) {
@@ -554,9 +578,9 @@ class ModernSettingsScreen(
             x = c.x + 14 + btnW,
             y = btnY,
             width = btnW,
-            height = 20,
+            height = 18,
             label = tr("bazaar_flipper.about.copy_debug_info"),
-            variant = ButtonVariant.PRIMARY,
+            variant = ButtonVariant.SECONDARY,
         ) {
             val cfg = session.currentConfig
             val mcVer = FabricLoader.getInstance().getModContainer("minecraft")
@@ -2053,23 +2077,28 @@ class ModernSettingsScreen(
             "Risk Agreement: $riskStatus",
             tr("bazaar_flipper.about.redaction_note"),
         )
-        var y = c.y + 34
-        for ((idx, line) in lines.withIndex()) {
-            val col = when (idx) {
-                0 -> p.accent
-                lines.lastIndex - 1 -> if (riskAccepted) p.success else p.warning
-                lines.lastIndex -> p.success
-                else -> p.primaryText
+        var y = c.y + 30
+        val textMaxY = exportSupportBundleButton.y - 4
+        McGuiCompat.withScissor(graphics, c.x + 4, c.y + 26, c.right - 4, textMaxY.coerceAtLeast(c.y + 30)) {
+            for ((idx, line) in lines.withIndex()) {
+                val col = when (idx) {
+                    0 -> p.accent
+                    lines.lastIndex - 1 -> if (riskAccepted) p.success else p.warning
+                    lines.lastIndex -> p.success
+                    else -> p.primaryText
+                }
+                y = McGuiCompat.textWithWordWrap(graphics, font, line, c.x + 10, y, c.width - 20, col) + 2
             }
-            y = McGuiCompat.textWithWordWrap(graphics, font, line, c.x + 10, y, c.width - 20, col) + 4
         }
 
+        exportSupportBundleButton.render(graphics, ctx, mouseX, mouseY)
         openConfigFolderButton.render(graphics, ctx, mouseX, mouseY)
         copyDebugInfoButton.render(graphics, ctx, mouseX, mouseY)
         viewRiskAgreementButton.render(graphics, ctx, mouseX, mouseY)
 
         if (aboutCopyNotice.isNotBlank()) {
-            McGuiCompat.text(graphics, font, aboutCopyNotice, c.x + 10, viewRiskAgreementButton.y + 26, p.success)
+            val noticeColor = if (aboutCopyNotice.startsWith(tr("bazaar_flipper.about.bundle_failed"))) p.error else p.success
+            McGuiCompat.text(graphics, font, McGuiCompat.ellipsize(font, aboutCopyNotice, c.width - 20), c.x + 10, viewRiskAgreementButton.y + 22, noticeColor)
         }
     }
 
@@ -2705,6 +2734,7 @@ class ModernSettingsScreen(
 
         val c = layout.center
         if (searchQuery.isBlank() && activeCategory == SettingCategory.ABOUT) {
+            if (exportSupportBundleButton.mouseClicked(mouseX, mouseY, button)) return true
             if (openConfigFolderButton.mouseClicked(mouseX, mouseY, button)) return true
             if (copyDebugInfoButton.mouseClicked(mouseX, mouseY, button)) return true
             if (viewRiskAgreementButton.mouseClicked(mouseX, mouseY, button)) return true

@@ -25,11 +25,16 @@ data class DebugInfoInput(
 
 object AboutDebugInfo {
     private val windowsPathRegex = Regex("""[A-Za-z]:\\[^\s"'<>|]+""")
+    private val windowsForwardPathRegex = Regex("""(?<![A-Za-z0-9])[A-Za-z]:/(?!/)[^\s"'<>|]+""")
     private val unixSensitivePathRegex = Regex("""/(?:Users|home|var|tmp|opt|etc|mnt|Volumes)/[^\s"'<>|]+""")
     private val ipv4Regex = Regex("""\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b""")
     private val hostPortRegex = Regex("""\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+:\d{2,5}\b""")
     private val discordWebhookRegex = Regex("""https?://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/webhooks/[^\s"'<>|]+""", RegexOption.IGNORE_CASE)
+    private val jsonSecretFieldRegex = Regex("""("(?:apiKey|coflnetSessionToken|discordWebhookUrl|sessionToken)"\s*:\s*)"([^"]+)"""", RegexOption.IGNORE_CASE)
+    private val authHeaderRegex = Regex("""(?i)\b(authorization\s*:\s*bearer\s+)\S+""")
+    private val credentialQueryRegex = Regex("""(?i)([?&](?:sid|conid|token|key|api[_-]?key|session(?:token)?|secret)=)[^&\s"'<>|]+""")
     private val bearerRegex = Regex("""(?i)\b(?:bearer|token|api[_-]?key|secret)\s*[:=]\s*(?!(?:configured|none)(?:\s|$))\S+""")
+    private val uuidRegex = Regex("""\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b""")
 
     fun build(input: DebugInfoInput): String {
         val raw = buildString {
@@ -53,21 +58,58 @@ object AboutDebugInfo {
         return sanitize(raw, input.sensitiveValues)
     }
 
-    fun sanitize(raw: String, sensitiveValues: Collection<String> = emptyList()): String {
-        var result = raw
-        val orderedSecrets = sensitiveValues
+    class CompiledSanitizer(
+        sensitiveValues: Collection<String> = emptyList(),
+        identifierValues: Collection<String> = emptyList(),
+        hostValues: Collection<String> = emptyList(),
+    ) {
+        private val orderedSecrets: List<String> = sensitiveValues
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .sortedByDescending { it.length }
-        for (secret in orderedSecrets) {
-            result = result.replace(secret, "[REDACTED]", ignoreCase = true)
+
+        private val identifierRegexes: List<Regex> = identifierValues
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .sortedByDescending { it.length }
+            .map { Regex("""(?i)(?<![A-Za-z0-9_])${Regex.escape(it)}(?![A-Za-z0-9_])""") }
+
+        private val hostRegexes: List<Regex> = hostValues
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .sortedByDescending { it.length }
+            .map { Regex("""(?i)(?<![A-Za-z0-9.-])${Regex.escape(it)}(?![A-Za-z0-9.-])""") }
+
+        fun apply(raw: String): String {
+            var result = raw
+            for (secret in orderedSecrets) {
+                result = result.replace(secret, "[REDACTED]", ignoreCase = true)
+            }
+            for (idRegex in identifierRegexes) {
+                result = idRegex.replace(result, "[REDACTED]")
+            }
+            for (hostRegex in hostRegexes) {
+                result = hostRegex.replace(result, "[REDACTED_ADDR]")
+            }
+            result = discordWebhookRegex.replace(result, "[REDACTED_WEBHOOK]")
+            result = jsonSecretFieldRegex.replace(result) { m -> "${m.groupValues[1]}\"[REDACTED]\"" }
+            result = authHeaderRegex.replace(result) { m -> "${m.groupValues[1]}[REDACTED_SECRET]" }
+            result = credentialQueryRegex.replace(result) { m -> "${m.groupValues[1]}[REDACTED_SECRET]" }
+            result = bearerRegex.replace(result, "[REDACTED_SECRET]")
+            result = windowsPathRegex.replace(result, "[REDACTED_PATH]")
+            result = windowsForwardPathRegex.replace(result, "[REDACTED_PATH]")
+            result = unixSensitivePathRegex.replace(result, "[REDACTED_PATH]")
+            result = ipv4Regex.replace(result, "[REDACTED_ADDR]")
+            result = hostPortRegex.replace(result, "[REDACTED_ADDR]")
+            result = uuidRegex.replace(result, "[REDACTED_UUID]")
+            return result
         }
-        result = discordWebhookRegex.replace(result, "[REDACTED_WEBHOOK]")
-        result = bearerRegex.replace(result, "[REDACTED_SECRET]")
-        result = windowsPathRegex.replace(result, "[REDACTED_PATH]")
-        result = unixSensitivePathRegex.replace(result, "[REDACTED_PATH]")
-        result = ipv4Regex.replace(result, "[REDACTED_ADDR]")
-        result = hostPortRegex.replace(result, "[REDACTED_ADDR]")
-        return result
     }
+
+    fun sanitize(
+        raw: String,
+        sensitiveValues: Collection<String> = emptyList(),
+        identifierValues: Collection<String> = emptyList(),
+        hostValues: Collection<String> = emptyList(),
+    ): String = CompiledSanitizer(sensitiveValues, identifierValues, hostValues).apply(raw)
 }
