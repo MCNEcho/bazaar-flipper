@@ -6,6 +6,7 @@ import com.bazaarflipper.config.BazaarTaxTier
 import com.bazaarflipper.config.FlipSortBy
 import com.bazaarflipper.config.FlipSpeed
 import com.bazaarflipper.config.FlipStyle
+import com.bazaarflipper.config.RiskAgreement
 import com.bazaarflipper.config.definitions.SettingCategory
 import com.bazaarflipper.config.definitions.SettingRegistry
 import com.bazaarflipper.config.definitions.SettingSpec
@@ -236,6 +237,7 @@ class ModernSettingsScreen(
     private lateinit var doneButton: ActionButtonWidget
     private lateinit var openConfigFolderButton: ActionButtonWidget
     private lateinit var copyDebugInfoButton: ActionButtonWidget
+    private lateinit var viewRiskAgreementButton: ActionButtonWidget
     private lateinit var clearSearchButton: ActionButtonWidget
 
     private val headerWidgets = ArrayList<UiWidget>()
@@ -470,7 +472,7 @@ class ModernSettingsScreen(
     private fun buildAboutWidgets() {
         val c = layout.center
         val btnW = ((c.width - 24) / 2).coerceIn(90, 150)
-        val btnY = (c.y + 152).coerceAtMost(c.bottom - 28)
+        val btnY = (c.y + 162).coerceAtMost(c.bottom - 68)
         openConfigFolderButton = ActionButtonWidget(
             x = c.x + 8,
             y = btnY,
@@ -480,6 +482,29 @@ class ModernSettingsScreen(
             variant = ButtonVariant.SECONDARY,
         ) {
             McGuiCompat.openPath(configDir)
+        }
+        viewRiskAgreementButton = ActionButtonWidget(
+            x = c.x + 8,
+            y = btnY + 26,
+            width = (btnW * 2 + 6).coerceAtMost(c.width - 16),
+            height = 20,
+            label = tr("bazaar_flipper.about.view_risk_agreement"),
+            variant = ButtonVariant.SECONDARY,
+        ) {
+            val liveCfg = BazaarFlipperClient.appConfig
+            minecraft.gui.setScreen(
+                RiskAgreementScreen(
+                    parent = this,
+                    alreadyAccepted = RiskAgreement.isAccepted(liveCfg),
+                    statusText = RiskAgreement.formatAcceptedStatus(liveCfg),
+                    pendingActionLabel = null,
+                    paletteProvider = ::palette,
+                    cornerStyle = cornerStyle(),
+                    reducedMotion = reducedMotion(),
+                    onAccept = { BazaarClientController.acceptRiskAgreementNow() },
+                    onDecline = { BazaarClientController.declineRiskAgreementNow() },
+                ),
+            )
         }
         copyDebugInfoButton = ActionButtonWidget(
             x = c.x + 14 + btnW,
@@ -616,8 +641,9 @@ class ModernSettingsScreen(
                 y = listTop + cursorY + 3,
                 width = btnW,
                 height = 18,
-                label = "Sell-Off",
+                label = "Finish Selling",
                 variant = ButtonVariant.SECONDARY,
+                tooltip = "Unlist all BUY orders and keep relisting & claiming open SELL offers until all coins return to your purse",
             ) {
                 if (session.isDirty || !session.currentConfig.general.quickSetupShown) {
                     val committed = if (!session.currentConfig.general.quickSetupShown) {
@@ -1927,25 +1953,35 @@ class ModernSettingsScreen(
             .map { it.metadata.version.friendlyString }.orElse("26.3")
         val loaderVer = FabricLoader.getInstance().getModContainer("fabricloader")
             .map { it.metadata.version.friendlyString }.orElse("unknown")
+        val liveCfg = BazaarFlipperClient.appConfig
+        val riskStatus = RiskAgreement.formatAcceptedStatus(liveCfg)
+        val riskAccepted = RiskAgreement.isAccepted(liveCfg)
         val lines = listOf(
             "Bazaar Flipper v${BazaarFlipperClient.modVersion}",
             "Minecraft $mcVer • Fabric Loader $loaderVer • Java ${System.getProperty("java.version") ?: "25"}",
             "Config Schema v${cfg.schemaVersion} • Source: ${cfg.dataSource.marketSourceMode} • Nav: ${cfg.orders.bazaarNavigationMode}",
             "Tax Tier: ${cfg.general.bazaarFlipperUpgrade} (${cfg.general.bazaarFlipperUpgrade.taxPercent}%) • Max Orders: ${cfg.orders.maxActiveOrders}",
             "Loaded: ${BazaarClientController.bazaarCount()} BZ • ${previewAnalysis?.knownPassedCount ?: 0} passing",
+            "Risk Agreement: $riskStatus",
             tr("bazaar_flipper.about.redaction_note"),
         )
         var y = c.y + 34
         for ((idx, line) in lines.withIndex()) {
-            val col = if (idx == 0) p.accent else if (idx == lines.lastIndex) p.success else p.primaryText
+            val col = when (idx) {
+                0 -> p.accent
+                lines.lastIndex - 1 -> if (riskAccepted) p.success else p.warning
+                lines.lastIndex -> p.success
+                else -> p.primaryText
+            }
             y = McGuiCompat.textWithWordWrap(graphics, font, line, c.x + 10, y, c.width - 20, col) + 4
         }
 
         openConfigFolderButton.render(graphics, ctx, mouseX, mouseY)
         copyDebugInfoButton.render(graphics, ctx, mouseX, mouseY)
+        viewRiskAgreementButton.render(graphics, ctx, mouseX, mouseY)
 
         if (aboutCopyNotice.isNotBlank()) {
-            McGuiCompat.text(graphics, font, aboutCopyNotice, c.x + 10, openConfigFolderButton.y + 26, p.success)
+            McGuiCompat.text(graphics, font, aboutCopyNotice, c.x + 10, viewRiskAgreementButton.y + 26, p.success)
         }
     }
 
@@ -2582,6 +2618,7 @@ class ModernSettingsScreen(
         if (searchQuery.isBlank() && activeCategory == SettingCategory.ABOUT) {
             if (openConfigFolderButton.mouseClicked(mouseX, mouseY, button)) return true
             if (copyDebugInfoButton.mouseClicked(mouseX, mouseY, button)) return true
+            if (viewRiskAgreementButton.mouseClicked(mouseX, mouseY, button)) return true
             return false
         }
 

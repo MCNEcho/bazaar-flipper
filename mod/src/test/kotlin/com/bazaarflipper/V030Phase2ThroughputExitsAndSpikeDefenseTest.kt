@@ -260,7 +260,8 @@ class V030Phase2ThroughputExitsAndSpikeDefenseTest {
         // End-to-end engine check: 8 active orders on TIER_2 with maxActiveOrders=8 -> blocked when dynamic=false, starts 9th BUY when dynamic=true!
         val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")
         val eightOrders = (0 until 8).map { i ->
-            ActiveOrderEntry(10 + i, "BUY", "Item $i", 10, 0, 100_000.0, false, "BUY Item $i", emptyList())
+            val label = "Mock Item ${'A' + i}"
+            ActiveOrderEntry(10 + i, "BUY", label, 10, 0, 100_000.0, false, "BUY $label", emptyList())
         }
         val cand = makeCandidate("RECOMBOBULATOR_3000", "Recombobulator 3000", 8_000_000.0, 9_000_000.0, 1)
 

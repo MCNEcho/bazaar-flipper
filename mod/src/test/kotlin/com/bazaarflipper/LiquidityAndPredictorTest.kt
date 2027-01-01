@@ -163,8 +163,10 @@ class LiquidityAndPredictorTest {
 
         val q = BazaarQuote("ENCHANTED_DIAMOND", "Enchanted Diamond", 1_000.0, 1_200.0, 10_000.0, 10_000.0, 10, 10)
         val cfg = ModConfig(minMarginCoins = 10.0, minMarginPercent = 1.0, minEstimatedProfitPerHour = 0.0, maxOrderBudgetCoins = 50_000_000.0)
+        // Monotonic safe-slot headroom keeps 1 slot available when freeSlots=2 and reserved=0 (64 units),
+        // while ItemStackLimits.capQuantity above tests the raw 2-slot capacity (128 units).
         val twoSlots = FlipScorer.evaluateQuote(q, cfg, freeInventorySlots = 2)!!
-        assertEquals(128, twoSlots.recommendedQuantity)
+        assertEquals(64, twoSlots.recommendedQuantity)
         assertNull(FlipScorer.evaluateQuote(q, cfg, freeInventorySlots = 0))
     }
 
