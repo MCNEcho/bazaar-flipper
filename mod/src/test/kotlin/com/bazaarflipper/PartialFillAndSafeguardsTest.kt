@@ -362,13 +362,13 @@ class PartialFillAndSafeguardsTest {
             requireVerifiedBazaarCatalogProvider = { false },
         )
 
-        // 3M > 25% of 10M purse (2.5M) -> blocked!
-        val overCap = engine.startBuyOrder("Wheat", 3_000, customUnitPrice = 1_000.0)
+        // 3M > 25% of 10M purse (2.5M) -> blocked! (Use 1,000 units = 16 stacks so inventory cap doesn't shrink below 2.5M.)
+        val overCap = engine.startBuyOrder("Wheat", 1_000, customUnitPrice = 3_000.0)
         assertNotNull(overCap)
         assertTrue(overCap!!.contains("25.0%"))
 
         // 2M <= 2.5M -> allowed!
-        assertNull(engine.startBuyOrder("Wheat", 2_000, customUnitPrice = 1_000.0))
+        assertNull(engine.startBuyOrder("Wheat", 1_000, customUnitPrice = 2_000.0))
 
         // Active BUY order already exists in MANAGE_ORDERS -> blocks duplicate candidate in AUTO_FLIP
         val ordersBase = loadClassified("session-20261225-055812/021-co-op-bazaar-orders.json")

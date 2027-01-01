@@ -3,6 +3,8 @@ package com.bazaarflipper.client
 import com.bazaarflipper.BazaarFlipperClient
 import com.bazaarflipper.config.BazaarNavigationMode
 import com.bazaarflipper.config.MarketSourceMode
+import com.bazaarflipper.config.RiskAgreement
+import com.bazaarflipper.config.RiskAgreementGate
 import com.bazaarflipper.engine.EssenceItems
 import com.bazaarflipper.config.storage.SecretsStore
 import com.bazaarflipper.engine.FilterRejectionReason
@@ -29,6 +31,7 @@ import com.bazaarflipper.ui.FlipHudOverlay
 import com.bazaarflipper.ui.compat.CornerStyle
 import com.bazaarflipper.ui.screens.HudEditorScreen
 import com.bazaarflipper.ui.screens.ModernSettingsScreen
+import com.bazaarflipper.ui.screens.RiskAgreementScreen
 import com.bazaarflipper.ui.screens.ThemeEditorScreen
 import com.bazaarflipper.ui.theme.ThemeManager
 import com.bazaarflipper.ui.theme.ThemePalette
@@ -150,6 +153,11 @@ object BazaarClientController {
 
     @Volatile
     private var pendingOpenHudEditor = false
+
+    @Volatile
+    private var pendingOpenRiskAgreement = false
+
+    private val riskAgreementGate = RiskAgreementGate()
 
     @Volatile
     private var cachedLivePurse: Double? = null
@@ -319,6 +327,13 @@ object BazaarClientController {
             }
             Minecraft.getInstance().player?.sendSystemMessage(Component.literal("[BazaarFlipper] $msg"))
         },
+        onDiagnosticLog = { level, msg ->
+            when (level) {
+                "WARN", "ERROR" -> ModTelemetry.warn("auto", msg)
+                "DEBUG" -> ModTelemetry.debug("auto", msg)
+                else -> ModTelemetry.info("auto", msg)
+            }
+        },
         onTradeVolumeRecorded = { coins ->
             profitLedger.recordTradeVolume(coins)
             saveLedgerQuietly()
@@ -349,6 +364,7 @@ object BazaarClientController {
                 quantity = qty,
                 totalCoins = totalCoins,
                 countDailyVolume = true,
+                activeEscrowedSellQty = automation.activeEscrowedSellQuantity(itemName),
             )
             saveLedgerQuietly()
             recomputeAnalysis()
@@ -588,22 +604,58 @@ object BazaarClientController {
     }
 
     fun startSellOffFromUi(ignoreStopLoss: Boolean = false) {
-        markQuickSetupShownIfNeeded()
-        autoRecovery.reset(clearAttempts = true)
-        transferPauseStartedAtMs = 0L
-        autoUnwindGuard.onStoppedOrUnwindStarted()
-        profitLedger.onAutoFlipStopped()
-        automation.startSellThemOff(ignoreStopLoss = ignoreStopLoss)
-        ModTelemetry.info("auto", "Started sell-off unwind flow from UI (force=$ignoreStopLoss)")
-        runCatching { Minecraft.getInstance() }.getOrNull()?.player?.sendSystemMessage(
-            Component.literal(
-                if (ignoreStopLoss) "[BazaarFlipper] Force sell-off started (stop-loss bypassed)."
-                else "[BazaarFlipper] Sell-off started: unwinding open BUYs and selling held items.",
-            ),
+        val label = if (ignoreStopLoss) "Force Finish Selling" else "Finish Selling"
+        requireRiskAgreementOrPrompt(label) {
+            markQuickSetupShownIfNeeded()
+            autoRecovery.reset(clearAttempts = true)
+            transferPauseStartedAtMs = 0L
+            autoUnwindGuard.onStoppedOrUnwindStarted()
+            profitLedger.onAutoFlipStopped()
+            automation.startSellThemOff(ignoreStopLoss = ignoreStopLoss)
+            ModTelemetry.info("auto", "Started finish-selling unwind flow from UI (force=$ignoreStopLoss)")
+            runCatching { Minecraft.getInstance() }.getOrNull()?.player?.sendSystemMessage(
+                Component.literal(
+                    if (ignoreStopLoss) "[BazaarFlipper] Force Finish Selling started (stop-loss bypassed): unlisting BUYs and finishing all SELLs to purse."
+                    else "[BazaarFlipper] Finish Selling started: unlisting BUY orders and finishing SELL offers until all coins return to purse.",
+                ),
+            )
+        }
+    }
+
+    fun isRiskAgreementAccepted(): Boolean =
+        RiskAgreement.isAccepted(BazaarFlipperClient.appConfig)
+
+    fun acceptRiskAgreementNow() {
+        val resumed = riskAgreementGate.onUserAccepted {
+            val updated = RiskAgreement.markAccepted(BazaarFlipperClient.appConfig)
+            BazaarFlipperClient.commitAppConfig(updated)
+        }
+        ModTelemetry.info(
+            "legal",
+            "Accepted Disclaimer & Risk Agreement v${RiskAgreement.CURRENT_VERSION} (resumedPending=$resumed)",
         )
     }
 
+    fun declineRiskAgreementNow() {
+        val declinedLabel = riskAgreementGate.onUserDeclined()
+        if (declinedLabel != null) {
+            ModTelemetry.info("legal", "Declined Disclaimer & Risk Agreement; cancelled '$declinedLabel'")
+            runCatching { Minecraft.getInstance() }.getOrNull()?.player?.sendSystemMessage(
+                Component.literal("[BazaarFlipper] Disclaimer declined — $declinedLabel was not started."),
+            )
+        }
+    }
+
+    private fun requireRiskAgreementOrPrompt(actionLabel: String, action: () -> Unit): Boolean =
+        riskAgreementGate.requireAcceptedOrQueue(
+            isAccepted = ::isRiskAgreementAccepted,
+            actionLabel = actionLabel,
+            onPromptOpen = { pendingOpenRiskAgreement = true },
+            action = action,
+        )
+
     fun onDisconnect() {
+        riskAgreementGate.onUserDeclined()
         restorePauseOnLostFocus(runCatching { Minecraft.getInstance() }.getOrNull())
         val wasRunning = automation.isRunning()
         val openOrders = automation.activeOrdersCount
@@ -660,6 +712,7 @@ object BazaarClientController {
             profitLedger.lastLoadWarning?.let { ModTelemetry.warn("profit", it) }
         }
         automation.orderJournal.attach(configPath.resolveSibling("order_journal.jsonl"))
+        automation.seedEscrowFromJournal()
         historicalBaselines.attachAndLoad(configPath.resolveSibling("price_baselines_cache.json"))
         secretsStore.attachAndLoad(configPath.resolveSibling("secrets.json"))
         updateChecker.checkAsyncOnce()
@@ -825,10 +878,13 @@ object BazaarClientController {
         val tracked = automation.orderTracker.allTrackedOrders()
         if (tracked.isEmpty()) {
             outdatedOrdersRef = emptyList()
+            synchronized(outbidAlertLock) { lastOutbidAlertMap.clear() }
             return
         }
         val nowMs = System.currentTimeMillis()
         val detected = ArrayList<OutbidStatus>()
+        val activeOutbidKeys = HashSet<String>(tracked.size)
+        val engineActive = automation.isRunning() && !automation.isPaused()
         var anyNewAlert = false
         for (order in tracked) {
             val slug = GuiBazaarMarketSource.normalizeItemId(order.itemName)
@@ -837,27 +893,36 @@ object BazaarClientController {
             } ?: continue
             val status = OrderOutbidDetector.evaluate(order, quote) ?: continue
             detected.add(status)
-            val shouldAlert = synchronized(outbidAlertLock) {
-                val prev = lastOutbidAlertMap[order.key]
-                val samePriceRecently = prev != null &&
-                    kotlin.math.abs(prev.first - status.bestCompetitorPrice) < 0.05 &&
-                    (nowMs - prev.second) < 60_000L
-                if (!samePriceRecently) {
-                    lastOutbidAlertMap[order.key] = status.bestCompetitorPrice to nowMs
-                    true
-                } else {
-                    false
+            activeOutbidKeys.add(order.key)
+            val msg = status.formatAlert()
+            if (engineActive) {
+                val stateChanged = synchronized(outbidAlertLock) {
+                    val prev = lastOutbidAlertMap[order.key]
+                    val unchangedPrice = prev != null &&
+                        kotlin.math.abs(prev.first - status.bestCompetitorPrice) < 0.05
+                    if (!unchangedPrice) {
+                        lastOutbidAlertMap[order.key] = status.bestCompetitorPrice to nowMs
+                        true
+                    } else {
+                        false
+                    }
                 }
-            }
-            if (shouldAlert) {
-                anyNewAlert = true
-                val msg = status.formatAlert()
-                ModTelemetry.warn("outbid", msg)
-                pendingChatAlerts.add(msg)
+                if (stateChanged) {
+                    anyNewAlert = true
+                    ModTelemetry.warn("outbid", msg)
+                    pendingChatAlerts.add(msg)
+                } else {
+                    ModTelemetry.debug("outbid", msg)
+                }
+            } else {
+                ModTelemetry.debug("outbid", msg)
             }
         }
+        synchronized(outbidAlertLock) {
+            lastOutbidAlertMap.keys.retainAll(activeOutbidKeys)
+        }
         outdatedOrdersRef = detected
-        if (anyNewAlert && automation.isRunning()) {
+        if (anyNewAlert && engineActive) {
             automation.notifyBackgroundOutbid()
         }
     }
@@ -933,6 +998,14 @@ object BazaarClientController {
                 }
         )
         .then(
+            ClientCommands.literal("disclaimer")
+                .executes { ctx ->
+                    pendingOpenRiskAgreement = true
+                    ctx.source.sendFeedback(Component.literal("[BazaarFlipper] Opening Disclaimer & Risk Agreement..."))
+                    Command.SINGLE_SUCCESS
+                }
+        )
+        .then(
             ClientCommands.literal("api")
                 .then(
                     ClientCommands.literal("refresh")
@@ -988,6 +1061,14 @@ object BazaarClientController {
                 .then(
                     ClientCommands.literal("set")
                         .executes { ctx -> cmdWebhookSetHint(ctx.source) }
+                )
+        )
+        .then(
+            ClientCommands.literal("finish")
+                .executes { ctx -> cmdSellOff(ctx.source, ignoreStopLoss = false) }
+                .then(
+                    ClientCommands.literal("force")
+                        .executes { ctx -> cmdSellOff(ctx.source, ignoreStopLoss = true) }
                 )
         )
         .then(
@@ -1235,10 +1316,19 @@ object BazaarClientController {
     }
 
     private fun cmdAutoStart(source: FabricClientCommandSource, minutesOverride: Int? = null): Int {
-        beginAutoFlipRun(runMaxMinutesOverride = minutesOverride)
-        val suffix = minutesOverride?.let { " (auto-unwind in ${it}m)" }.orEmpty()
-        ModTelemetry.info("auto", "Started diversified auto-flip loop (maxActiveOrders=${BazaarFlipperClient.config.effectiveMaxActiveOrders})$suffix")
-        source.sendFeedback(Component.literal("[BazaarFlipper] Auto-flip started$suffix. Press G/K or /bzflip auto stop to halt."))
+        val label = if (minutesOverride != null) "Auto-Flip (${minutesOverride}m)" else "Auto-Flip"
+        val started = requireRiskAgreementOrPrompt(label) {
+            markQuickSetupShownIfNeeded()
+            beginAutoFlipRun(runMaxMinutesOverride = minutesOverride)
+            val suffix = minutesOverride?.let { " (auto-unwind in ${it}m)" }.orEmpty()
+            ModTelemetry.info("auto", "Started diversified auto-flip loop (maxActiveOrders=${BazaarFlipperClient.config.effectiveMaxActiveOrders})$suffix")
+            runCatching { Minecraft.getInstance() }.getOrNull()?.player?.sendSystemMessage(
+                Component.literal("[BazaarFlipper] Auto-flip started$suffix. Press G/K or /bzflip auto stop to halt."),
+            )
+        }
+        if (!started) {
+            source.sendFeedback(Component.literal("[BazaarFlipper] Please review and accept the Disclaimer & Risk Agreement to start automation."))
+        }
         return Command.SINGLE_SUCCESS
     }
 
@@ -1315,18 +1405,25 @@ object BazaarClientController {
     }
 
     private fun cmdSellOff(source: FabricClientCommandSource, ignoreStopLoss: Boolean = false): Int {
-        autoRecovery.reset(clearAttempts = true)
-        transferPauseStartedAtMs = 0L
-        autoUnwindGuard.onStoppedOrUnwindStarted()
-        profitLedger.onAutoFlipStopped()
-        automation.startSellThemOff(ignoreStopLoss = ignoreStopLoss)
-        ModTelemetry.info("auto", "Started sell-off unwind flow (force=$ignoreStopLoss)")
-        source.sendFeedback(
-            Component.literal(
-                if (ignoreStopLoss) "[BazaarFlipper] Force sell-off: unwinding open buy orders & liquidating all held items (stop-loss bypassed)..."
-                else "[BazaarFlipper] Unwinding open buy orders and selling held flip items...",
-            ),
-        )
+        val label = if (ignoreStopLoss) "Force Finish Selling" else "Finish Selling"
+        val started = requireRiskAgreementOrPrompt(label) {
+            markQuickSetupShownIfNeeded()
+            autoRecovery.reset(clearAttempts = true)
+            transferPauseStartedAtMs = 0L
+            autoUnwindGuard.onStoppedOrUnwindStarted()
+            profitLedger.onAutoFlipStopped()
+            automation.startSellThemOff(ignoreStopLoss = ignoreStopLoss)
+            ModTelemetry.info("auto", "Started finish-selling unwind flow (force=$ignoreStopLoss)")
+            runCatching { Minecraft.getInstance() }.getOrNull()?.player?.sendSystemMessage(
+                Component.literal(
+                    if (ignoreStopLoss) "[BazaarFlipper] Force Finish Selling: unlisting BUY orders & finishing all SELLs to purse (stop-loss bypassed)..."
+                    else "[BazaarFlipper] Finish Selling: unlisting BUY orders & finishing SELL offers until all coins return to purse...",
+                ),
+            )
+        }
+        if (!started) {
+            source.sendFeedback(Component.literal("[BazaarFlipper] Please review and accept the Disclaimer & Risk Agreement to start automation."))
+        }
         return Command.SINGLE_SUCCESS
     }
 
@@ -1627,31 +1724,52 @@ object BazaarClientController {
     }
 
     private fun cmdOrderBuy(source: FabricClientCommandSource, qty: Int, item: String): Int {
-        val err = automation.startBuyOrder(item, qty, customUnitPrice = null)
-        if (err != null) {
-            source.sendError(Component.literal("[BazaarFlipper] $err"))
-            return Command.SINGLE_SUCCESS
+        val cleanItem = TextSanitizer.vanillaChatText(item)
+        val started = requireRiskAgreementOrPrompt("Buy Order (${qty}x $cleanItem)") {
+            val err = automation.startBuyOrder(item, qty, customUnitPrice = null)
+            val player = runCatching { Minecraft.getInstance() }.getOrNull()?.player
+            if (err != null) {
+                player?.sendSystemMessage(Component.literal("[BazaarFlipper] $err"))
+            } else {
+                ModTelemetry.info("auto", "Started buy order flow: ${qty}x $item")
+                player?.sendSystemMessage(Component.literal("[BazaarFlipper] Starting buy order: ${qty}x $cleanItem"))
+            }
         }
-        ModTelemetry.info("auto", "Started buy order flow: ${qty}x $item")
-        source.sendFeedback(Component.literal("[BazaarFlipper] Starting buy order: ${qty}x ${TextSanitizer.vanillaChatText(item)}"))
+        if (!started) {
+            source.sendFeedback(Component.literal("[BazaarFlipper] Please review and accept the Disclaimer & Risk Agreement to start automation."))
+        }
         return Command.SINGLE_SUCCESS
     }
 
     private fun cmdOrderSell(source: FabricClientCommandSource, item: String): Int {
-        val err = automation.startSellOffer(item, customUnitPrice = null)
-        if (err != null) {
-            source.sendError(Component.literal("[BazaarFlipper] $err"))
-            return Command.SINGLE_SUCCESS
+        val cleanItem = TextSanitizer.vanillaChatText(item)
+        val started = requireRiskAgreementOrPrompt("Sell Offer ($cleanItem)") {
+            val err = automation.startSellOffer(item, customUnitPrice = null)
+            val player = runCatching { Minecraft.getInstance() }.getOrNull()?.player
+            if (err != null) {
+                player?.sendSystemMessage(Component.literal("[BazaarFlipper] $err"))
+            } else {
+                ModTelemetry.info("auto", "Started sell offer flow: $item")
+                player?.sendSystemMessage(Component.literal("[BazaarFlipper] Starting sell offer: $cleanItem"))
+            }
         }
-        ModTelemetry.info("auto", "Started sell offer flow: $item")
-        source.sendFeedback(Component.literal("[BazaarFlipper] Starting sell offer: ${TextSanitizer.vanillaChatText(item)}"))
+        if (!started) {
+            source.sendFeedback(Component.literal("[BazaarFlipper] Please review and accept the Disclaimer & Risk Agreement to start automation."))
+        }
         return Command.SINGLE_SUCCESS
     }
 
     private fun cmdOrderManage(source: FabricClientCommandSource): Int {
-        automation.startManageOrders()
-        ModTelemetry.info("auto", "Started manage orders flow")
-        source.sendFeedback(Component.literal("[BazaarFlipper] Opening Manage Orders to claim filled items/coins..."))
+        val started = requireRiskAgreementOrPrompt("Manage Orders") {
+            automation.startManageOrders()
+            ModTelemetry.info("auto", "Started manage orders flow")
+            runCatching { Minecraft.getInstance() }.getOrNull()?.player?.sendSystemMessage(
+                Component.literal("[BazaarFlipper] Opening Manage Orders to claim filled items/coins..."),
+            )
+        }
+        if (!started) {
+            source.sendFeedback(Component.literal("[BazaarFlipper] Please review and accept the Disclaimer & Risk Agreement to start automation."))
+        }
         return Command.SINGLE_SUCCESS
     }
 
@@ -1703,12 +1821,14 @@ object BazaarClientController {
             ModTelemetry.info("auto", aborted.reason)
             client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] ${aborted.reason}"))
         } else {
-            markQuickSetupShownIfNeeded()
-            beginAutoFlipRun(runMaxMinutesOverride = null)
-            ModTelemetry.info("auto", "Started diversified auto-flip loop (key G)")
-            client.player?.sendSystemMessage(
-                Component.literal("[BazaarFlipper] Auto-flip started (key G). Press G/K to stop.")
-            )
+            requireRiskAgreementOrPrompt("Auto-Flip") {
+                markQuickSetupShownIfNeeded()
+                beginAutoFlipRun(runMaxMinutesOverride = null)
+                ModTelemetry.info("auto", "Started diversified auto-flip loop (key G)")
+                client.player?.sendSystemMessage(
+                    Component.literal("[BazaarFlipper] Auto-flip started (key G). Press G/K to stop."),
+                )
+            }
         }
     }
 
@@ -1747,6 +1867,25 @@ object BazaarClientController {
         while (openSettingsKey.consumeClick()) {
             pendingOpenSettings = true
         }
+        if (pendingOpenRiskAgreement) {
+            pendingOpenRiskAgreement = false
+            val appCfg = BazaarFlipperClient.appConfig
+            val cs = if (appCfg.appearance.roundedCorners) CornerStyle.ROUNDED else CornerStyle.SQUARE
+            client.gui.setScreen(
+                RiskAgreementScreen(
+                    parent = client.gui.screen(),
+                    alreadyAccepted = RiskAgreement.isAccepted(appCfg),
+                    statusText = RiskAgreement.formatAcceptedStatus(appCfg),
+                    pendingActionLabel = riskAgreementGate.pendingActionLabel,
+                    paletteProvider = ::activeThemePalette,
+                    cornerStyle = cs,
+                    reducedMotion = appCfg.appearance.reduceMotion,
+                    onAccept = ::acceptRiskAgreementNow,
+                    onDecline = ::declineRiskAgreementNow,
+                ),
+            )
+            return
+        }
         if (pendingOpenHudEditor) {
             pendingOpenHudEditor = false
             val appCfg = BazaarFlipperClient.appConfig
@@ -1775,20 +1914,31 @@ object BazaarClientController {
                     configDir = configPath.parent,
                     themeManager = themeManager,
                     onPreview = { preview ->
-                        BazaarFlipperClient.previewAppConfig(preview)
+                        BazaarFlipperClient.previewAppConfig(
+                            RiskAgreement.preserveAcceptance(preview, BazaarFlipperClient.appConfig),
+                        )
                         recomputeAnalysis()
                     },
                     onCommit = { updated ->
-                        BazaarFlipperClient.commitAppConfig(updated)
+                        val preserved = RiskAgreement.preserveAcceptance(updated, BazaarFlipperClient.appConfig)
+                        BazaarFlipperClient.commitAppConfig(preserved)
                         recomputeAnalysis()
                         ModTelemetry.info(
                             "config",
-                            "Saved & applied settings (schema=${updated.schemaVersion}, theme=${updated.appearance.themeId}, src=${updated.dataSource.marketSourceMode}, nav=${updated.orders.bazaarNavigationMode})",
+                            "Saved & applied settings (schema=${preserved.schemaVersion}, theme=${preserved.appearance.themeId}, src=${preserved.dataSource.marketSourceMode}, nav=${preserved.orders.bazaarNavigationMode})",
                         )
                         client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] Settings saved & applied."))
                     },
                     onRevert = { original ->
-                        BazaarFlipperClient.previewAppConfig(original)
+                        val live = BazaarFlipperClient.appConfig
+                        val reverted = RiskAgreement.preserveAcceptance(original, live)
+                        if (reverted.general.riskAgreementAcceptedVersion != original.general.riskAgreementAcceptedVersion) {
+                            // User accepted Risk Agreement from About (which saved previewed edits to disk),
+                            // then chose Discard -> persist the reverted settings while preserving acceptance!
+                            BazaarFlipperClient.commitAppConfig(reverted)
+                        } else {
+                            BazaarFlipperClient.previewAppConfig(reverted)
+                        }
                         recomputeAnalysis()
                     },
                 )
@@ -1933,7 +2083,7 @@ object BazaarClientController {
                 nowMs = nowMs,
             )
             if (unwind != null) {
-                val msg = "Auto-unwind triggered: ${unwind.reason} — starting Sell-Off & Stop"
+                val msg = "Auto-unwind triggered: ${unwind.reason} — starting Finish Selling"
                 ModTelemetry.info("auto", msg)
                 player.sendSystemMessage(Component.literal("[BazaarFlipper] $msg"))
                 discordWebhook.notifyAutoUnwindTriggered(
@@ -1997,7 +2147,9 @@ object BazaarClientController {
             return
         }
 
-        if (automation.isUrgentFillPending() && !automation.isPaused() && automation.mode == AutomationMode.AUTO_FLIP) {
+        if (automation.isUrgentFillPending() && !automation.isPaused() &&
+            (automation.mode == AutomationMode.AUTO_FLIP || automation.mode == AutomationMode.SELL_THEM_OFF)
+        ) {
             automation.triggerUrgentManageSweep()
         }
 
@@ -2084,7 +2236,9 @@ object BazaarClientController {
             is AutomationAction.Completed -> {
                 ModTelemetry.info("auto", "Completed: ${action.summary}")
                 player.sendSystemMessage(Component.literal("[BazaarFlipper] ${action.summary}"))
-                if (action.summary.startsWith("Sell-off complete", ignoreCase = true)) {
+                if (action.summary.startsWith(BazaarAutomationEngine.FINISH_SELLING_COMPLETE_PREFIX, ignoreCase = true) ||
+                    action.summary.startsWith("Sell-off complete", ignoreCase = true)
+                ) {
                     val profitSnap = profitLedger.snapshot(BazaarFlipperClient.config.dailyBazaarLimitCoins)
                     discordWebhook.notifySellOffComplete(
                         summary = action.summary,

@@ -43,6 +43,8 @@ data class ActiveOrderEntry(
     val lore: List<String>,
     val hasClaimable: Boolean = false,
     val isPartiallyFilled: Boolean = false,
+    val claimableItemsCount: Int? = null,
+    val claimableCoinsAmount: Double? = null,
 )
 
 data class ClassifiedBazaarScreen(
@@ -484,6 +486,8 @@ object BazaarScreenClassifier {
                     lore = slot.lore,
                     hasClaimable = hasClaimable,
                     isPartiallyFilled = isPartiallyFilled,
+                    claimableItemsCount = claimItemsCount,
+                    claimableCoinsAmount = claimCoinsAmount,
                 )
             )
         }

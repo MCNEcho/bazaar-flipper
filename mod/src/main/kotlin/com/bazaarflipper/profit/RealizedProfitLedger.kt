@@ -39,6 +39,7 @@ data class RealizedTrade(
     val netProceeds: Double,
     val costBasis: Double,
     val realizedProfit: Double,
+    val unmatched: Boolean = false,
 )
 
 @Serializable
@@ -313,7 +314,8 @@ class RealizedProfitLedger(
             netProceeds / quantity.toDouble()
         }
         val existing = positions[itemId]
-        val costBasis = if (existing != null && existing.quantity > 0L) {
+        val isUnmatched = existing == null || existing.quantity <= 0L
+        val costBasis = if (!isUnmatched) {
             val qtyUsed = min(existing.quantity, quantity.toLong())
             val basis = existing.averageUnitCost * qtyUsed.toDouble()
             val remainingQty = existing.quantity - qtyUsed
@@ -330,7 +332,7 @@ class RealizedProfitLedger(
             netProceeds
         }
 
-        val realized = if (existing != null && existing.quantity > 0L) {
+        val realized = if (!isUnmatched) {
             val matchedQty = min(existing.quantity, quantity.toLong())
             val matchedNet = netProceeds * (matchedQty.toDouble() / quantity.toDouble())
             matchedNet - costBasis
@@ -348,6 +350,7 @@ class RealizedProfitLedger(
             netProceeds = netProceeds,
             costBasis = costBasis,
             realizedProfit = realized,
+            unmatched = isUnmatched,
         )
         trades.add(trade)
         if (trades.size > MAX_STORED_TRADES) {
@@ -368,8 +371,11 @@ class RealizedProfitLedger(
 
     /**
      * Records an instant sell (`[Bazaar] Sold Nx Item for X coins!`) against an open flip position.
-     * If no tracked position exists for the item (e.g. player instant-sold unrelated farm drops),
-     * returns null without polluting trade history while still tracking daily volume when requested.
+     * Subtracts [activeEscrowedSellQty] (units currently locked in live Bazaar Sell Offers, which
+     * cannot be instant-sold unless cancelled first) so manual sack/inventory instant-sells never
+     * steal cost basis or disable stop-loss on active Sell Offers.
+     * If no unlisted tracked position exists for the item, returns null without polluting trade
+     * history while still tracking daily volume when requested.
      */
     @Synchronized
     fun recordInstantSell(
@@ -378,6 +384,7 @@ class RealizedProfitLedger(
         totalCoins: Double,
         nowMs: Long = clockMs(),
         countDailyVolume: Boolean = true,
+        activeEscrowedSellQty: Long = 0L,
     ): RealizedTrade? {
         if (quantity <= 0 || !totalCoins.isFinite() || totalCoins < 0.0) return null
         rollDailyWindowIfNeeded(nowMs)
@@ -393,7 +400,11 @@ class RealizedProfitLedger(
         if (existing == null || existing.quantity <= 0L) {
             return null
         }
-        val matchedQty = min(existing.quantity, quantity.toLong())
+        val unlistedQty = (existing.quantity - activeEscrowedSellQty.coerceAtLeast(0L)).coerceAtLeast(0L)
+        if (unlistedQty <= 0L) {
+            return null
+        }
+        val matchedQty = min(unlistedQty, quantity.toLong())
         val costBasis = existing.averageUnitCost * matchedQty.toDouble()
         val remainingQty = existing.quantity - matchedQty
         if (remainingQty <= 0L) {

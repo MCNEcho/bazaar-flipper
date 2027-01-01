@@ -565,7 +565,7 @@ object FlipScorer {
             min(budgetCap, maxOrderQtyLimit).toInt()
         }
         val recommendedQuantity = if (freeInventorySlots != null) {
-            val invCap = ItemStackLimits.maxUnitsForFreeSlots(freeInventorySlots, quote.displayName, quote.itemId)
+            val invCap = ItemStackLimits.maxSafeBuyUnitsForFreeSlots(freeInventorySlots, quote.displayName, quote.itemId)
             min(baseRecommendedQuantity, invCap)
         } else {
             baseRecommendedQuantity

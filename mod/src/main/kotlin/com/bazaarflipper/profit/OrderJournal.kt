@@ -355,6 +355,25 @@ class OrderJournal(
         return activeByKey[keyFor(side, itemId)]
     }
 
+    /**
+     * Returns unclaimed escrowed quantities (`orderedQuantity - claimedQuantity`) for active SELL
+     * orders replayed from disk so the automation engine can seed escrow on startup before the first
+     * Manage Orders sweep.
+     */
+    @Synchronized
+    fun activeSellEscrowByItem(): Map<String, Long> {
+        if (activeByKey.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<String, Long>()
+        for (prog in activeByKey.values) {
+            if (!prog.side.equals("SELL", ignoreCase = true)) continue
+            val unclaimed = (prog.orderedQuantity - prog.claimedQuantity).coerceAtLeast(0).toLong()
+            if (unclaimed > 0L && prog.itemId.isNotEmpty()) {
+                out[prog.itemId] = (out[prog.itemId] ?: 0L) + unclaimed
+            }
+        }
+        return out
+    }
+
     @Synchronized
     fun underwaterSinceMs(itemName: String): Long? {
         val itemId = GuiBazaarMarketSource.normalizeItemId(itemName)

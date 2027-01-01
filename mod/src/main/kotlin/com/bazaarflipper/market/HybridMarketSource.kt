@@ -106,9 +106,9 @@ class HybridMarketSource(
             }
 
             merged[id] = if (overlayWins) {
-                coalesceDepthAndVolume(winner = overlayQuote, fallback = existing)
+                coalesceDepthAndVolume(winner = overlayQuote, fallback = existing, winnerIsGuiOverlay = isGuiOverlay)
             } else {
-                coalesceDepthAndVolume(winner = existing, fallback = overlayQuote)
+                coalesceDepthAndVolume(winner = existing, fallback = overlayQuote, winnerIsGuiOverlay = false)
             }
         }
 
@@ -129,8 +129,24 @@ class HybridMarketSource(
         )
     }
 
-    private fun coalesceDepthAndVolume(winner: BazaarQuote, fallback: BazaarQuote): BazaarQuote =
-        winner.copy(
+    private fun coalesceDepthAndVolume(
+        winner: BazaarQuote,
+        fallback: BazaarQuote,
+        winnerIsGuiOverlay: Boolean = false,
+    ): BazaarQuote {
+        // When a fresher GUI quote (which lacks book levels) supersedes an older API quote and the top price moved,
+        // do NOT keep stale API order-book levels that would override the fresher GUI price in OrderOutbidDetector.
+        val buyMoved = winnerIsGuiOverlay &&
+            winner.buyOrderLevels.isEmpty() &&
+            winner.buyOrderPrice > 0.0 &&
+            fallback.buyOrderPrice > 0.0 &&
+            kotlin.math.abs(winner.buyOrderPrice - fallback.buyOrderPrice) > 0.05
+        val sellMoved = winnerIsGuiOverlay &&
+            winner.sellOfferLevels.isEmpty() &&
+            winner.sellOfferPrice > 0.0 &&
+            fallback.sellOfferPrice > 0.0 &&
+            kotlin.math.abs(winner.sellOfferPrice - fallback.sellOfferPrice) > 0.05
+        return winner.copy(
             displayName = winner.displayName.ifBlank { fallback.displayName },
             buyVolumePerHour = winner.buyVolumePerHour ?: fallback.buyVolumePerHour,
             sellVolumePerHour = winner.sellVolumePerHour ?: fallback.sellVolumePerHour,
@@ -139,20 +155,23 @@ class HybridMarketSource(
             buyOrderQueueUnits = winner.buyOrderQueueUnits ?: fallback.buyOrderQueueUnits,
             sellOfferQueueUnits = winner.sellOfferQueueUnits ?: fallback.sellOfferQueueUnits,
             capturedAtEpochMs = if (winner.capturedAtEpochMs > 0L) winner.capturedAtEpochMs else fallback.capturedAtEpochMs,
-            secondBuyOrderPrice = winner.secondBuyOrderPrice ?: fallback.secondBuyOrderPrice,
-            secondSellOfferPrice = winner.secondSellOfferPrice ?: fallback.secondSellOfferPrice,
-            topBuyLevelUnits = winner.topBuyLevelUnits ?: fallback.topBuyLevelUnits,
-            topSellLevelUnits = winner.topSellLevelUnits ?: fallback.topSellLevelUnits,
-            topBuyLevelOrders = winner.topBuyLevelOrders ?: fallback.topBuyLevelOrders,
-            topSellLevelOrders = winner.topSellLevelOrders ?: fallback.topSellLevelOrders,
-            nearTopBuyOrders = winner.nearTopBuyOrders ?: fallback.nearTopBuyOrders,
-            nearTopSellOrders = winner.nearTopSellOrders ?: fallback.nearTopSellOrders,
-            nearTopBuyUnits = winner.nearTopBuyUnits ?: fallback.nearTopBuyUnits,
-            nearTopSellUnits = winner.nearTopSellUnits ?: fallback.nearTopSellUnits,
-            buyOrderLevels = winner.buyOrderLevels.ifEmpty { fallback.buyOrderLevels },
-            sellOfferLevels = winner.sellOfferLevels.ifEmpty { fallback.sellOfferLevels },
+            secondBuyOrderPrice = if (buyMoved) winner.secondBuyOrderPrice else (winner.secondBuyOrderPrice ?: fallback.secondBuyOrderPrice),
+            secondSellOfferPrice = if (sellMoved) winner.secondSellOfferPrice else (winner.secondSellOfferPrice ?: fallback.secondSellOfferPrice),
+            topBuyLevelUnits = if (buyMoved) winner.topBuyLevelUnits else (winner.topBuyLevelUnits ?: fallback.topBuyLevelUnits),
+            topSellLevelUnits = if (sellMoved) winner.topSellLevelUnits else (winner.topSellLevelUnits ?: fallback.topSellLevelUnits),
+            topBuyLevelOrders = if (buyMoved) winner.topBuyLevelOrders else (winner.topBuyLevelOrders ?: fallback.topBuyLevelOrders),
+            topSellLevelOrders = if (sellMoved) winner.topSellLevelOrders else (winner.topSellLevelOrders ?: fallback.topSellLevelOrders),
+            nearTopBuyOrders = if (buyMoved) winner.nearTopBuyOrders else (winner.nearTopBuyOrders ?: fallback.nearTopBuyOrders),
+            nearTopSellOrders = if (sellMoved) winner.nearTopSellOrders else (winner.nearTopSellOrders ?: fallback.nearTopSellOrders),
+            nearTopBuyUnits = if (buyMoved) winner.nearTopBuyUnits else (winner.nearTopBuyUnits ?: fallback.nearTopBuyUnits),
+            nearTopSellUnits = if (sellMoved) winner.nearTopSellUnits else (winner.nearTopSellUnits ?: fallback.nearTopSellUnits),
+            buyOrderLevels = if (buyMoved) emptyList() else winner.buyOrderLevels.ifEmpty { fallback.buyOrderLevels },
+            sellOfferLevels = if (sellMoved) emptyList() else winner.sellOfferLevels.ifEmpty { fallback.sellOfferLevels },
             buyMovingWeek = winner.buyMovingWeek ?: fallback.buyMovingWeek,
             sellMovingWeek = winner.sellMovingWeek ?: fallback.sellMovingWeek,
             rawProductId = winner.rawProductId ?: fallback.rawProductId,
+            buyDepthInvalidatedByGui = buyMoved,
+            sellDepthInvalidatedByGui = sellMoved,
         )
+    }
 }

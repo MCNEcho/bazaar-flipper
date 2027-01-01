@@ -47,6 +47,8 @@ data class GeneralConfig(
     val showItemIcons: Boolean = true,
     val developerMode: Boolean = false,
     val quickSetupShown: Boolean = false,
+    val riskAgreementAcceptedVersion: Int = 0,
+    val riskAgreementAcceptedAtEpochMs: Long = 0L,
     val updateCheckEnabled: Boolean = true,
     val flipStyle: FlipStyle = FlipStyle.ACTIVE,
     val flipSpeed: FlipSpeed = FlipSpeed.NORMAL,
@@ -434,9 +436,15 @@ data class AppConfig(
             schemaVersion
         }
 
+        val fixedGeneral = general.copy(
+            riskAgreementAcceptedVersion = general.riskAgreementAcceptedVersion.coerceAtLeast(0),
+            riskAgreementAcceptedAtEpochMs = general.riskAgreementAcceptedAtEpochMs.coerceAtLeast(0L),
+        )
+
         return AppConfigValidationResult(
             config = copy(
                 schemaVersion = fixedVersion,
+                general = fixedGeneral,
                 filters = fixedFilters,
                 orders = fixedOrders,
                 dataSource = fixedDataSource,

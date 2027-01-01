@@ -10,6 +10,7 @@ object TextSanitizer {
 
     private val LEGACY_FORMAT_REGEX = Regex("§.")
     private val CONTROL_CHARS_REGEX = Regex("[\\u0000-\\u001F\\u007F]")
+    private val PRIVATE_USE_AREA_REGEX = Regex("[\\uE000-\\uF8FF]")
     private val WHITESPACE_RUN_REGEX = Regex("\\s+")
     private val COMPACT_NUMBER_REGEX = Regex("""^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*([kKmMbBtT])?$""")
 
@@ -33,6 +34,12 @@ object TextSanitizer {
         input
             .replace(LEGACY_FORMAT_REGEX, "")
             .replace(CONTROL_CHARS_REGEX, "")
+            .trim()
+
+    fun stripPrivateUseIcons(input: String): String =
+        vanillaChatText(input)
+            .replace(PRIVATE_USE_AREA_REGEX, "")
+            .replace(WHITESPACE_RUN_REGEX, " ")
             .trim()
 
     fun estimateVanillaPixelWidth(text: String): Int {
@@ -67,7 +74,7 @@ object TextSanitizer {
         maxChars: Int = MAX_SIGN_CHARS,
         maxWidthPx: Int = MAX_SIGN_WIDTH_PX,
     ): String {
-        val clean = vanillaChatText(displayName).replace(WHITESPACE_RUN_REGEX, " ")
+        val clean = stripPrivateUseIcons(displayName)
         if (clean.isEmpty()) return ""
         if (clean.length <= maxChars && estimateVanillaPixelWidth(clean) <= maxWidthPx) {
             return clean
