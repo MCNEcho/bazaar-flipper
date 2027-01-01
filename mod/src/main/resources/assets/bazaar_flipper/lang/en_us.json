@@ -323,11 +323,15 @@
   "bazaar_flipper.modal.unsaved.body": "You have unsaved changes. Save them before closing or discard and revert?",
 
   "bazaar_flipper.about.export_support_bundle": "Export Support (.zip)",
+  "bazaar_flipper.about.whats_new": "What's New",
+  "bazaar_flipper.about.whats_new_unread": "What's New •",
   "bazaar_flipper.about.bundle_exported": "Saved",
   "bazaar_flipper.about.bundle_failed": "Export failed",
-  "bazaar_flipper.about.open_config_folder": "Open Config Folder",
-  "bazaar_flipper.about.copy_debug_info": "Copy Debug Info",
-  "bazaar_flipper.about.view_risk_agreement": "Disclaimer & Risk Agreement",
+  "bazaar_flipper.about.open_config_folder": "Config Folder",
+  "bazaar_flipper.about.copy_debug_info": "Debug Info",
+  "bazaar_flipper.about.view_risk_agreement": "Disclaimer",
+  "bazaar_flipper.changelog.title": "What's New — Bazaar Flipper",
+  "bazaar_flipper.changelog.close": "Got it",
   "bazaar_flipper.about.debug_copied": "Redacted debug info copied to clipboard.",
   "bazaar_flipper.about.redaction_note": "Debug Info strictly omits usernames, server addresses, API keys, tokens, and local file paths.",
 
