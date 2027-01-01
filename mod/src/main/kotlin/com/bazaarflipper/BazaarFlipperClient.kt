@@ -1,6 +1,7 @@
 package com.bazaarflipper
 
 import com.bazaarflipper.client.BazaarClientController
+import com.bazaarflipper.client.NoRenderController
 import com.bazaarflipper.client.TextSanitizer
 import com.bazaarflipper.config.MarketSourceMode
 import com.bazaarflipper.config.ModConfig
@@ -15,6 +16,7 @@ import com.bazaarflipper.market.HypixelBazaarApiSource
 import com.bazaarflipper.telemetry.ModTelemetry
 import com.bazaarflipper.ui.ContainerOverlayController
 import com.bazaarflipper.ui.FlipHudOverlay
+import com.bazaarflipper.ui.NoRenderOverlay
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
@@ -221,12 +223,15 @@ object BazaarFlipperClient : ClientModInitializer {
             profitLedgerPath = ledgerPath,
         )
         FlipHudOverlay.register()
+        NoRenderOverlay.register()
         ContainerOverlayController.register()
 
-        ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
+        ClientPlayConnectionEvents.DISCONNECT.register { _, client ->
+            NoRenderController.onDisconnectOrShutdown(client)
             BazaarClientController.onDisconnect()
         }
-        ClientLifecycleEvents.CLIENT_STOPPING.register { _ ->
+        ClientLifecycleEvents.CLIENT_STOPPING.register { client ->
+            NoRenderController.onDisconnectOrShutdown(client)
             shutdownAll()
         }
         Runtime.getRuntime().addShutdownHook(

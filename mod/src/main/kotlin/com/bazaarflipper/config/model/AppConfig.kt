@@ -18,6 +18,7 @@ enum class FilterPreset(val displayName: String) {
     BALANCED("Max Profit"),
     HIGH_MARGIN("High-Ticket"),
     HIGH_VOLUME("Fast Turnover"),
+    LARGE_PURSE("Large Purse"),
 }
 
 @Serializable
@@ -67,6 +68,8 @@ data class FilterPresetValues(
     val outbidRelistCooldownSec: Long = 45L,
     val budgetFractionOfPurse: Double = 0.20,
     val flipStyle: FlipStyle = FlipStyle.ACTIVE,
+    val maxOrderBudgetCoins: Double? = null,
+    val dynamicSlotScalingEnabled: Boolean? = null,
 )
 
 @Serializable
@@ -112,6 +115,8 @@ data class FilterConfig(
     val excludeManipulatedFlips: Boolean = true,
     val spikeRejectionEnabled: Boolean = true,
     val maxSpikeAbove7dMedianPercent: Double = 20.0,
+    val prePresetMaxOrderBudgetCoins: Double? = null,
+    val prePresetDynamicSlotScalingEnabled: Boolean? = null,
     val presets: Map<String, FilterPresetValues> = FlipPresets.DEFAULT_BUILT_IN_PRESETS,
 )
 
@@ -141,6 +146,8 @@ data class OrdersAndAutomationConfig(
     val actionDelayMs: Long = FlipSpeed.NORMAL.actionDelayMs,
     val thinkPauseEnabled: Boolean = true,
     val backgroundRunAndUngrabMouse: Boolean = true,
+    val autoNoRenderWhileFlipping: Boolean = false,
+    val noRenderFpsCap: Int = 10,
     val alertOnAutomationPause: Boolean = true,
     val humanizedPacingEnabled: Boolean = true,
     val naturalBreaksEnabled: Boolean = false,
@@ -360,6 +367,7 @@ data class AppConfig(
             manipulationDeviationPercent = clampDouble("filters.manipulationDeviationPercent", filters.manipulationDeviationPercent, 1.0, 10_000.0, defaults.filters.manipulationDeviationPercent),
             manipulationMinVolume = clampDouble("filters.manipulationMinVolume", filters.manipulationMinVolume, 0.0, 100_000.0, defaults.filters.manipulationMinVolume),
             maxSpikeAbove7dMedianPercent = clampDouble("filters.maxSpikeAbove7dMedianPercent", filters.maxSpikeAbove7dMedianPercent, 5.0, 200.0, defaults.filters.maxSpikeAbove7dMedianPercent),
+            prePresetMaxOrderBudgetCoins = filters.prePresetMaxOrderBudgetCoins?.takeIf { it.isFinite() }?.coerceIn(1_000.0, 5_000_000_000.0),
         )
 
         val fixedOrders = orders.copy(
@@ -378,6 +386,7 @@ data class AppConfig(
             orderCancelMinutesPerMillion = clampDouble("orders.orderCancelMinutesPerMillion", orders.orderCancelMinutesPerMillion, 0.0, 10_000.0, defaults.orders.orderCancelMinutesPerMillion),
             cancelSuppressSec = clampLong("orders.cancelSuppressSec", orders.cancelSuppressSec, 0L, 3_600L),
             actionDelayMs = clampLong("orders.actionDelayMs", orders.actionDelayMs, 50L, 10_000L),
+            noRenderFpsCap = ((clampInt("orders.noRenderFpsCap", orders.noRenderFpsCap, 10, 30) / 10) * 10).coerceIn(10, 30),
             dailyBazaarLimitCoins = clampDouble("orders.dailyBazaarLimitCoins", orders.dailyBazaarLimitCoins, 1_000_000.0, 100_000_000_000.0, defaults.orders.dailyBazaarLimitCoins),
             purseFloorReserveCoins = clampDouble("orders.purseFloorReserveCoins", orders.purseFloorReserveCoins, 0.0, 50_000_000_000.0, defaults.orders.purseFloorReserveCoins),
             maxRelistLossPercent = clampDouble("orders.maxRelistLossPercent", orders.maxRelistLossPercent, 0.0, 50.0, defaults.orders.maxRelistLossPercent),
@@ -531,6 +540,8 @@ data class AppConfig(
         actionDelayMs = orders.actionDelayMs,
         thinkPauseEnabled = orders.thinkPauseEnabled,
         backgroundRunAndUngrabMouse = orders.backgroundRunAndUngrabMouse,
+        autoNoRenderWhileFlipping = orders.autoNoRenderWhileFlipping,
+        noRenderFpsCap = orders.noRenderFpsCap,
         alertOnAutomationPause = orders.alertOnAutomationPause,
         humanizedPacingEnabled = orders.humanizedPacingEnabled,
         naturalBreaksEnabled = orders.naturalBreaksEnabled,
@@ -618,6 +629,8 @@ data class AppConfig(
                     actionDelayMs = legacy.actionDelayMs,
                     thinkPauseEnabled = legacy.thinkPauseEnabled,
                     backgroundRunAndUngrabMouse = legacy.backgroundRunAndUngrabMouse,
+                    autoNoRenderWhileFlipping = legacy.autoNoRenderWhileFlipping,
+                    noRenderFpsCap = legacy.noRenderFpsCap,
                     alertOnAutomationPause = legacy.alertOnAutomationPause,
                     humanizedPacingEnabled = legacy.humanizedPacingEnabled,
                     naturalBreaksEnabled = legacy.naturalBreaksEnabled,

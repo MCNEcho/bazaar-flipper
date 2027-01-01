@@ -227,17 +227,21 @@ class BazaarOrderTracker(
         graceMs: Long = DEFAULT_GHOST_PRUNE_GRACE_MS,
         confirmWindowMs: Long = DEFAULT_GHOST_PRUNE_CONFIRM_MS,
         containerId: Int = -1,
+        skipKeys: Set<String> = emptySet(),
     ): Int {
         val safeGrace = graceMs.coerceAtLeast(0L)
         val safeConfirm = confirmWindowMs.coerceAtLeast(0L)
         for (liveKey in liveKeys) {
             missingObservations.remove(liveKey)
         }
+        for (skipKey in skipKeys) {
+            missingObservations.remove(skipKey)
+        }
         val iter = trackedOrders.entries.iterator()
         var removed = 0
         while (iter.hasNext()) {
             val (key, record) = iter.next()
-            if (key !in liveKeys && nowMs - record.lastPlacedAtEpochMs >= safeGrace) {
+            if (key !in liveKeys && key !in skipKeys && nowMs - record.lastPlacedAtEpochMs >= safeGrace) {
                 val prev = missingObservations[key]
                 if (prev == null || nowMs - prev.firstMissingMs > GHOST_PRUNE_STALE_MARKER_MS) {
                     missingObservations[key] = MissingObservation(nowMs, containerId)

@@ -534,6 +534,8 @@ object FlipScorer {
         }
         val maxOrderQtyLimit = itemMaxOrderQty.coerceIn(1, MAX_ORDER_QUANTITY).toDouble()
         val budgetCap = if (entryBuyPrice > 0.0) floor(effectiveOrderBudget / entryBuyPrice) else 0.0
+        var nonBudgetMinCap = maxOrderQtyLimit
+        var nonBudgetLimiterLabel = "Order size limit"
         val baseRecommendedQuantity = if (effectiveHourlyVolume != null && realisticBuyRatePerHr != null && realisticSellRatePerHr != null) {
             val volumeCap = max(1.0, floor(effectiveHourlyVolume * safeFillShare))
             val sideSellTimeCap = if (realisticSellRatePerHr > 0.0 && config.flipStyle.maxSellFillMinutes > 0.75) {
@@ -560,15 +562,36 @@ object FlipScorer {
             } else {
                 volumeCap
             }
-            min(min(min(min(budgetCap, volumeCap), styleTimeCap), sellFlowCap), maxOrderQtyLimit).toInt()
+            val liquidityCap = min(min(volumeCap, styleTimeCap), sellFlowCap)
+            if (liquidityCap < maxOrderQtyLimit) {
+                nonBudgetMinCap = liquidityCap
+                nonBudgetLimiterLabel = "Liquidity / flow"
+            }
+            min(budgetCap, nonBudgetMinCap).toInt()
         } else {
             min(budgetCap, maxOrderQtyLimit).toInt()
         }
-        val recommendedQuantity = if (freeInventorySlots != null) {
-            val invCap = ItemStackLimits.maxSafeBuyUnitsForFreeSlots(freeInventorySlots, quote.displayName, quote.itemId)
+        val invCap = if (freeInventorySlots != null) {
+            ItemStackLimits.maxSafeBuyUnitsForFreeSlots(freeInventorySlots, quote.displayName, quote.itemId)
+        } else {
+            null
+        }
+        val recommendedQuantity = if (invCap != null) {
             min(baseRecommendedQuantity, invCap)
         } else {
             baseRecommendedQuantity
+        }
+        val sizingLimiter = when {
+            invCap != null && invCap < baseRecommendedQuantity -> "Inventory slots"
+            budgetCap <= nonBudgetMinCap -> when {
+                spendableLivePurse != null && spendableLivePurse < targetOrderBudget -> "Spendable purse"
+                sizingCapital != null && config.maxOrderBudgetCoins < sizingCapital * maxPurseFraction ->
+                    "${formatCompactCap(config.maxOrderBudgetCoins)} max/order"
+                config.maxSingleItemPursePercent / 100.0 < config.budgetFractionOfPurse ->
+                    "Single-item exposure (${config.maxSingleItemPursePercent.toInt()}%)"
+                else -> "Order budget (${(config.budgetFractionOfPurse * 100.0).toInt()}%)"
+            }
+            else -> nonBudgetLimiterLabel
         }
 
         val capitalRequired = if (recommendedQuantity > 0) entryBuyPrice * recommendedQuantity else 0.0
@@ -971,6 +994,7 @@ object FlipScorer {
                 sellOfferLevels = quote.sellOfferLevels.take(5),
                 rootCategory = rootCat,
                 rawProductId = quote.rawProductId,
+                sizingLimiter = sizingLimiter,
             )
         } else {
             null
@@ -1008,5 +1032,18 @@ object FlipScorer {
         }
 
         return EvaluationOutcome.Accepted(candidate!!)
+    }
+
+    private fun formatCompactCap(value: Double): String = when {
+        value >= 1_000_000_000.0 -> {
+            val b = value / 1_000_000_000.0
+            if (b == kotlin.math.floor(b)) "${b.toLong()}B" else String.format(Locale.US, "%.1fB", b)
+        }
+        value >= 1_000_000.0 -> {
+            val m = value / 1_000_000.0
+            if (m == kotlin.math.floor(m)) "${m.toLong()}M" else String.format(Locale.US, "%.1fM", m)
+        }
+        value >= 1_000.0 -> "${(value / 1_000.0).toLong()}k"
+        else -> "${value.toLong()}"
     }
 }

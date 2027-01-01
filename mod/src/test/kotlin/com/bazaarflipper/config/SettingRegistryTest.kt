@@ -76,6 +76,8 @@ class SettingRegistryTest {
             "orders.autoRecoveryMaxRetries",
             "orders.discordWebhookAlertsEnabled",
             "orders.discordHourlySummaryEnabled",
+            "orders.autoNoRenderWhileFlipping",
+            "orders.noRenderFpsCap",
             "general.updateCheckEnabled",
             "filters.spikeRejectionEnabled",
             "filters.maxSpikeAbove7dMedianPercent",
@@ -118,6 +120,7 @@ class SettingRegistryTest {
         assertTrue("key.bazaar_flipper.toggle_flipping" in lang)
         assertTrue("key.bazaar_flipper.pause_flipping" in lang)
         assertTrue("key.bazaar_flipper.open_hud_editor" in lang)
+        assertTrue("key.bazaar_flipper.toggle_no_render" in lang)
 
         val keybindIds = SettingRegistry.byCategory(SettingCategory.KEYBINDS).map { it.id }.toSet()
         assertEquals(
@@ -128,6 +131,7 @@ class SettingRegistryTest {
                 "keybinds.emergency_stop",
                 "keybinds.toggle_hud",
                 "keybinds.open_hud_editor",
+                "keybinds.toggle_no_render",
             ),
             keybindIds,
         )
@@ -211,9 +215,11 @@ class SettingRegistryTest {
                 "orders.autoRecoveryEnabled",
                 "orders.discordWebhookAlertsEnabled",
                 "orders.discordHourlySummaryEnabled",
+                "orders.autoNoRenderWhileFlipping",
             ),
             simpleSession.visibleSpecs(SettingCategory.ORDERS_AND_PROFIT).map { it.id },
         )
+        assertTrue("filters.maxOrderBudgetCoins" in simpleSession.visibleSpecs(SettingCategory.FLIP_FINDER).map { it.id })
         assertTrue(simpleSession.visibleSpecs(SettingCategory.ADVANCED).isEmpty())
 
         // Enabling Developer Mode unlocks Orders & Profit, Data (including Coflnet), Advanced, and full Flip Finder controls

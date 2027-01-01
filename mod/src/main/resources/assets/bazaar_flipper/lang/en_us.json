@@ -5,6 +5,7 @@
   "key.bazaar_flipper.toggle_flipping": "Start / Stop Flipping",
   "key.bazaar_flipper.pause_flipping": "Pause / Resume Flipping",
   "key.bazaar_flipper.open_hud_editor": "Open HUD Layout Editor",
+  "key.bazaar_flipper.toggle_no_render": "Toggle No-Render AFK Mode",
 
   "bazaar_flipper.theme.dark": "Obsidian Dark",
   "bazaar_flipper.theme.light": "Alabaster Light",
@@ -36,6 +37,8 @@
   "bazaar_flipper.setting.keybinds.toggle_hud.desc": "Shows or hides the Bazaar Flipper HUD overlay (default: H).",
   "bazaar_flipper.setting.keybinds.open_hud_editor.name": "Open HUD Editor",
   "bazaar_flipper.setting.keybinds.open_hud_editor.desc": "Optional shortcut to open the drag-and-drop HUD Layout Editor.",
+  "bazaar_flipper.setting.keybinds.toggle_no_render.name": "Toggle No-Render AFK Mode",
+  "bazaar_flipper.setting.keybinds.toggle_no_render.desc": "Toggles Low-Power No-Render mode to suppress 3D world/particle rendering while flipping.",
 
   "bazaar_flipper.category.general": "Quick Start",
   "bazaar_flipper.category.general.short": "Start",
@@ -177,6 +180,10 @@
   "bazaar_flipper.setting.orders.thinkPauseEnabled.desc": "Adds a FlipSpeed-scaled pause between order cycles so market data refreshes cleanly.",
   "bazaar_flipper.setting.orders.backgroundRunAndUngrabMouse.name": "Ungrab Mouse & Run in Background",
   "bazaar_flipper.setting.orders.backgroundRunAndUngrabMouse.desc": "Releases the mouse cursor and disables pause-on-lost-focus while automation runs so you can tab out safely.",
+  "bazaar_flipper.setting.orders.autoNoRenderWhileFlipping.name": "Auto No-Render While Flipping",
+  "bazaar_flipper.setting.orders.autoNoRenderWhileFlipping.desc": "Automatically engages Low-Power No-Render AFK mode when Auto-Flip or Finish Selling starts, and restores normal rendering when stopped.",
+  "bazaar_flipper.setting.orders.noRenderFpsCap.name": "No-Render FPS Cap",
+  "bazaar_flipper.setting.orders.noRenderFpsCap.desc": "Temporary FPS limit (10-30) applied while No-Render AFK mode is active (restored automatically; 20 TPS automation is unaffected).",
   "bazaar_flipper.setting.orders.alertOnAutomationPause.name": "Sound Alert on Pause / Warning",
   "bazaar_flipper.setting.orders.alertOnAutomationPause.desc": "Plays a short audio ping when automation pauses or hits a warning (daily limit, full inventory, reboot) while tabbed out.",
   "bazaar_flipper.setting.orders.humanizedPacingEnabled.name": "Humanized Pacing Jitter",

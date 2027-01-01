@@ -70,7 +70,14 @@ object SettingRegistry {
             defaultValue = defaults.orders.dynamicSlotScalingEnabled,
             keywords = listOf("dynamic", "auto", "scale", "slots", "orders", "tier", "headroom"),
             getter = { it.orders.dynamicSlotScalingEnabled },
-            setter = { c, v -> c.copy(orders = c.orders.copy(dynamicSlotScalingEnabled = v)) },
+            setter = { c, v ->
+                FlipPresets.syncActivePreset(
+                    c.copy(
+                        filters = c.filters.copy(prePresetDynamicSlotScalingEnabled = null),
+                        orders = c.orders.copy(dynamicSlotScalingEnabled = v),
+                    ),
+                )
+            },
         ),
         spec(
             id = "orders.backgroundRunAndUngrabMouse",
@@ -353,10 +360,18 @@ object SettingRegistry {
             group = "capital_limits",
             type = SettingType.DoubleRange(1_000.0, 5_000_000_000.0, 100_000.0),
             defaultValue = defaults.filters.maxOrderBudgetCoins,
-            keywords = listOf("budget", "capital", "coins", "limit", "max"),
-            advancedOnly = true,
+            keywords = listOf("budget", "capital", "coins", "limit", "max", "large purse", "whale"),
             getter = { it.filters.maxOrderBudgetCoins },
-            setter = { c, v -> c.copy(filters = c.filters.copy(maxOrderBudgetCoins = v)) },
+            setter = { c, v ->
+                FlipPresets.syncActivePreset(
+                    c.copy(
+                        filters = c.filters.copy(
+                            maxOrderBudgetCoins = v,
+                            prePresetMaxOrderBudgetCoins = null,
+                        ),
+                    ),
+                )
+            },
         ),
         spec(
             id = "filters.budgetFractionOfPurse",
@@ -607,6 +622,27 @@ object SettingRegistry {
             keywords = listOf("discord", "webhook", "hourly", "summary", "profit", "report"),
             getter = { it.orders.discordHourlySummaryEnabled },
             setter = { c, v -> c.copy(orders = c.orders.copy(discordHourlySummaryEnabled = v)) },
+        ),
+        spec(
+            id = "orders.autoNoRenderWhileFlipping",
+            category = SettingCategory.ORDERS_AND_PROFIT,
+            group = "unattended",
+            type = SettingType.BoolType,
+            defaultValue = defaults.orders.autoNoRenderWhileFlipping,
+            keywords = listOf("norender", "no-render", "low power", "afk", "gpu", "cpu", "ram", "fps", "blackout"),
+            getter = { it.orders.autoNoRenderWhileFlipping },
+            setter = { c, v -> c.copy(orders = c.orders.copy(autoNoRenderWhileFlipping = v)) },
+        ),
+        spec(
+            id = "orders.noRenderFpsCap",
+            category = SettingCategory.ORDERS_AND_PROFIT,
+            group = "unattended",
+            type = SettingType.IntRange(10, 30, 10),
+            defaultValue = defaults.orders.noRenderFpsCap,
+            keywords = listOf("norender", "no-render", "fps", "framerate", "low power", "gpu"),
+            advancedOnly = true,
+            getter = { it.orders.noRenderFpsCap },
+            setter = { c, v -> c.copy(orders = c.orders.copy(noRenderFpsCap = ((v / 10) * 10).coerceIn(10, 30))) },
         ),
         spec(
             id = "orders.bazaarNavigationMode",
@@ -1060,6 +1096,16 @@ object SettingRegistry {
             type = SettingType.Keybind("key.bazaar_flipper.open_hud_editor", -1),
             defaultValue = "UNBOUND",
             keywords = listOf("key", "keybind", "hud", "editor", "drag"),
+            getter = { "UNBOUND" },
+            setter = { c, _ -> c },
+        ),
+        spec(
+            id = "keybinds.toggle_no_render",
+            category = SettingCategory.KEYBINDS,
+            group = "display",
+            type = SettingType.Keybind("key.bazaar_flipper.toggle_no_render", -1),
+            defaultValue = "UNBOUND",
+            keywords = listOf("key", "keybind", "norender", "no-render", "afk", "low power", "gpu"),
             getter = { "UNBOUND" },
             setter = { c, _ -> c },
         ),

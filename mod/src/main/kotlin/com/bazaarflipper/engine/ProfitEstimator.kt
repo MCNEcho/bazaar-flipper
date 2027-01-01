@@ -1,5 +1,6 @@
 package com.bazaarflipper.engine
 
+import com.bazaarflipper.client.DynamicSlotScaler
 import com.bazaarflipper.config.FlipSpeed
 import com.bazaarflipper.config.FlipStyle
 import com.bazaarflipper.config.ModConfig
@@ -40,7 +41,16 @@ object ProfitEstimator {
             return HourlyProfitPrediction(0.0, 0.0, 0.0, "No passing flips", usedPurse, isLive, 0)
         }
 
-        val effectiveSlots = config.effectiveMaxActiveOrders
+        val maxPurseFraction = min(config.budgetFractionOfPurse, config.maxSingleItemPursePercent / 100.0)
+        val spendablePurse = (usedPurse - config.purseFloorReserveCoins.coerceAtLeast(0.0)).coerceAtLeast(0.0)
+        val targetOrderBudget = min(config.maxOrderBudgetCoins, spendablePurse * maxPurseFraction)
+        val effectiveSlots = DynamicSlotScaler.effectiveMaxTotalOrdersForNewBuy(
+            taxTier = config.bazaarFlipperUpgrade,
+            configuredMaxOrders = config.effectiveMaxActiveOrders,
+            dynamicEnabled = config.dynamicSlotScalingEnabled,
+            spendablePurse = spendablePurse,
+            targetOrderBudgetCoins = targetOrderBudget,
+        )
         val activeCount = min(effectiveSlots, knownCandidates.size)
         val basket = knownCandidates.take(activeCount)
 
@@ -72,10 +82,19 @@ object ProfitEstimator {
             dailyLimited = true
         }
 
+        val dominantBasketLimiter = basket.mapNotNull { it.sizingLimiter.takeIf { s -> s.isNotBlank() } }
+            .groupingBy { it }
+            .eachCount()
+            .maxByOrNull { it.value }
+            ?.key
+
         val limitingFactor = when {
             dailyLimited -> "Daily limit"
             purseScale < 0.999 -> "Purse"
+            dominantBasketLimiter != null && (dominantBasketLimiter.contains("max/order") || dominantBasketLimiter.contains("exposure") || dominantBasketLimiter.contains("Inventory")) ->
+                dominantBasketLimiter
             activeCount < knownCandidates.size -> "Order slots ($effectiveSlots)"
+            dominantBasketLimiter != null -> dominantBasketLimiter
             config.flipSpeed == FlipSpeed.LEGIT -> "Speed (${config.flipSpeed.displayName})"
             config.flipStyle == FlipStyle.PASSIVE -> "Passive hold"
             else -> "Market liquidity"

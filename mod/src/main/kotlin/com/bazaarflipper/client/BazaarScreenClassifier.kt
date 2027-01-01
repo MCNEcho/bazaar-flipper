@@ -73,6 +73,7 @@ data class ClassifiedBazaarScreen(
     val slots: List<CapturedSlot>,
     val playerInventorySlots: List<CapturedSlot> = emptyList(),
     val isManageOrdersLoaded: Boolean = true,
+    val isManageOrdersGridOverflowed: Boolean = false,
     val createSellOfferUnavailable: Boolean = false,
     val hasInsufficientCoins: Boolean = false,
 )
@@ -122,6 +123,32 @@ object BazaarScreenClassifier {
             }
         }
         return slots
+    }
+
+    /**
+     * Detects when Hypixel's Manage Orders chest may be hiding/truncating trailing orders off the
+     * bottom of the grid. Hypixel renders SELL offers and BUY orders on separate rows inside at most
+     * a 6-row (54-slot, 4 interior rows of 7) chest, so whenever `ceil(sells/7) + ceil(buys/7) > 4`,
+     * trailing BUY orders drop past slot 43 (either row 4 `37..43` is completely full or SELLs
+     * themselves have reached row 4). Smaller 4-row/5-row chests expand dynamically so they only
+     * overflow if a Next Page button is present.
+     */
+    fun isManageOrdersGridPotentiallyOverflowed(
+        containerSlotCount: Int,
+        activeOrders: List<ActiveOrderEntry>,
+        hasNextPage: Boolean,
+    ): Boolean {
+        if (hasNextPage) return true
+        if (containerSlotCount < 54) return false
+        val totalRows = (containerSlotCount / 9).coerceAtLeast(0)
+        if (totalRows < 6) return false
+        val lastRowStart = (totalRows - 2) * 9 // 36 for 54-slot chest -> interior slots 37..43
+        val lastRowSlots = (lastRowStart + 1)..(lastRowStart + 7)
+        val lastRowOrders = activeOrders.filter { it.slotIndex in lastRowSlots }
+        if (lastRowOrders.isEmpty()) return false
+        val uniqueSlots = lastRowOrders.mapTo(HashSet()) { it.slotIndex }
+        if (uniqueSlots.size >= 7) return true
+        return lastRowOrders.any { it.side.equals("SELL", ignoreCase = true) }
     }
 
     private fun inferContainerSlotCount(containerSlots: List<CapturedSlot>): Int {
@@ -284,6 +311,13 @@ object BazaarScreenClassifier {
         val isManageOrdersLoaded = kind != BazaarScreenKind.MANAGE_ORDERS || (
             !hasLoadingMarker && (goBackSlot != null || claimAllSlotObj != null || hasCloseControl)
         )
+        val isManageOrdersGridOverflowed = kind == BazaarScreenKind.MANAGE_ORDERS &&
+            isManageOrdersLoaded &&
+            isManageOrdersGridPotentiallyOverflowed(
+                containerSlotCount = dump.containerSlotCount,
+                activeOrders = activeOrders,
+                hasNextPage = nextPageSlot != null,
+            )
 
         val itemName = if (kind == BazaarScreenKind.ITEM_DETAIL) {
             val center = bySlot[13]?.displayName?.trim().orEmpty()
@@ -334,6 +368,7 @@ object BazaarScreenClassifier {
             slots = containerSlots,
             playerInventorySlots = playerInvSlots,
             isManageOrdersLoaded = isManageOrdersLoaded,
+            isManageOrdersGridOverflowed = isManageOrdersGridOverflowed,
             createSellOfferUnavailable = createSellOfferUnavailable,
             hasInsufficientCoins = hasInsufficientCoins,
         )
