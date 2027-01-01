@@ -14,6 +14,7 @@ object FlipPresets {
         FilterPreset.HIGH_MARGIN,
         FilterPreset.SAFE,
         FilterPreset.HIGH_VOLUME,
+        FilterPreset.LARGE_PURSE,
     )
 
     val DEFAULT_BUILT_IN_PRESETS: Map<String, FilterPresetValues> = linkedMapOf(
@@ -69,6 +70,21 @@ object FlipPresets {
             budgetFractionOfPurse = 0.15,
             flipStyle = FlipStyle.ACTIVE,
         ),
+        FilterPreset.LARGE_PURSE.name to FilterPresetValues(
+            minMarginCoins = 2_500.0,
+            minMarginPercent = 1.0,
+            minHourlyVolume = 30.0,
+            minEstimatedProfitPerHour = 1_000_000.0,
+            estimatedFillShare = 0.20,
+            maxSpreadRatio = 1.45,
+            excludeManipulatedFlips = true,
+            maxActiveOrders = 11,
+            outbidRelistCooldownSec = 45L,
+            budgetFractionOfPurse = 0.25,
+            flipStyle = FlipStyle.ACTIVE,
+            maxOrderBudgetCoins = 250_000_000.0,
+            dynamicSlotScalingEnabled = true,
+        ),
     )
 
     val DEFAULT_TABLE_COLUMNS: List<TableColumnConfig> = listOf(
@@ -93,6 +109,24 @@ object FlipPresets {
         }
         val values = valuesFor(config, preset)
         val maxTierSlots = config.general.bazaarFlipperUpgrade.maxBazaarOrderSlots
+        val nextBudget: Double
+        val nextSavedBudget: Double?
+        if (values.maxOrderBudgetCoins != null) {
+            nextSavedBudget = config.filters.prePresetMaxOrderBudgetCoins ?: config.filters.maxOrderBudgetCoins
+            nextBudget = values.maxOrderBudgetCoins
+        } else {
+            nextBudget = config.filters.prePresetMaxOrderBudgetCoins ?: config.filters.maxOrderBudgetCoins
+            nextSavedBudget = null
+        }
+        val nextDynamicScaling: Boolean
+        val nextSavedDynamicScaling: Boolean?
+        if (values.dynamicSlotScalingEnabled != null) {
+            nextSavedDynamicScaling = config.filters.prePresetDynamicSlotScalingEnabled ?: config.orders.dynamicSlotScalingEnabled
+            nextDynamicScaling = values.dynamicSlotScalingEnabled
+        } else {
+            nextDynamicScaling = config.filters.prePresetDynamicSlotScalingEnabled ?: config.orders.dynamicSlotScalingEnabled
+            nextSavedDynamicScaling = null
+        }
         return config.copy(
             general = config.general.copy(
                 flipStyle = values.flipStyle,
@@ -107,10 +141,14 @@ object FlipPresets {
                 maxSpreadRatio = values.maxSpreadRatio,
                 excludeManipulatedFlips = values.excludeManipulatedFlips,
                 budgetFractionOfPurse = values.budgetFractionOfPurse,
+                maxOrderBudgetCoins = nextBudget,
+                prePresetMaxOrderBudgetCoins = nextSavedBudget,
+                prePresetDynamicSlotScalingEnabled = nextSavedDynamicScaling,
             ),
             orders = config.orders.copy(
                 maxActiveOrders = values.maxActiveOrders.coerceIn(1, maxTierSlots),
                 outbidRelistCooldownSec = values.outbidRelistCooldownSec,
+                dynamicSlotScalingEnabled = nextDynamicScaling,
             ),
         )
     }
@@ -130,6 +168,8 @@ object FlipPresets {
             close(f.maxSpreadRatio, v.maxSpreadRatio) &&
             f.excludeManipulatedFlips == v.excludeManipulatedFlips &&
             close(f.budgetFractionOfPurse, v.budgetFractionOfPurse) &&
+            (v.maxOrderBudgetCoins == null || close(f.maxOrderBudgetCoins, v.maxOrderBudgetCoins)) &&
+            (v.dynamicSlotScalingEnabled == null || o.dynamicSlotScalingEnabled == v.dynamicSlotScalingEnabled) &&
             o.maxActiveOrders == v.maxActiveOrders.coerceIn(1, maxTierSlots) &&
             o.outbidRelistCooldownSec == v.outbidRelistCooldownSec &&
             config.general.flipStyle == v.flipStyle
@@ -150,6 +190,7 @@ object FlipPresets {
         val f = config.filters
         val updatedPresets = LinkedHashMap(DEFAULT_BUILT_IN_PRESETS)
         updatedPresets.putAll(f.presets)
+        val basePreset = valuesFor(config, preset)
         updatedPresets[preset.name] = FilterPresetValues(
             minMarginCoins = f.minMarginCoins,
             minMarginPercent = f.minMarginPercent,
@@ -162,6 +203,8 @@ object FlipPresets {
             outbidRelistCooldownSec = config.orders.outbidRelistCooldownSec,
             budgetFractionOfPurse = f.budgetFractionOfPurse,
             flipStyle = config.general.flipStyle,
+            maxOrderBudgetCoins = if (basePreset.maxOrderBudgetCoins != null) f.maxOrderBudgetCoins else null,
+            dynamicSlotScalingEnabled = if (basePreset.dynamicSlotScalingEnabled != null) config.orders.dynamicSlotScalingEnabled else null,
         )
         return config.copy(filters = f.copy(activePreset = preset, presets = updatedPresets))
     }

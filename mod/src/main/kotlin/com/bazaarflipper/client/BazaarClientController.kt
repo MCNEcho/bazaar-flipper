@@ -145,6 +145,7 @@ object BazaarClientController {
     private lateinit var toggleFlippingKey: KeyMapping
     private lateinit var pauseFlippingKey: KeyMapping
     private lateinit var openHudEditorKey: KeyMapping
+    private lateinit var toggleNoRenderKey: KeyMapping
 
     private var registered = false
 
@@ -550,6 +551,7 @@ object BazaarClientController {
         EMERGENCY_STOP,
         TOGGLE_FLIPPING,
         TOGGLE_PAUSE,
+        TOGGLE_NO_RENDER,
         NONE,
     }
 
@@ -557,10 +559,12 @@ object BazaarClientController {
         matchesEmergencyStop: Boolean,
         matchesToggleFlipping: Boolean,
         matchesPauseFlipping: Boolean,
+        matchesToggleNoRender: Boolean = false,
     ): ContainerKeyAction = when {
         matchesEmergencyStop -> ContainerKeyAction.EMERGENCY_STOP
         matchesToggleFlipping -> ContainerKeyAction.TOGGLE_FLIPPING
         matchesPauseFlipping -> ContainerKeyAction.TOGGLE_PAUSE
+        matchesToggleNoRender -> ContainerKeyAction.TOGGLE_NO_RENDER
         else -> ContainerKeyAction.NONE
     }
 
@@ -571,6 +575,7 @@ object BazaarClientController {
                 matchesEmergencyStop = emergencyStopKey.matches(event),
                 matchesToggleFlipping = toggleFlippingKey.matches(event),
                 matchesPauseFlipping = pauseFlippingKey.matches(event),
+                matchesToggleNoRender = toggleNoRenderKey.matches(event),
             )
         ) {
             ContainerKeyAction.EMERGENCY_STOP -> {
@@ -585,8 +590,49 @@ object BazaarClientController {
                 togglePauseFromAnyScreen(client)
                 true
             }
+            ContainerKeyAction.TOGGLE_NO_RENDER -> {
+                toggleNoRenderFromAnyScreen(client)
+                true
+            }
             ContainerKeyAction.NONE -> false
         }
+    }
+
+    fun toggleNoRenderFromAnyScreen(client: Minecraft): Boolean {
+        val cfg = BazaarFlipperClient.config
+        val enabled = NoRenderController.toggleManual(
+            client = client,
+            automationMode = automation.mode,
+            automationPaused = automation.isPaused(),
+            autoEnableSetting = cfg.autoNoRenderWhileFlipping,
+            fpsCap = cfg.noRenderFpsCap,
+        )
+        client.player?.sendSystemMessage(
+            Component.literal("[BazaarFlipper] No-Render AFK mode ${if (enabled) "enabled" else "disabled"}."),
+        )
+        return enabled
+    }
+
+    fun setNoRenderFromUi(enabled: Boolean): Boolean {
+        val cfg = BazaarFlipperClient.config
+        val client = runCatching { Minecraft.getInstance() }.getOrNull()
+        val next = NoRenderController.setManual(
+            enabled = enabled,
+            client = client,
+            automationMode = automation.mode,
+            automationPaused = automation.isPaused(),
+            autoEnableSetting = cfg.autoNoRenderWhileFlipping,
+            fpsCap = cfg.noRenderFpsCap,
+        )
+        client?.player?.sendSystemMessage(
+            Component.literal("[BazaarFlipper] No-Render AFK mode ${if (next) "enabled" else "disabled"}."),
+        )
+        return next
+    }
+
+    fun noRenderKeyDisplayName(): String? {
+        if (!registered || !::toggleNoRenderKey.isInitialized || toggleNoRenderKey.isUnbound) return null
+        return toggleNoRenderKey.translatedKeyMessage.string.takeIf { it.isNotBlank() }
     }
 
     internal fun resolveSignKeyAction(
@@ -640,12 +686,41 @@ object BazaarClientController {
 
     fun livePurse(): Double? = cachedLivePurse
 
+    data class CapitalUtilizationSnapshot(
+        val deployedCoins: Double,
+        val totalPortfolioCoins: Double,
+        val utilizationPercent: Double,
+        val bindingLimiter: String,
+    )
+
     fun totalPortfolioCapital(): Double? {
         val purse = cachedLivePurse?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
         // Use only live verified Manage Orders coins (published @Volatile) so stale phantom ledger
         // positions can never inflate order sizing or race with the HTTP poller thread.
         val openOrders = automation.activeOpenOrderCoins().coerceAtLeast(0.0)
         return purse + openOrders
+    }
+
+    /**
+     * Computes live deployed capital (active BUY + SELL order value + unlisted held inventory)
+     * vs. total portfolio capital alongside the engine-reported binding cap for the HUD.
+     */
+    fun capitalUtilizationSnapshot(): CapitalUtilizationSnapshot? {
+        val purse = cachedLivePurse?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
+        val deployed = (automation.activeOpenOrderCoins().coerceAtLeast(0.0) +
+            automation.unlistedHeldInventoryCoins().coerceAtLeast(0.0))
+        val total = purse + deployed
+        val pct = if (total > 0.0) ((deployed / total) * 100.0).coerceIn(0.0, 100.0) else 0.0
+        val limiter = automation.lastCapitalLimiter().ifBlank {
+            latestAnalysis()?.passingCandidates?.firstOrNull()?.sizingLimiter.orEmpty()
+                .ifBlank { latestPrediction().limitingFactor }
+        }
+        return CapitalUtilizationSnapshot(
+            deployedCoins = deployed,
+            totalPortfolioCoins = total,
+            utilizationPercent = pct,
+            bindingLimiter = limiter,
+        )
     }
 
     fun bazaarCount(): Int =
@@ -877,6 +952,14 @@ object BazaarClientController {
                 KeyMapping.Category.MISC,
             )
         )
+        toggleNoRenderKey = KeyMappingHelper.registerKeyMapping(
+            KeyMapping(
+                "key.bazaar_flipper.toggle_no_render",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.UNKNOWN.value,
+                KeyMapping.Category.MISC,
+            )
+        )
 
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
             dispatcher.register(buildRootCommand())
@@ -1064,6 +1147,53 @@ object BazaarClientController {
                             BazaarFlipperClient.commitAppConfig(updated)
                             FlipHudOverlay.resetCircuitBreaker()
                             ctx.source.sendFeedback(Component.literal("[BazaarFlipper] HUD layout reset to defaults."))
+                            Command.SINGLE_SUCCESS
+                        }
+                )
+        )
+        .then(
+            ClientCommands.literal("norender")
+                .executes { ctx ->
+                    val cfg = BazaarFlipperClient.config
+                    val enabled = NoRenderController.toggleManual(
+                        client = runCatching { Minecraft.getInstance() }.getOrNull(),
+                        automationMode = automation.mode,
+                        automationPaused = automation.isPaused(),
+                        autoEnableSetting = cfg.autoNoRenderWhileFlipping,
+                        fpsCap = cfg.noRenderFpsCap,
+                    )
+                    ctx.source.sendFeedback(Component.literal("[BazaarFlipper] No-Render AFK mode ${if (enabled) "enabled" else "disabled"}."))
+                    Command.SINGLE_SUCCESS
+                }
+                .then(
+                    ClientCommands.literal("on")
+                        .executes { ctx ->
+                            val cfg = BazaarFlipperClient.config
+                            NoRenderController.setManual(
+                                enabled = true,
+                                client = runCatching { Minecraft.getInstance() }.getOrNull(),
+                                automationMode = automation.mode,
+                                automationPaused = automation.isPaused(),
+                                autoEnableSetting = cfg.autoNoRenderWhileFlipping,
+                                fpsCap = cfg.noRenderFpsCap,
+                            )
+                            ctx.source.sendFeedback(Component.literal("[BazaarFlipper] No-Render AFK mode enabled."))
+                            Command.SINGLE_SUCCESS
+                        }
+                )
+                .then(
+                    ClientCommands.literal("off")
+                        .executes { ctx ->
+                            val cfg = BazaarFlipperClient.config
+                            NoRenderController.setManual(
+                                enabled = false,
+                                client = runCatching { Minecraft.getInstance() }.getOrNull(),
+                                automationMode = automation.mode,
+                                automationPaused = automation.isPaused(),
+                                autoEnableSetting = cfg.autoNoRenderWhileFlipping,
+                                fpsCap = cfg.noRenderFpsCap,
+                            )
+                            ctx.source.sendFeedback(Component.literal("[BazaarFlipper] No-Render AFK mode disabled."))
                             Command.SINGLE_SUCCESS
                         }
                 )
@@ -1895,6 +2025,7 @@ object BazaarClientController {
             emergencyStopKey,
             toggleHudKey,
             openHudEditorKey,
+            toggleNoRenderKey,
         )
     }
 
@@ -1968,9 +2099,20 @@ object BazaarClientController {
         while (openHudEditorKey.consumeClick()) {
             pendingOpenHudEditor = true
         }
+        while (toggleNoRenderKey.consumeClick()) {
+            toggleNoRenderFromAnyScreen(client)
+        }
         while (openSettingsKey.consumeClick()) {
             pendingOpenSettings = true
         }
+        val liveCfgForNoRender = BazaarFlipperClient.config
+        NoRenderController.tick(
+            client = client,
+            automationMode = automation.mode,
+            automationPaused = automation.isPaused(),
+            autoEnableSetting = liveCfgForNoRender.autoNoRenderWhileFlipping,
+            fpsCap = liveCfgForNoRender.noRenderFpsCap,
+        )
         if (pendingOpenRiskAgreement) {
             pendingOpenRiskAgreement = false
             val appCfg = BazaarFlipperClient.appConfig

@@ -176,6 +176,8 @@ data class ModConfig(
     val actionDelayMs: Long = FlipSpeed.NORMAL.actionDelayMs,
     val thinkPauseEnabled: Boolean = true,
     val backgroundRunAndUngrabMouse: Boolean = true,
+    val autoNoRenderWhileFlipping: Boolean = false,
+    val noRenderFpsCap: Int = 10,
     val alertOnAutomationPause: Boolean = true,
     val humanizedPacingEnabled: Boolean = true,
     val naturalBreaksEnabled: Boolean = false,

@@ -3,6 +3,7 @@ package com.bazaarflipper.ui.screens
 import com.bazaarflipper.BazaarFlipperClient
 import com.bazaarflipper.client.BazaarClientController
 import com.bazaarflipper.client.DynamicSlotScaler
+import com.bazaarflipper.client.NoRenderController
 import com.bazaarflipper.config.BazaarTaxTier
 import com.bazaarflipper.config.FlipSortBy
 import com.bazaarflipper.config.FlipSpeed
@@ -702,6 +703,23 @@ class ModernSettingsScreen(
                 BazaarClientController.startSellOffFromUi(ignoreStopLoss = false)
             }
             listRows.add(ListRow.QuickControlsRow(startBtn, pauseBtn, sellOffBtn, listTop + cursorY, 24))
+            rowRelativeY.add(cursorY)
+            cursorY += 26
+
+            val noRenderActive = NoRenderController.isRequested()
+            val noRenderBtn = ActionButtonWidget(
+                x = c.x + 8,
+                y = listTop + cursorY + 4,
+                width = (c.width - 20).coerceIn(120, 210),
+                height = 18,
+                label = if (noRenderActive) "No-Render AFK: ON" else "No-Render AFK: OFF",
+                variant = if (noRenderActive) ButtonVariant.PRIMARY else ButtonVariant.SECONDARY,
+                tooltip = "Toggle Low-Power No-Render mode (suppresses 3D world & particles to save GPU/CPU/RAM; also /bzflip norender)",
+            ) {
+                BazaarClientController.setNoRenderFromUi(!NoRenderController.isRequested())
+                rebuildRows()
+            }
+            listRows.add(ListRow.ExtraActionRow("No-Render AFK Mode", noRenderBtn, listTop + cursorY, 26))
             rowRelativeY.add(cursorY)
             cursorY += 26
         }
@@ -2121,11 +2139,12 @@ class ModernSettingsScreen(
             px += w + 3
         }
         val activePreset = appCfg.filters.activePreset
-        pill("Max", activePreset == FilterPreset.BALANCED, 28) { applyPresetAndRefresh(FilterPreset.BALANCED) }
-        pill("HiTkt", activePreset == FilterPreset.HIGH_MARGIN, 34) { applyPresetAndRefresh(FilterPreset.HIGH_MARGIN) }
-        pill("Safe", activePreset == FilterPreset.SAFE, 30) { applyPresetAndRefresh(FilterPreset.SAFE) }
-        pill("Fast", activePreset == FilterPreset.HIGH_VOLUME, 28) { applyPresetAndRefresh(FilterPreset.HIGH_VOLUME) }
-        pill("Favs", appCfg.filters.favoritesOnly, 32) {
+        pill("Max", activePreset == FilterPreset.BALANCED, 26) { applyPresetAndRefresh(FilterPreset.BALANCED) }
+        pill("HiTkt", activePreset == FilterPreset.HIGH_MARGIN, 32) { applyPresetAndRefresh(FilterPreset.HIGH_MARGIN) }
+        pill("Safe", activePreset == FilterPreset.SAFE, 28) { applyPresetAndRefresh(FilterPreset.SAFE) }
+        pill("Fast", activePreset == FilterPreset.HIGH_VOLUME, 26) { applyPresetAndRefresh(FilterPreset.HIGH_VOLUME) }
+        pill("Whale", activePreset == FilterPreset.LARGE_PURSE, 34) { applyPresetAndRefresh(FilterPreset.LARGE_PURSE) }
+        pill("Favs", appCfg.filters.favoritesOnly, 28) {
             session.apply { it.copy(filters = it.filters.copy(favoritesOnly = !it.filters.favoritesOnly)) }
             refreshPreviewAnalysis()
         }

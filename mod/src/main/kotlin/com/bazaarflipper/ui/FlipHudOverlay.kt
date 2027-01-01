@@ -3,6 +3,7 @@ package com.bazaarflipper.ui
 import com.bazaarflipper.BazaarFlipperClient
 import com.bazaarflipper.client.AutomationMode
 import com.bazaarflipper.client.BazaarClientController
+import com.bazaarflipper.client.NoRenderController
 import com.bazaarflipper.config.BazaarNavigationMode
 import com.bazaarflipper.config.model.HudElementConfig
 import com.bazaarflipper.config.model.HudLayoutConfig
@@ -219,8 +220,10 @@ object FlipHudOverlay {
         isDebugScreenShown: Boolean,
         hasOpenScreen: Boolean,
         isAutomationRunning: Boolean,
+        isNoRenderSuppressed: Boolean = false,
     ): Boolean {
         if (!hudCfg.enabled) return false
+        if (isNoRenderSuppressed) return false
         if (hudCfg.hideInF1 && isHudHidden) return false
         if (hudCfg.hideInF3 && isDebugScreenShown) return false
         if (hudCfg.hideInMenus && hasOpenScreen) return false
@@ -241,6 +244,7 @@ object FlipHudOverlay {
                 isDebugScreenShown = McGuiCompat.isDebugScreenShown(client),
                 hasOpenScreen = client.gui.screen() != null,
                 isAutomationRunning = BazaarClientController.automation.isRunning(),
+                isNoRenderSuppressed = NoRenderController.isRenderingSuppressed(),
             )
         ) {
             return
@@ -353,7 +357,7 @@ object FlipHudOverlay {
                 lines
             }
             HudBoxId.SESSION_PROFIT -> {
-                val lines = ArrayList<Pair<String, Int>>(4)
+                val lines = ArrayList<Pair<String, Int>>(5)
                 val profitCol = when {
                     profit.sessionRealizedProfit < 0.0 -> palette.error
                     profit.sessionRealizedProfit > 0.0 -> palette.bazaarProfit
@@ -366,6 +370,19 @@ object FlipHudOverlay {
                 }
                 lines.add("Profit: ${BazaarClientController.formatSignedCompact(profit.sessionRealizedProfit)} ($rateLabel)" to profitCol)
                 lines.add("Est: ${BazaarClientController.formatCompact(pred.conservativeCoinsPerHour)}-${BazaarClientController.formatCompact(pred.optimisticCoinsPerHour)}/h" to palette.info)
+                val capSnap = BazaarClientController.capitalUtilizationSnapshot()
+                if (capSnap != null) {
+                    val deployedStr = BazaarClientController.formatCompact(capSnap.deployedCoins)
+                    val totalStr = BazaarClientController.formatCompact(capSnap.totalPortfolioCoins)
+                    val pctInt = capSnap.utilizationPercent.toInt()
+                    lines.add("Deployed: $deployedStr/$totalStr ($pctInt%)" to palette.primaryText)
+                    if (capSnap.bindingLimiter.isNotBlank()) {
+                        lines.add("Cap: ${capSnap.bindingLimiter}" to palette.mutedText)
+                    }
+                } else if (samplePreview) {
+                    lines.add("Deployed: 210M/1.0B (21%)" to palette.primaryText)
+                    lines.add("Cap: 50M max/order" to palette.mutedText)
+                }
                 val hrsLeft = profit.estimatedHoursToDailyLimit?.let { String.format(Locale.US, " ~%.1fh", it) } ?: ""
                 lines.add("Limit: ${BazaarClientController.formatCompact(profit.dailyLimitRemainingCoins)}$hrsLeft" to palette.mutedText)
                 lines
