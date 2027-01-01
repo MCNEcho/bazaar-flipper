@@ -72,7 +72,15 @@ class HudEditorScreen(
             rebuildToolbar()
         }
         addBtn(58, tr("bazaar_flipper.hud_editor.reset_all"), ButtonVariant.DANGER) {
-            draft = HudLayoutConfig()
+            val defaults = HudLayoutConfig()
+            draft = draft.copy(
+                snapEnabled = defaults.snapEnabled,
+                showGrid = defaults.showGrid,
+                topFlips = defaults.topFlips,
+                activeOrders = defaults.activeOrders,
+                sessionProfit = defaults.sessionProfit,
+                dataAge = defaults.dataAge,
+            )
             FlipHudOverlay.resetCircuitBreaker()
             rebuildToolbar()
         }

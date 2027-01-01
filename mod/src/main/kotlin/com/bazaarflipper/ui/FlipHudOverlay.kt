@@ -213,6 +213,21 @@ object FlipHudOverlay {
         }
     }
 
+    fun shouldRenderOverlay(
+        hudCfg: HudLayoutConfig,
+        isHudHidden: Boolean,
+        isDebugScreenShown: Boolean,
+        hasOpenScreen: Boolean,
+        isAutomationRunning: Boolean,
+    ): Boolean {
+        if (!hudCfg.enabled) return false
+        if (hudCfg.hideInF1 && isHudHidden) return false
+        if (hudCfg.hideInF3 && isDebugScreenShown) return false
+        if (hudCfg.hideInMenus && hasOpenScreen) return false
+        if (hudCfg.hideWhenIdle && !isAutomationRunning) return false
+        return true
+    }
+
     private fun render(graphics: GuiGraphicsExtractor) {
         val appCfg = BazaarFlipperClient.appConfig
         val hudCfg = appCfg.hud
@@ -220,9 +235,16 @@ object FlipHudOverlay {
 
         val client = Minecraft.getInstance()
         if (client.player == null) return
-        if (hudCfg.hideInF1 && McGuiCompat.isHudHidden(client)) return
-        if (hudCfg.hideInF3 && McGuiCompat.isDebugScreenShown(client)) return
-        if (hudCfg.hideInMenus && client.gui.screen() != null) return
+        if (!shouldRenderOverlay(
+                hudCfg = hudCfg,
+                isHudHidden = McGuiCompat.isHudHidden(client),
+                isDebugScreenShown = McGuiCompat.isDebugScreenShown(client),
+                hasOpenScreen = client.gui.screen() != null,
+                isAutomationRunning = BazaarClientController.automation.isRunning(),
+            )
+        ) {
+            return
+        }
 
         val palette = BazaarClientController.activeThemePalette()
         val cornerStyle = if (appCfg.appearance.roundedCorners) CornerStyle.ROUNDED else CornerStyle.SQUARE

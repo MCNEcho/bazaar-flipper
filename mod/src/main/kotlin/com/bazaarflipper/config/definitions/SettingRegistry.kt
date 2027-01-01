@@ -812,6 +812,18 @@ object SettingRegistry {
             setter = { c, v -> c.copy(hud = c.hud.copy(enabled = v)) },
         ),
         spec(
+            id = "hud.hideWhenIdle",
+            category = SettingCategory.HUD,
+            group = "visibility",
+            type = SettingType.BoolType,
+            defaultValue = defaults.hud.hideWhenIdle,
+            disabledReasonKey = "bazaar_flipper.setting.reason.hud_disabled",
+            keywords = listOf("hud", "hide", "idle", "stopped", "inactive", "clean", "overlay"),
+            enabledWhen = { it.hud.enabled },
+            getter = { it.hud.hideWhenIdle },
+            setter = { c, v -> c.copy(hud = c.hud.copy(hideWhenIdle = v)) },
+        ),
+        spec(
             id = "hud.topFlips.visible",
             category = SettingCategory.HUD,
             group = "elements",

@@ -87,6 +87,7 @@ class SettingRegistryTest {
             "orders.cancelSuppressSec",
             "orders.actionDelayMs",
             "hud.enabled",
+            "hud.hideWhenIdle",
             "hud.showProfitSparkline",
             "hud.topFlips.offsetX",
             "hud.topFlips.offsetY",

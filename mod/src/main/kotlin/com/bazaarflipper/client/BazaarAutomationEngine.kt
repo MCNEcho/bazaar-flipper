@@ -225,10 +225,22 @@ class BazaarAutomationEngine(
         val decision: CancelDecision?,
         val clickedAtMs: Long,
         var blockedByGoodsToClaim: Boolean = false,
+        var sawCancellingProgress: Boolean = false,
+        var alreadyCancelledSeen: Boolean = false,
+        var alreadyCancelledAtMs: Long = 0L,
+        var verifyOnceOnManageOrders: Boolean = false,
+        val preMatchingCount: Int = 1,
         val trackedVolumeCoins: Double = 0.0,
         val trackedVolumeUtcDate: String = "",
         val trackedExpectedPrice: Double = 0.0,
         var volumeReverted: Boolean = false,
+    )
+
+    private data class RecentScreenFinalizedCancel(
+        val side: String,
+        val slug: String,
+        val quantity: Int,
+        val finalizedAtMs: Long,
     )
 
     private data class RecentCancelledVolume(
@@ -288,6 +300,8 @@ class BazaarAutomationEngine(
         const val MISSING_ORDER_SUPPRESS_SEC = 120L
         const val LATE_SETUP_RESTORE_WINDOW_MS = 300_000L
         const val CLAIM_CHAT_WARN_TIMEOUT_MS = 5_500L
+        const val CANCEL_CHAT_WAIT_TIMEOUT_MS = 5_500L
+        const val ALREADY_CANCELLED_WAIT_TIMEOUT_MS = 1_500L
         const val CLAIM_PROGRESS_EXTEND_MS = 3_000L
         const val SCREEN_CLOSE_REOPEN_DEBOUNCE_MS = 1_500L
         const val NAV_CLICK_RETRY_INTERVAL_MS = 1_200L
@@ -366,6 +380,7 @@ class BazaarAutomationEngine(
     private var pendingCancelOrder: ActiveOrderEntry? = null
     private var pendingCancelDecision: CancelDecision? = null
     private var pendingCancelConfirmation: PendingCancelConfirmation? = null
+    private val recentScreenFinalizedCancels = ArrayDeque<RecentScreenFinalizedCancel>()
     private val recentCancelledVolumes = ArrayList<RecentCancelledVolume>()
     private var pendingPartialClaimAndCancel: ActiveOrderEntry? = null
     private var pendingPartialClaimAtMs: Long = 0L
@@ -677,6 +692,13 @@ class BazaarAutomationEngine(
         submitSent = false
         pendingCancelOrder = null
         pendingCancelDecision = null
+        pendingCancelConfirmation?.let { cancel ->
+            cancel.sawCancellingProgress = false
+            cancel.alreadyCancelledSeen = false
+            cancel.alreadyCancelledAtMs = 0L
+            cancel.blockedByGoodsToClaim = false
+            cancel.verifyOnceOnManageOrders = true
+        }
         pendingPartialClaimAndCancel = null
         pendingPartialClaimAtMs = 0L
         staleManageOrdersContainerId = null
@@ -1047,6 +1069,7 @@ class BazaarAutomationEngine(
             autoPortfolioProvider = null
             autoNextMode = null
             recentBuyPurseReservations.clear()
+            recentScreenFinalizedCancels.clear()
             sellCancelSlotSkipLoggedAtMs.clear()
             stopLossHeldUntilMs.clear()
             harvestAttemptCooldownUntilMs.clear()
@@ -1354,6 +1377,13 @@ class BazaarAutomationEngine(
             }
             return
         }
+        if (BazaarChatParser.isCancellingProgress(clean)) {
+            pendingCancelConfirmation?.let { cancel ->
+                cancel.sawCancellingProgress = true
+                lastProgressAtMs = maxOf(lastProgressAtMs, now)
+            }
+            return
+        }
         val event = BazaarChatParser.parse(clean) ?: return
         when (event) {
             BazaarChatEvent.Ignored -> return
@@ -1489,7 +1519,6 @@ class BazaarAutomationEngine(
             is BazaarChatEvent.SellCancelled -> {
                 val slug = GuiBazaarMarketSource.normalizeItemId(event.itemName)
                 removeMatchingRecentPlacement("SELL", slug, event.quantity)
-                adjustActiveSellUnits(slug, -event.quantity.toLong())
                 val pending = pendingCancelConfirmation?.takeIf {
                     it.order.side.equals("SELL", ignoreCase = true) &&
                         GuiBazaarMarketSource.normalizeItemId(it.order.itemName) == slug
@@ -1504,21 +1533,35 @@ class BazaarAutomationEngine(
                 )
                 if (pending != null) {
                     pendingCancelConfirmation = null
+                    adjustActiveSellUnits(slug, -event.quantity.toLong())
                     finalizeCancel(pending.order, pending.decision, now)
                 } else {
-                    val prevSellCount = activeSellOrderCountsByItem[slug] ?: 0
-                    val reservations = activeEscapeReservationsBySlug[slug]
-                    val hasNonEscapeSibling = reservations != null && prevSellCount > reservations.size
-                    if (!hasNonEscapeSibling) {
-                        releaseOneEscapeReservation(slug, quantity = event.quantity, unitPrice = 0.0)
+                    recentScreenFinalizedCancels.removeAll { now - it.finalizedAtMs > 15_000L }
+                    val screenFinalizedIdx = recentScreenFinalizedCancels.indexOfFirst {
+                        it.side == "SELL" &&
+                            it.slug == slug &&
+                            (it.quantity <= 0 || it.quantity == event.quantity)
                     }
-                    if (prevSellCount <= 1) {
-                        activeSellOrderCountsByItem.remove(slug)
+                    if (screenFinalizedIdx >= 0) {
+                        // Already finalized via Manage Orders screen disappearance: avoid double-journaling
+                        // or decrementing a surviving sibling's count, escrow, or escape reservation.
+                        recentScreenFinalizedCancels.removeAt(screenFinalizedIdx)
                     } else {
-                        activeSellOrderCountsByItem[slug] = prevSellCount - 1
+                        adjustActiveSellUnits(slug, -event.quantity.toLong())
+                        val prevSellCount = activeSellOrderCountsByItem[slug] ?: 0
+                        val reservations = activeEscapeReservationsBySlug[slug]
+                        val hasNonEscapeSibling = reservations != null && prevSellCount > reservations.size
+                        if (!hasNonEscapeSibling) {
+                            releaseOneEscapeReservation(slug, quantity = event.quantity, unitPrice = 0.0)
+                        }
+                        if (prevSellCount <= 1) {
+                            activeSellOrderCountsByItem.remove(slug)
+                        } else {
+                            activeSellOrderCountsByItem[slug] = prevSellCount - 1
+                        }
+                        orderTracker.recordCancelled("SELL", event.itemName, cancelSuppressSecProvider(), now, null)
+                        orderJournal.recordCancelled("SELL", event.itemName, event.quantity, 0, 0.0, "MANUAL_CANCEL", now)
                     }
-                    orderTracker.recordCancelled("SELL", event.itemName, cancelSuppressSecProvider(), now, null)
-                    orderJournal.recordCancelled("SELL", event.itemName, event.quantity, 0, 0.0, "MANUAL_CANCEL", now)
                 }
                 val cleanName = TextSanitizer.vanillaChatText(event.itemName)
                 if ((mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) &&
@@ -1538,6 +1581,21 @@ class BazaarAutomationEngine(
                 }
                 return
             }
+            is BazaarChatEvent.AlreadyCancelled -> {
+                pendingCancelConfirmation?.let { cancel ->
+                    cancel.alreadyCancelledSeen = true
+                    if (cancel.alreadyCancelledAtMs == 0L) {
+                        cancel.alreadyCancelledAtMs = now
+                    }
+                    lastProgressAtMs = maxOf(lastProgressAtMs, now)
+                }
+                if (lastObservedScreen?.kind == BazaarScreenKind.MANAGE_ORDERS) {
+                    needsManageOrdersReopen = true
+                    forceManageOrdersRefresh = true
+                }
+                onDiagnosticLog("INFO", "Order already cancelled chat received: ${event.rawMessage}")
+                return
+            }
             is BazaarChatEvent.InstantSold -> {
                 onInstantSold?.invoke(event.itemName, event.quantity, event.totalCoins)
                 val slug = GuiBazaarMarketSource.normalizeItemId(event.itemName)
@@ -1551,6 +1609,9 @@ class BazaarAutomationEngine(
                 val pending = pendingCancelConfirmation
                 if (pending != null) {
                     pending.blockedByGoodsToClaim = true
+                    pending.sawCancellingProgress = false
+                    pending.alreadyCancelledSeen = false
+                    pending.alreadyCancelledAtMs = 0L
                     pendingPartialClaimAndCancel = pending.order
                     pendingPartialClaimAtMs = now
                     pendingCancelDecision = pending.decision
@@ -1609,6 +1670,16 @@ class BazaarAutomationEngine(
             }
             is BazaarChatEvent.ServerTooLaggy -> {
                 onDiagnosticLog("WARN", "Bazaar lobby too laggy: ${event.rawMessage}")
+                // Always release any active slow-cancel hold and goods-to-claim latch; in AUTO_FLIP/SELL_THEM_OFF
+                // keep pendingCancelConfirmation marked for one-shot verification on the next loaded Manage Orders
+                // screen (discarded immediately if the order is still live) so late Cancelled! chat can still match.
+                pendingCancelConfirmation?.let { cancel ->
+                    cancel.sawCancellingProgress = false
+                    cancel.alreadyCancelledSeen = false
+                    cancel.alreadyCancelledAtMs = 0L
+                    cancel.blockedByGoodsToClaim = false
+                    cancel.verifyOnceOnManageOrders = true
+                }
                 if (mode == AutomationMode.BUY_ORDER || mode == AutomationMode.SELL_OFFER || mode == AutomationMode.MANAGE_ORDERS) {
                     val pending = pendingSubmitVerification
                     if (pending != null && !pending.confirmedBySetup) {
@@ -1617,11 +1688,10 @@ class BazaarAutomationEngine(
                     stop("Bazaar server too laggy: ${event.rawMessage}", closeScreen = true)
                 } else if (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) {
                     if (!paused && !suppressServerSafetyProvider()) {
-                        // Preserve pendingSubmitVerification so resumeFromRecovery() verifies it in Manage Orders
-                        // instead of falsely rolling back an order that already landed before the lag line arrived.
+                        // Preserve pendingSubmitVerification and pendingCancelConfirmation for one-shot
+                        // post-recovery Manage Orders verification (and late cancel chat during the pause).
                         pendingCancelOrder = null
                         pendingCancelDecision = null
-                        pendingCancelConfirmation = null
                         awaitingClaimCheck = null
                         pendingPartialClaimAndCancel = null
                         pendingPartialClaimAtMs = 0L
@@ -3026,8 +3096,50 @@ class BazaarAutomationEngine(
         }
     }
 
+    private fun isCancelInFlightHoldActive(cancel: PendingCancelConfirmation, now: Long): Boolean {
+        if (cancel.blockedByGoodsToClaim) return false
+        if (now - cancel.clickedAtMs >= CANCEL_CHAT_WAIT_TIMEOUT_MS) return false
+        if (cancel.alreadyCancelledSeen) {
+            return cancel.alreadyCancelledAtMs > 0L && now - cancel.alreadyCancelledAtMs < ALREADY_CANCELLED_WAIT_TIMEOUT_MS
+        }
+        return cancel.sawCancellingProgress
+    }
+
+    private fun countMatchingCancelOrders(orders: List<ActiveOrderEntry>, target: ActiveOrderEntry): Int {
+        val slug = GuiBazaarMarketSource.normalizeItemId(target.itemName)
+        val qty = target.orderAmount ?: 0
+        val price = target.pricePerUnit
+        return if (price != null && price.isFinite() && price > 0.0) {
+            orders.count { matchesOrderSignature(it, target.side, slug, qty, price) }
+        } else {
+            orders.count {
+                it.side.equals(target.side, ignoreCase = true) &&
+                    GuiBazaarMarketSource.normalizeItemId(it.itemName) == slug &&
+                    (qty <= 0 || it.orderAmount == qty)
+            }
+        }
+    }
+
     private fun tickManageOrders(now: Long, screen: ClassifiedBazaarScreen?): AutomationAction {
         if (screen == null) {
+            // While Hypixel acknowledged `[Bazaar] Cancelling order...` (or `AlreadyCancelled`),
+            // hold briefly on screen==null so slow 3-5s cancel settlements never spam `/bz` mid-cancel.
+            pendingCancelConfirmation?.let { cancel ->
+                if (isCancelInFlightHoldActive(cancel, now)) {
+                    lastProgressAtMs = maxOf(lastProgressAtMs, now)
+                    return AutomationAction.None
+                }
+                if ((cancel.sawCancellingProgress || cancel.alreadyCancelledSeen) && !cancel.blockedByGoodsToClaim) {
+                    cancel.sawCancellingProgress = false
+                    cancel.alreadyCancelledSeen = false
+                    cancel.alreadyCancelledAtMs = 0L
+                    cancel.verifyOnceOnManageOrders = true
+                    onDiagnosticLog(
+                        "WARN",
+                        "Slow cancel wait timed out on screen=NONE for ${cancel.order.side} ${cancel.order.itemName}; reopening Manage Orders to verify",
+                    )
+                }
+            }
             // If an open Manage Orders screen closed unexpectedly (e.g. after a lagging claim error),
             // debounce by SCREEN_CLOSE_REOPEN_DEBOUNCE_MS so normal container swaps never re-send /bz,
             // then cleanly re-open /bz instead of hanging until stuck timeout.
@@ -3062,13 +3174,31 @@ class BazaarAutomationEngine(
             BazaarScreenKind.ORDER_OPTIONS -> {
                 val order = pendingCancelOrder ?: pendingCancelConfirmation?.takeIf { it.blockedByGoodsToClaim }?.order
                 if (order == null) {
+                    pendingCancelConfirmation?.let { cancel ->
+                        if (isCancelInFlightHoldActive(cancel, now)) {
+                            lastProgressAtMs = maxOf(lastProgressAtMs, now)
+                            return AutomationAction.None
+                        }
+                        if ((cancel.sawCancellingProgress || cancel.alreadyCancelledSeen) && !cancel.blockedByGoodsToClaim) {
+                            cancel.sawCancellingProgress = false
+                            cancel.alreadyCancelledSeen = false
+                            cancel.alreadyCancelledAtMs = 0L
+                            cancel.verifyOnceOnManageOrders = true
+                            onDiagnosticLog(
+                                "WARN",
+                                "Slow cancel wait timed out on ORDER_OPTIONS for ${cancel.order.side} ${cancel.order.itemName}; returning to Manage Orders to verify",
+                            )
+                        }
+                    }
                     return screen.goBackSlot?.let {
                         recordAction(now, AutomationAction.ClickSlot(screen.containerId, it, reason = "Back to Manage Orders"))
                     } ?: AutomationAction.None
                 }
                 // Partial-fill / goods-to-claim safety: always Collect/Claim before Cancel Order.
+                // Clear pendingCancelConfirmation when claiming so an order that fully filled during cancel
+                // is never misrecorded as CANCELLED once it disappears after the claim.
                 if (screen.orderOptionCollectSlot != null) {
-                    pendingCancelConfirmation?.blockedByGoodsToClaim = false
+                    pendingCancelConfirmation = null
                     awaitingClaimCheck = AwaitingClaimCheck(
                         label = "collect ${order.side} ${order.itemName}",
                         side = order.side.uppercase(Locale.ROOT),
@@ -3093,12 +3223,14 @@ class BazaarAutomationEngine(
                 if (screen.orderOptionCancelSlot != null) {
                     val decision = pendingCancelDecision
                     val trackedForCancel = orderTracker.tracked(order.side, order.itemName)
+                    val preMatchCount = countMatchingCancelOrders(lastManageOrdersActiveOrders, order).coerceAtLeast(1)
                     pendingCancelOrder = null
                     pendingCancelDecision = null
                     pendingCancelConfirmation = PendingCancelConfirmation(
                         order = order,
                         decision = decision,
                         clickedAtMs = now,
+                        preMatchingCount = preMatchCount,
                         trackedVolumeCoins = trackedForCancel?.recordedVolumeCoins ?: 0.0,
                         trackedVolumeUtcDate = trackedForCancel?.recordedVolumeUtcDate.orEmpty(),
                         trackedExpectedPrice = trackedForCancel?.expectedPrice ?: (order.pricePerUnit ?: 0.0),
@@ -3134,6 +3266,33 @@ class BazaarAutomationEngine(
                         staleManageOrdersContainerId = null
                         staleManageOrdersRefreshAtMs = 0L
                         forceManageOrdersRefresh = false
+                    }
+                }
+                // Hold while Hypixel explicitly acknowledged an in-flight cancel (`Cancelling order...` or
+                // `Apparently, this order is already cancelled!`) and the cancelled order is still visible
+                // on a stale Manage Orders screen, preventing premature double-cancel clicks.
+                pendingCancelConfirmation?.let { cancel ->
+                    val matchingCount = countMatchingCancelOrders(screen.activeOrders, cancel.order)
+                    if (matchingCount >= cancel.preMatchingCount) {
+                        if (isCancelInFlightHoldActive(cancel, now)) {
+                            lastProgressAtMs = maxOf(lastProgressAtMs, now)
+                            return AutomationAction.None
+                        }
+                        if ((cancel.sawCancellingProgress || cancel.alreadyCancelledSeen || now - cancel.clickedAtMs >= CANCEL_CHAT_WAIT_TIMEOUT_MS) &&
+                            !cancel.blockedByGoodsToClaim &&
+                            !cancel.verifyOnceOnManageOrders
+                        ) {
+                            cancel.sawCancellingProgress = false
+                            cancel.alreadyCancelledSeen = false
+                            cancel.alreadyCancelledAtMs = 0L
+                            cancel.verifyOnceOnManageOrders = true
+                            needsManageOrdersReopen = true
+                            forceManageOrdersRefresh = true
+                            onDiagnosticLog(
+                                "WARN",
+                                "Cancel confirmation timed out on MANAGE_ORDERS for ${cancel.order.side} ${cancel.order.itemName}; refreshing Manage Orders",
+                            )
+                        }
                     }
                 }
                 // Stale open Manage Orders screen does not live-update when an order fills or after idle waits:
@@ -3181,13 +3340,13 @@ class BazaarAutomationEngine(
                 checkAwaitingClaimChat(screen, now)
 
                 // If a cancel was NOT blocked by goods-to-claim and the order disappeared from Manage Orders, finalize it.
+                // If marked for one-shot verification (after ServerTooLaggy recovery or slow-cancel timeout refresh)
+                // and the order is still present on this fresh Manage Orders screen, discard the stale confirmation
+                // so a future fill or manual cancel is never misattributed to it.
                 pendingCancelConfirmation?.let { cancel ->
                     val slug = GuiBazaarMarketSource.normalizeItemId(cancel.order.itemName)
-                    val stillPresent = screen.activeOrders.any {
-                        it.side.equals(cancel.order.side, ignoreCase = true) &&
-                            GuiBazaarMarketSource.normalizeItemId(it.itemName) == slug
-                    }
-                    if (!stillPresent) {
+                    val matchingCount = countMatchingCancelOrders(screen.activeOrders, cancel.order)
+                    if (matchingCount < cancel.preMatchingCount) {
                         pendingCancelConfirmation = null
                         if (!cancel.volumeReverted && cancel.trackedVolumeCoins > 0.0) {
                             recentCancelledVolumes.removeAll { now - it.finalizedAtMs > 15_000L }
@@ -3203,8 +3362,22 @@ class BazaarAutomationEngine(
                             )
                         }
                         if (!cancel.blockedByGoodsToClaim) {
+                            if (cancel.order.side.equals("SELL", ignoreCase = true)) {
+                                val remainingQty = ((cancel.order.orderAmount ?: 0) - (cancel.order.filledAmount ?: 0)).coerceAtLeast(0)
+                                recentScreenFinalizedCancels.removeAll { now - it.finalizedAtMs > 15_000L }
+                                recentScreenFinalizedCancels.add(
+                                    RecentScreenFinalizedCancel(
+                                        side = "SELL",
+                                        slug = slug,
+                                        quantity = remainingQty,
+                                        finalizedAtMs = now,
+                                    ),
+                                )
+                            }
                             finalizeCancel(cancel.order, cancel.decision, now)
                         }
+                    } else if (cancel.verifyOnceOnManageOrders && !cancel.blockedByGoodsToClaim) {
+                        pendingCancelConfirmation = null
                     }
                 }
 
@@ -3254,7 +3427,10 @@ class BazaarAutomationEngine(
                         pendingCancelConfirmation = null
                         pendingCancelDecision = null
                     } else if (goodsBlocked) {
-                        pendingCancelConfirmation?.blockedByGoodsToClaim = false
+                        // Clear pendingCancelConfirmation on claim click: if the order fully filled and disappears
+                        // after the claim, it must NOT be falsely finalized as CANCELLED. If a remainder stays,
+                        // pendingPartialClaimAndCancel + pendingCancelDecision will reopen Order options cleanly.
+                        pendingCancelConfirmation = null
                         pendingPartialClaimAtMs = now
                         lastClaimAttemptKey = BazaarOrderTracker.keyFor(matching.side, matching.itemName)
                         awaitingClaimCheck = AwaitingClaimCheck(

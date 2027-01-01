@@ -202,6 +202,8 @@
 
   "bazaar_flipper.setting.hud.enabled.name": "Enable HUD Overlay",
   "bazaar_flipper.setting.hud.enabled.desc": "Shows Bazaar Flipper elements while playing.",
+  "bazaar_flipper.setting.hud.hideWhenIdle.name": "Hide HUD When Idle",
+  "bazaar_flipper.setting.hud.hideWhenIdle.desc": "Automatically hides HUD panels whenever flipping automation is stopped (IDLE).",
   "bazaar_flipper.setting.hud.hideInF1.name": "Hide When F1 Active",
   "bazaar_flipper.setting.hud.hideInF1.desc": "Automatically hides HUD elements when Minecraft's HUD is hidden with F1.",
   "bazaar_flipper.setting.hud.hideInF3.name": "Hide on F3 Debug Screen",

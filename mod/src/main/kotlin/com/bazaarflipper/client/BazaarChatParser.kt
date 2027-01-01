@@ -40,6 +40,8 @@ sealed interface BazaarChatEvent {
 
     data class SellCancelled(val quantity: Int, val itemName: String) : BazaarChatEvent
 
+    data class AlreadyCancelled(val rawMessage: String) : BazaarChatEvent
+
     data class InstantSold(
         val quantity: Int,
         val itemName: String,
@@ -122,6 +124,16 @@ object BazaarChatParser {
         RegexOption.IGNORE_CASE,
     )
 
+    private val CANCELLING_PROGRESS_REGEX = Regex(
+        """^\[Bazaar\]\s+Cancelling orders?\.\.\.$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val ALREADY_CANCELLED_REGEX = Regex(
+        """^\[Bazaar\]\s+Apparently,\s+this order is already cancelled!.*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val NOTHING_TO_CLAIM_REGEX = Regex(
         """^\[Bazaar\]\s+Somehow,\s+there was nothing to claim!$""",
         RegexOption.IGNORE_CASE,
@@ -176,6 +188,15 @@ object BazaarChatParser {
         return CLAIMING_PROGRESS_REGEX.matches(normalized)
     }
 
+    /** Returns true if this line is Hypixel's `[Bazaar] Cancelling order...` in-flight acknowledgement. */
+    fun isCancellingProgress(rawMessage: String): Boolean {
+        val clean = TextSanitizer.vanillaChatText(rawMessage).trim()
+        if (!clean.startsWith("[Bazaar]", ignoreCase = true)) return false
+        val withoutRepeat = REPEAT_SUFFIX_REGEX.replace(clean, "").trim()
+        val normalized = TRAILING_BRACKET_TAG_REGEX.replace(withoutRepeat, "").trim()
+        return CANCELLING_PROGRESS_REGEX.matches(normalized)
+    }
+
     /**
      * Parses a `[Bazaar]` chat line into a typed [BazaarChatEvent], or returns null for non-`[Bazaar]` lines.
      */
@@ -197,6 +218,9 @@ object BazaarChatParser {
         }
         if (SERVER_TOO_LAGGY_REGEX.matches(normalized)) {
             return BazaarChatEvent.ServerTooLaggy(normalized)
+        }
+        if (ALREADY_CANCELLED_REGEX.matches(normalized)) {
+            return BazaarChatEvent.AlreadyCancelled(normalized)
         }
         if (IGNORED_PROGRESS_AND_INSTANT_REGEX.matches(normalized)) {
             return BazaarChatEvent.Ignored
