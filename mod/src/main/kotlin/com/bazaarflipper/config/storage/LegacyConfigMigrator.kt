@@ -68,6 +68,7 @@ object LegacyConfigMigrator {
         V13ToV14MigrationStep,
         V14ToV15MigrationStep,
         V15ToV16MigrationStep,
+        V16ToV17MigrationStep,
     )
 
     fun detectVersion(root: JsonObject): Int {
@@ -1128,6 +1129,32 @@ object LegacyConfigMigrator {
                 json = JsonObject(merged),
                 migratedKeys = migratedKeys,
                 warnings = listOf("Migrated config schema v15->v16 (enabled Auto-Recovery by default for server reboots and hub kicks)"),
+            )
+        }
+    }
+
+    private object V16ToV17MigrationStep : MigrationStep {
+        override val fromVersion: Int = 16
+        override val toVersion: Int = 17
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(17)
+
+            val existingHud = root["hud"] as? JsonObject
+            val hud = LinkedHashMap<String, JsonElement>(existingHud ?: emptyMap())
+            val prevHideWhenIdle = (hud["hideWhenIdle"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
+            if (prevHideWhenIdle != true) {
+                hud["hideWhenIdle"] = JsonPrimitive(true)
+                migratedKeys.add("hud.hideWhenIdle")
+            }
+            merged["hud"] = JsonObject(hud)
+
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                warnings = listOf("Migrated config schema v16->v17 (enabled Hide HUD When Idle by default; profit & order trackers stay visible while flipping and during No-Render)"),
             )
         }
     }

@@ -1151,7 +1151,7 @@ object BazaarClientController {
             ClientCommands.literal("hud")
                 .executes { ctx ->
                     val enabled = toggleHud()
-                    ctx.source.sendFeedback(Component.literal("[BazaarFlipper] HUD ${if (enabled) "enabled" else "disabled"}."))
+                    ctx.source.sendFeedback(Component.literal("[BazaarFlipper] ${formatHudToggleFeedback(enabled)}"))
                     Command.SINGLE_SUCCESS
                 }
                 .then(
@@ -1370,6 +1370,14 @@ object BazaarClientController {
                     ClientCommands.literal("export")
                         .executes { ctx -> cmdStatsExport(ctx.source) }
                 )
+                .then(
+                    ClientCommands.literal("reset")
+                        .executes { ctx -> cmdProfitReset(ctx.source) }
+                )
+        )
+        .then(
+            ClientCommands.literal("resetprofit")
+                .executes { ctx -> cmdProfitReset(ctx.source) }
         )
         .then(
             ClientCommands.literal("quarantine")
@@ -1920,6 +1928,7 @@ object BazaarClientController {
         val header = buildString {
             append("[BazaarFlipper] Stats: session=").append(formatSignedCompact(snap.sessionRealizedProfit))
             append(" (").append(formatSignedCompact(snap.realizedProfitPerHour)).append("/h)")
+            append(" | runtime=").append(FlipHudOverlay.formatDuration(snap.activeRunSeconds))
             append(" | 24h=").append(formatSignedCompact(snap.last24hRealizedProfit))
             append(" | fills=").append(summary.totalFills)
             append(" | outbids=").append(summary.totalOutbidCancels)
@@ -1962,6 +1971,7 @@ object BazaarClientController {
         val msg = buildString {
             append("[BazaarFlipper] Profit: session=").append(formatSignedCompact(snap.sessionRealizedProfit))
             append(" (").append(formatSignedCompact(snap.realizedProfitPerHour)).append("/h)")
+            append(" | runtime=").append(FlipHudOverlay.formatDuration(snap.activeRunSeconds))
             append(" | 24h=").append(formatSignedCompact(snap.last24hRealizedProfit))
             append(" | all=").append(formatSignedCompact(snap.allTimeRealizedProfit))
             append(" | tied=").append(formatCompact(snap.coinsTiedUp))
@@ -1972,7 +1982,7 @@ object BazaarClientController {
         return Command.SINGLE_SUCCESS
     }
 
-    private fun cmdProfitReset(source: FabricClientCommandSource): Int {
+    fun resetSessionProfit(): String {
         profitLedger.startNewSession()
         autoUnwindGuard.resyncProfitBaseline(0.0)
         automation.orderTracker.resetSessionSummary()
@@ -1980,8 +1990,20 @@ object BazaarClientController {
             profitLedger.onAutoFlipStarted()
         }
         saveLedgerQuietly()
-        ModTelemetry.info("profit", "Reset session profit stats (preserved open positions)")
-        source.sendFeedback(Component.literal("[BazaarFlipper] Reset session profit & timer (open positions preserved; use /bzflip profit clearpositions to clear stale positions)."))
+        ModTelemetry.info("profit", "Reset session profit stats & runtime timer (preserved open positions)")
+        return "Reset session profit & runtime timer (open positions preserved; use /bzflip profit clearpositions to clear stale positions)."
+    }
+
+    fun resetSessionProfitFromUi() {
+        val msg = resetSessionProfit()
+        runCatching { Minecraft.getInstance() }.getOrNull()?.player?.sendSystemMessage(
+            Component.literal("[BazaarFlipper] $msg"),
+        )
+    }
+
+    private fun cmdProfitReset(source: FabricClientCommandSource): Int {
+        val msg = resetSessionProfit()
+        source.sendFeedback(Component.literal("[BazaarFlipper] $msg"))
         return Command.SINGLE_SUCCESS
     }
 
@@ -2190,11 +2212,20 @@ object BazaarClientController {
         return updated.hudEnabled
     }
 
+    private fun formatHudToggleFeedback(enabled: Boolean): String =
+        if (!enabled) {
+            "HUD disabled."
+        } else if (BazaarFlipperClient.appConfig.hud.hideWhenIdle && !automation.isRunning()) {
+            "HUD enabled (hidden while idle — will appear when flipping starts)."
+        } else {
+            "HUD enabled."
+        }
+
     private fun onEndTick(client: Minecraft) {
         while (toggleHudKey.consumeClick()) {
             val enabled = toggleHud()
             client.player?.sendSystemMessage(
-                Component.literal("[BazaarFlipper] HUD ${if (enabled) "enabled" else "disabled"}.")
+                Component.literal("[BazaarFlipper] ${formatHudToggleFeedback(enabled)}")
             )
         }
         while (emergencyStopKey.consumeClick()) {

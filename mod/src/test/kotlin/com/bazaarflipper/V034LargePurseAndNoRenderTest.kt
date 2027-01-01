@@ -388,15 +388,43 @@ class V034LargePurseAndNoRenderTest {
         assertEquals(20, NoRenderStateMachine.normalizeFpsCap(20))
         assertEquals(30, NoRenderStateMachine.normalizeFpsCap(45))
 
+        // #72: HUD profit/order trackers MUST stay visible while flipping during No-Render (and hide when idle if hideWhenIdle=true).
+        assertTrue(
+            FlipHudOverlay.shouldRenderOverlay(
+                hudCfg = HudLayoutConfig(enabled = true, hideWhenIdle = true, hideInMenus = false),
+                isHudHidden = false,
+                isDebugScreenShown = false,
+                hasOpenScreen = true,
+                isAutomationRunning = true,
+            ),
+            "HUD trackers must stay visible during No-Render and open Bazaar menus while automation is running",
+        )
+        assertTrue(
+            FlipHudOverlay.shouldUseContainerOverlay(
+                isContainerOrSignScreen = true,
+                isAutomationRunning = true,
+                isAutomationPaused = false,
+                isNoRenderSuppressed = true,
+            ),
+        )
+        assertFalse(
+            FlipHudOverlay.shouldUseContainerOverlay(
+                isContainerOrSignScreen = true,
+                isAutomationRunning = true,
+                isAutomationPaused = true,
+                isNoRenderSuppressed = false,
+            ),
+            "Paused user inspecting a chest without No-Render should keep HUD beneath container slots",
+        )
         assertFalse(
             FlipHudOverlay.shouldRenderOverlay(
-                hudCfg = HudLayoutConfig(enabled = true),
+                hudCfg = HudLayoutConfig(enabled = true, hideWhenIdle = true, hideInMenus = false),
                 isHudHidden = false,
                 isDebugScreenShown = false,
                 hasOpenScreen = false,
-                isAutomationRunning = true,
-                isNoRenderSuppressed = true,
+                isAutomationRunning = false,
             ),
+            "HUD trackers must hide when idle with hideWhenIdle=true even during manual No-Render",
         )
         assertEquals(
             BazaarClientController.ContainerKeyAction.TOGGLE_NO_RENDER,
