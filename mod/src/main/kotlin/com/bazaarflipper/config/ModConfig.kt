@@ -162,7 +162,7 @@ data class ModConfig(
     val sessionAutoUnwindMinutes: Int = 0,
     val sessionProfitTargetCoins: Double = 0.0,
     val sessionDailyLimitStopPercent: Double = 0.0,
-    val autoRecoveryEnabled: Boolean = false,
+    val autoRecoveryEnabled: Boolean = true,
     val autoRecoveryDelaySec: Int = 45,
     val autoRecoveryMaxRetries: Int = 3,
     val discordWebhookAlertsEnabled: Boolean = false,

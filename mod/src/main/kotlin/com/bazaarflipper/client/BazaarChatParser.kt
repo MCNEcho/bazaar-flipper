@@ -52,6 +52,8 @@ sealed interface BazaarChatEvent {
 
     data class MaxOrdersReached(val limit: Int) : BazaarChatEvent
 
+    data class ServerTooLaggy(val rawMessage: String) : BazaarChatEvent
+
     data class OrderCooldown(val waitMs: Long) : BazaarChatEvent
 
     data class NotEnoughCoins(val rawMessage: String) : BazaarChatEvent
@@ -135,6 +137,11 @@ object BazaarChatParser {
         RegexOption.IGNORE_CASE,
     )
 
+    private val SERVER_TOO_LAGGY_REGEX = Regex(
+        """^\[Bazaar\]\s+This server is too laggy to use the Bazaar.*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val IGNORED_PROGRESS_AND_INSTANT_REGEX = Regex(
         """^\[Bazaar\]\s+(?:Claiming orders?\.\.\.|Cancelling order\.\.\.|Submitting buy order\.\.\.|Submitting sell offer\.\.\.|Putting goods in escrow\.\.\.|Executing instant buy\.\.\.|Executing instant sell\.\.\.|Please try again later!|Couldn't find any buyers for .+?[!.]?|Bought\s+[0-9,]+x\s+.+?\s+for\s+[0-9,]+(?:\.[0-9]+)?\s+coins!)$""",
         RegexOption.IGNORE_CASE,
@@ -187,6 +194,9 @@ object BazaarChatParser {
         MAX_ORDERS_REACHED_REGEX.matchEntire(normalized)?.let { m ->
             val limit = m.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return BazaarChatEvent.Unrecognized(normalized)
             return BazaarChatEvent.MaxOrdersReached(limit)
+        }
+        if (SERVER_TOO_LAGGY_REGEX.matches(normalized)) {
+            return BazaarChatEvent.ServerTooLaggy(normalized)
         }
         if (IGNORED_PROGRESS_AND_INSTANT_REGEX.matches(normalized)) {
             return BazaarChatEvent.Ignored

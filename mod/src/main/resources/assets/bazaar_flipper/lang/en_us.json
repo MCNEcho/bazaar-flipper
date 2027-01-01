@@ -155,7 +155,7 @@
   "bazaar_flipper.setting.orders.sessionDailyLimitStopPercent.name": "Daily Limit Auto-Unwind (%)",
   "bazaar_flipper.setting.orders.sessionDailyLimitStopPercent.desc": "Automatically triggers Sell-Off and stops once daily Bazaar volume reaches this percent of your daily limit (0 disables cap).",
   "bazaar_flipper.setting.orders.autoRecoveryEnabled.name": "Hub-Kick / Limbo Auto-Recovery",
-  "bazaar_flipper.setting.orders.autoRecoveryEnabled.desc": "Opt-in safety toggle: after a hub kick, server reboot, or Limbo pause, waits 30-60s, runs /play sb then /warp home, verifies your scoreboard purse, and resumes flipping.",
+  "bazaar_flipper.setting.orders.autoRecoveryEnabled.desc": "Enabled by default: recovers automatically from hub kicks, server reboots, Limbo pauses (/play sb -> /warp home), and laggy Bazaar lobbies (/warp home -> /hub), verifying your purse before resuming.",
   "bazaar_flipper.setting.orders.autoRecoveryDelaySec.name": "Auto-Recovery Wait Delay (s)",
   "bazaar_flipper.setting.orders.autoRecoveryDelaySec.desc": "Base seconds to wait (with randomized jitter) before attempting /play sb after a hub kick or Limbo spawn.",
   "bazaar_flipper.setting.orders.autoRecoveryMaxRetries.name": "Auto-Recovery Max Retries",
