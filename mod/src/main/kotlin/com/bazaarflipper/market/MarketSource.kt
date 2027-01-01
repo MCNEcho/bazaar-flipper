@@ -33,6 +33,8 @@ data class BazaarQuote(
     val buyMovingWeek: Double? = null,
     val sellMovingWeek: Double? = null,
     val rawProductId: String? = null,
+    val buyDepthInvalidatedByGui: Boolean = false,
+    val sellDepthInvalidatedByGui: Boolean = false,
 ) {
     /** Lowest active Sell Offer price (what a player pays when instant-buying). */
     val instantBuyPrice: Double

@@ -15,6 +15,13 @@ object DynamicSlotScaler {
         BazaarTaxTier.TIER_2 -> 4
     }
 
+    fun reservedSellHeadroomForLimit(serverLimit: Int): Int = when {
+        serverLimit <= 1 -> 0
+        serverLimit <= 4 -> 1
+        serverLimit <= 14 -> 3
+        else -> 4
+    }
+
     /**
      * Returns the effective total active-order ceiling allowed before placing a new BUY order.
      * - When `dynamicEnabled == false`: preserves the user's explicit `configuredMaxOrders` cap

@@ -241,12 +241,13 @@ class ScoringEngineV2Test {
         assertEquals(268_000.0, merged.quotes.getValue("TARANTULA_SILK").buyOrderPrice, 1e-6)
         assertEquals(5_000L, merged.quotes.getValue("TARANTULA_SILK").buyOrderQueueUnits)
 
-        // Fresh GUI quote (15s newer <= 90s lead) wins prices AND preserves Hypixel depth/volume/level-2 fields!
+        // Fresh GUI quote (15s newer <= 90s lead) wins prices, preserves Hypixel queue/volume,
+        // and clears stale API secondSellOfferPrice (13.31M < new 13.32M top!) when the GUI price moved.
         val cookie = merged.quotes.getValue("BOOSTER_COOKIE")
         assertEquals(13_120_000.0, cookie.buyOrderPrice, 1e-6)
         assertEquals(200L, cookie.buyOrderQueueUnits)
         assertEquals(150L, cookie.sellOfferQueueUnits)
-        assertEquals(13_310_000.0, cookie.secondSellOfferPrice!!, 1e-6)
+        assertNull(cookie.secondSellOfferPrice)
         assertEquals(600.0, cookie.buyVolumePerHour!!, 1e-6)
 
         // Future-skewed (>90s ahead) GUI quote must NOT overwrite Hypixel quote

@@ -48,6 +48,10 @@ sealed interface BazaarChatEvent {
 
     data object GoodsToClaim : BazaarChatEvent
 
+    data class ClaimError(val rawMessage: String, val nothingToClaim: Boolean) : BazaarChatEvent
+
+    data class MaxOrdersReached(val limit: Int) : BazaarChatEvent
+
     data class OrderCooldown(val waitMs: Long) : BazaarChatEvent
 
     data class NotEnoughCoins(val rawMessage: String) : BazaarChatEvent
@@ -63,6 +67,7 @@ object BazaarChatParser {
     private const val ONE_MINUTE_COOLDOWN_MS = 62_000L
 
     private val REPEAT_SUFFIX_REGEX = Regex("""\s+\(\d+\)$""")
+    private val TRAILING_BRACKET_TAG_REGEX = Regex("""(?:\s+\[[^\]]+\])+$""")
 
     private val ORDER_SETUP_REGEX = Regex(
         """^\[Bazaar\]\s+(Buy Order|Sell Offer)\s+Setup!\s+([0-9,]+)x\s+(.+?)\s+for\s+([0-9,]+(?:\.[0-9]+)?)\s+coins\.?$""",
@@ -110,8 +115,28 @@ object BazaarChatParser {
         RegexOption.IGNORE_CASE,
     )
 
+    private val CLAIMING_PROGRESS_REGEX = Regex(
+        """^\[Bazaar\]\s+Claiming orders?\.\.\.$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val NOTHING_TO_CLAIM_REGEX = Regex(
+        """^\[Bazaar\]\s+Somehow,\s+there was nothing to claim!$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val ERROR_CLAIMING_ORDER_REGEX = Regex(
+        """^\[Bazaar\]\s+There was an error claiming that order!$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val MAX_ORDERS_REACHED_REGEX = Regex(
+        """^\[Bazaar\]\s+You reached your maximum of\s+(\d+)\s+Bazaar orders!$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val IGNORED_PROGRESS_AND_INSTANT_REGEX = Regex(
-        """^\[Bazaar\]\s+(?:Claiming orders?\.\.\.|Cancelling order\.\.\.|Submitting buy order\.\.\.|Submitting sell offer\.\.\.|Putting goods in escrow\.\.\.|Executing instant buy\.\.\.|Executing instant sell\.\.\.|Bought\s+[0-9,]+x\s+.+?\s+for\s+[0-9,]+(?:\.[0-9]+)?\s+coins!)$""",
+        """^\[Bazaar\]\s+(?:Claiming orders?\.\.\.|Cancelling order\.\.\.|Submitting buy order\.\.\.|Submitting sell offer\.\.\.|Putting goods in escrow\.\.\.|Executing instant buy\.\.\.|Executing instant sell\.\.\.|Please try again later!|Couldn't find any buyers for .+?[!.]?|Bought\s+[0-9,]+x\s+.+?\s+for\s+[0-9,]+(?:\.[0-9]+)?\s+coins!)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -135,14 +160,34 @@ object BazaarChatParser {
             ServerSafetyDetector.detectPauseReason(clean) != null
     }
 
+    /** Returns true if this line is Hypixel's `[Bazaar] Claiming order(s)...` in-flight acknowledgement. */
+    fun isClaimingProgress(rawMessage: String): Boolean {
+        val clean = TextSanitizer.vanillaChatText(rawMessage).trim()
+        if (!clean.startsWith("[Bazaar]", ignoreCase = true)) return false
+        val withoutRepeat = REPEAT_SUFFIX_REGEX.replace(clean, "").trim()
+        val normalized = TRAILING_BRACKET_TAG_REGEX.replace(withoutRepeat, "").trim()
+        return CLAIMING_PROGRESS_REGEX.matches(normalized)
+    }
+
     /**
      * Parses a `[Bazaar]` chat line into a typed [BazaarChatEvent], or returns null for non-`[Bazaar]` lines.
      */
     fun parse(rawMessage: String): BazaarChatEvent? {
         val clean = TextSanitizer.vanillaChatText(rawMessage).trim()
         if (!clean.startsWith("[Bazaar]", ignoreCase = true)) return null
-        val normalized = REPEAT_SUFFIX_REGEX.replace(clean, "").trim()
+        val withoutRepeat = REPEAT_SUFFIX_REGEX.replace(clean, "").trim()
+        val normalized = TRAILING_BRACKET_TAG_REGEX.replace(withoutRepeat, "").trim()
 
+        if (NOTHING_TO_CLAIM_REGEX.matches(normalized)) {
+            return BazaarChatEvent.ClaimError(normalized, nothingToClaim = true)
+        }
+        if (ERROR_CLAIMING_ORDER_REGEX.matches(normalized)) {
+            return BazaarChatEvent.ClaimError(normalized, nothingToClaim = false)
+        }
+        MAX_ORDERS_REACHED_REGEX.matchEntire(normalized)?.let { m ->
+            val limit = m.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return BazaarChatEvent.Unrecognized(normalized)
+            return BazaarChatEvent.MaxOrdersReached(limit)
+        }
         if (IGNORED_PROGRESS_AND_INSTANT_REGEX.matches(normalized)) {
             return BazaarChatEvent.Ignored
         }
