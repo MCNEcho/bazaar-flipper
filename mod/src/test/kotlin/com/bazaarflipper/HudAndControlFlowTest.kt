@@ -184,6 +184,48 @@ class HudAndControlFlowTest {
                 }
             }
         }
+
+        // Claude PR #77 P0 regression: two intentionally overlapping boxes on a full-size 1920x1080
+        // viewport MUST stay at scale 1.0 and keep their exact positions without shrinking or moving!
+        val intentionalOverlap = listOf(
+            HudBoxMeasure(HudAnchor.TOP_LEFT, 40, 40, baseWidth = 220, baseHeight = 90, userScale = 1.0),
+            HudBoxMeasure(HudAnchor.TOP_LEFT, 100, 70, baseWidth = 200, baseHeight = 80, userScale = 1.0),
+        )
+        val fullRes = HudLayoutMath.resolveResponsiveLayout(intentionalOverlap, 1920, 1080, autoResize = true)
+        assertEquals(1.0, fullRes[0].autoScale, 1e-6)
+        assertEquals(1.0, fullRes[1].autoScale, 1e-6)
+        assertEquals(40, fullRes[0].rect.x)
+        assertEquals(40, fullRes[0].rect.y)
+        assertEquals(100, fullRes[1].rect.x)
+        assertEquals(70, fullRes[1].rect.y)
+
+        // Claude PR #77 P1 regression: converting all boxes of bundle #1's legacy layout to 960x540
+        // and dropping Session Profit at (700, 100) draws it at (700, 100) with zero jump!
+        val initial960 = HudLayoutMath.resolveResponsiveLayout(legacyDraggedLeftStack, 960, 540, autoResize = true)
+        val normalized960 = legacyDraggedLeftStack.mapIndexed { idx, b ->
+            val r = initial960[idx].rect
+            val (targetX, targetY) = if (idx == 2) 700 to 100 else r.x to r.y
+            val anchor = HudLayoutMath.nearestAnchor(targetX, targetY, r.width, r.height, 960, 540)
+            val (ox, oy) = HudLayoutMath.offsetFromPosition(anchor, targetX, targetY, r.width, r.height, 960, 540)
+            b.copy(
+                anchor = anchor,
+                offsetX = HudLayoutMath.unscaleOffset(ox, initial960[idx].autoScale),
+                offsetY = HudLayoutMath.unscaleOffset(oy, initial960[idx].autoScale),
+            )
+        }
+        val afterDrop960 = HudLayoutMath.resolveResponsiveLayout(normalized960, 960, 540, autoResize = true, refScreenW = 960, refScreenH = 540)
+        assertEquals(700, afterDrop960[2].rect.x)
+        assertEquals(100, afterDrop960[2].rect.y)
+
+        // Claude PR #77 P1 regression: hidden boxes do NOT shrink visible boxes' autoScale.
+        val oneVisibleThreeHidden = listOf(
+            HudBoxMeasure(HudAnchor.TOP_LEFT, 8, 8, baseWidth = 220, baseHeight = 80, userScale = 1.0, visible = true),
+            HudBoxMeasure(HudAnchor.TOP_RIGHT, -8, 8, baseWidth = 260, baseHeight = 140, userScale = 2.0, visible = false),
+            HudBoxMeasure(HudAnchor.BOTTOM_LEFT, 8, -8, baseWidth = 260, baseHeight = 140, userScale = 2.0, visible = false),
+            HudBoxMeasure(HudAnchor.BOTTOM_RIGHT, -8, -8, baseWidth = 260, baseHeight = 140, userScale = 2.0, visible = false),
+        )
+        val scaleWithHidden = HudLayoutMath.computeAutoScale(oneVisibleThreeHidden, 640, 360, enabled = true)
+        assertEquals(1.0, scaleWithHidden, 1e-6, "Hidden boxes must not shrink visible boxes' autoScale")
     }
 
     @Test

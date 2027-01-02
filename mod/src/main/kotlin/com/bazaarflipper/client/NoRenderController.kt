@@ -92,7 +92,7 @@ class NoRenderStateMachine {
         adapter: VideoOptionsAdapter?,
         automationPaused: Boolean = false,
     ) {
-        val isAutoEligible = automationMode == AutomationMode.AUTO_FLIP || automationMode == AutomationMode.SELL_THEM_OFF
+        val isAutoEligible = isAutoEligibleMode(automationMode)
         clientRunning = isAutoEligible && !automationPaused
         if (!isAutoEligible) {
             autoEnabled = false
@@ -178,6 +178,12 @@ class NoRenderStateMachine {
         const val MIN_RENDER_DISTANCE = 2
         const val MIN_SIMULATION_DISTANCE = 5
         const val MIN_ENTITY_DISTANCE_SCALING = 0.5
+
+        fun isAutoEligibleMode(mode: AutomationMode): Boolean =
+            mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF
+
+        fun isClientRunningForNoRender(mode: AutomationMode, paused: Boolean): Boolean =
+            isAutoEligibleMode(mode) && !paused
 
         fun normalizeFpsCap(rawFps: Int): Int =
             ((rawFps.coerceIn(10, 30) / 10) * 10).coerceIn(10, 30)

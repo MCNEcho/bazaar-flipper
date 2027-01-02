@@ -96,6 +96,7 @@ object FlipHudOverlay {
         palette: ThemePalette,
         includeHidden: Boolean = false,
         samplePreview: Boolean = false,
+        allowDeOverlap: Boolean = true,
     ): List<HudBoxRenderData> {
         val drafts = ArrayList<DraftBox>(4)
         for (id in HudBoxId.entries) {
@@ -125,6 +126,7 @@ object FlipHudOverlay {
                 baseWidth = d.baseWidth,
                 baseHeight = d.baseHeight,
                 userScale = d.config.scale,
+                visible = d.config.visible,
             )
         }
         val resolvedLayouts = HudLayoutMath.resolveResponsiveLayout(
@@ -134,6 +136,7 @@ object FlipHudOverlay {
             autoResize = layout.autoResize,
             refScreenW = layout.refScreenWidth,
             refScreenH = layout.refScreenHeight,
+            allowDeOverlap = allowDeOverlap,
         )
 
         val result = ArrayList<HudBoxRenderData>(drafts.size)

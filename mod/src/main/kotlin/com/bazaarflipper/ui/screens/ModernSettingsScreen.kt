@@ -790,7 +790,10 @@ class ModernSettingsScreen(
             cursorY += 26
 
             val noRenderActive = NoRenderController.isRequested()
-            val noRenderRunning = BazaarClientController.automation.isRunning() && !BazaarClientController.isPaused()
+            val noRenderRunning = com.bazaarflipper.client.NoRenderStateMachine.isClientRunningForNoRender(
+                BazaarClientController.automation.mode,
+                BazaarClientController.isPaused(),
+            )
             val noRenderLabel = when {
                 !noRenderActive -> "No-Render AFK: OFF"
                 noRenderRunning -> "No-Render AFK: ON"

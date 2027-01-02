@@ -35,6 +35,8 @@ class DropdownWidget<T>(
         private set
 
     private var highlightedIndex: Int = options.indexOf(selected).coerceAtLeast(0)
+    private var lastHoverMouseX: Int = Int.MIN_VALUE
+    private var lastHoverMouseY: Int = Int.MIN_VALUE
     private val optionHeight = 16
     private val maxVisibleOptions = 8
 
@@ -104,6 +106,9 @@ class DropdownWidget<T>(
         McGuiCompat.drawRoundedOutline(graphics, x, menuY, width, menuH, p.border, ctx.cornerStyle)
 
         val visibleCount = visibleOptionCount()
+        val mouseMoved = mouseX != lastHoverMouseX || mouseY != lastHoverMouseY
+        lastHoverMouseX = mouseX
+        lastHoverMouseY = mouseY
         McGuiCompat.withScissor(graphics, x + 1, menuY + 1, x + width - 1, menuY + menuH - 1) {
             for (row in 0 until visibleCount) {
                 val idx = scrollOffset + row
@@ -111,7 +116,7 @@ class DropdownWidget<T>(
                 val opt = options[idx]
                 val oy = menuY + row * optionHeight
                 val rowHover = mouseX >= x && mouseX < x + width && mouseY >= oy && mouseY < oy + optionHeight
-                if (rowHover) highlightedIndex = idx
+                if (rowHover && mouseMoved) highlightedIndex = idx
 
                 val isSelected = opt == selected
                 when {

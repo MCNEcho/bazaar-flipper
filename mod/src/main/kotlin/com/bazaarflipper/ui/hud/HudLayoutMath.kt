@@ -36,6 +36,7 @@ data class HudBoxMeasure(
     val baseWidth: Int,
     val baseHeight: Int,
     val userScale: Double = 1.0,
+    val visible: Boolean = true,
 )
 
 data class ResolvedHudBoxLayout(
@@ -209,8 +210,10 @@ object HudLayoutMath {
     ): Double {
         if (!enabled || boxes.isEmpty() || screenW <= 0 || screenH <= 0) return 1.0
 
-        val (inferredW, inferredH) = inferReferenceViewport(boxes, screenW, screenH, refScreenW, refScreenH)
+        val activeBoxes = boxes.filter { it.visible }.ifEmpty { boxes }
+        val (inferredW, inferredH) = inferReferenceViewport(activeBoxes, screenW, screenH, refScreenW, refScreenH)
         val useProportionalRef = inferredW > screenW || inferredH > screenH
+        val isShrunkViewport = useProportionalRef || screenW < REF_SCREEN_WIDTH || screenH < REF_SCREEN_HEIGHT
 
         var scale = minOf(
             1.0,
@@ -220,7 +223,7 @@ object HudLayoutMath {
 
         val cellMaxW = Array(3) { IntArray(3) }
         val cellMaxH = Array(3) { IntArray(3) }
-        for (box in boxes) {
+        for (box in activeBoxes) {
             val (uw, uh) = scaledSize(box.baseWidth, box.baseHeight, box.userScale)
             val r = anchorRow(box.anchor)
             val c = anchorCol(box.anchor)
@@ -250,15 +253,19 @@ object HudLayoutMath {
 
         scale = scale.coerceIn(MIN_AUTO_SCALE, 1.0)
 
-        // Final collision guard: if any two boxes still intersect (e.g. tall custom panels,
-        // large user scales, or stacked custom layouts on a shrunk window), nudge scale down.
-        if (boxes.size >= 2) {
+        // Collision guard runs ONLY on genuinely shrunk viewports so intentional box overlaps on a
+        // full-size screen never shrink the whole HUD. If shrinking still cannot separate the boxes,
+        // keep preGuardScale instead of crushing everything to MIN_AUTO_SCALE.
+        if (isShrunkViewport && activeBoxes.size >= 2) {
+            val preGuardScale = scale
+            var candidate = scale
+            var resolvedCollision = false
             repeat(10) {
-                val rects = boxes.map { b ->
-                    val eff = (b.userScale.coerceIn(MIN_USER_SCALE, MAX_USER_SCALE) * scale)
+                val rects = activeBoxes.map { b ->
+                    val eff = (b.userScale.coerceIn(MIN_USER_SCALE, MAX_USER_SCALE) * candidate)
                         .coerceIn(MIN_AUTO_SCALE, MAX_USER_SCALE)
                     val (w, h) = scaledSize(b.baseWidth, b.baseHeight, eff, minScale = MIN_AUTO_SCALE)
-                    val (rx, ry) = resolveBoxOrigin(b, w, h, screenW, screenH, scale, useProportionalRef, inferredW, inferredH)
+                    val (rx, ry) = resolveBoxOrigin(b, w, h, screenW, screenH, candidate, useProportionalRef, inferredW, inferredH)
                     HudRect(rx, ry, w, h)
                 }
                 var hasCollision = false
@@ -270,8 +277,15 @@ object HudLayoutMath {
                         }
                     }
                 }
-                if (!hasCollision || scale <= MIN_AUTO_SCALE) return scale
-                scale = (scale * 0.90).coerceAtLeast(MIN_AUTO_SCALE)
+                if (!hasCollision) {
+                    resolvedCollision = true
+                    return candidate
+                }
+                if (candidate <= MIN_AUTO_SCALE) return@repeat
+                candidate = (candidate * 0.90).coerceAtLeast(MIN_AUTO_SCALE)
+            }
+            if (!resolvedCollision) {
+                return preGuardScale
             }
         }
 
@@ -281,7 +295,7 @@ object HudLayoutMath {
     /**
      * Resolves all visible HUD boxes with responsive scaling, proportional remapping for layouts
      * authored on larger screens (including legacy huge cross-screen offsets), and a final
-     * anti-clump de-overlap pass so panels never stack on top of each other when shrunk.
+     * anti-clump de-overlap pass on shrunk viewports so panels never stack onto (0, 0).
      */
     fun resolveResponsiveLayout(
         boxes: List<HudBoxMeasure>,
@@ -290,10 +304,13 @@ object HudLayoutMath {
         autoResize: Boolean = true,
         refScreenW: Int = 0,
         refScreenH: Int = 0,
+        allowDeOverlap: Boolean = true,
     ): List<ResolvedHudBoxLayout> {
         if (boxes.isEmpty()) return emptyList()
-        val (inferredW, inferredH) = inferReferenceViewport(boxes, screenW, screenH, refScreenW, refScreenH)
+        val activeBoxes = boxes.filter { it.visible }.ifEmpty { boxes }
+        val (inferredW, inferredH) = inferReferenceViewport(activeBoxes, screenW, screenH, refScreenW, refScreenH)
         val useProportionalRef = autoResize && (inferredW > screenW || inferredH > screenH)
+        val isShrunkViewport = useProportionalRef || screenW < REF_SCREEN_WIDTH || screenH < REF_SCREEN_HEIGHT
         val autoScale = computeAutoScale(
             boxes = boxes,
             screenW = screenW,
@@ -317,12 +334,13 @@ object HudLayoutMath {
             resolved.add(ResolvedHudBoxLayout(HudRect(rx, ry, w, h), effectiveScale = eff, autoScale = autoScale))
         }
 
-        if (!autoResize || resolved.size < 2) return resolved
+        if (!autoResize || !allowDeOverlap || !isShrunkViewport || resolved.size < 2) return resolved
 
-        // Anti-clump de-overlap pass: process boxes top-to-bottom, left-to-right so stacked layouts
-        // preserve their visual ordering while never piling onto (0, 0).
-        val order = resolved.indices.sortedWith(compareBy<Int> { resolved[it].rect.y }.thenBy { resolved[it].rect.x })
-        val placed = ArrayList<HudRect>(resolved.size)
+        // Anti-clump de-overlap pass runs only on visible boxes on shrunk viewports so intentional
+        // placement on full-size windows (or hidden boxes in the editor) are never pushed around.
+        val visibleIndices = boxes.indices.filter { boxes[it].visible }
+        val order = visibleIndices.sortedWith(compareBy<Int> { resolved[it].rect.y }.thenBy { resolved[it].rect.x })
+        val placed = ArrayList<HudRect>(visibleIndices.size)
         val gap = if (autoScale < 0.7) 2 else 4
         for (idx in order) {
             val cur = resolved[idx]

@@ -620,7 +620,7 @@ object BazaarClientController {
     }
 
     private fun noRenderStatusFeedback(enabled: Boolean): String {
-        val activeNow = automation.isRunning() && !automation.isPaused()
+        val activeNow = NoRenderStateMachine.isClientRunningForNoRender(automation.mode, automation.isPaused())
         return when {
             !enabled -> "[BazaarFlipper] No-Render AFK mode disabled."
             activeNow -> "[BazaarFlipper] No-Render AFK mode enabled."
