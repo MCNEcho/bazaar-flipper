@@ -3,8 +3,17 @@
     {
       "version": "0.4.1",
       "date": "2027-01-02",
-      "title": "3x Fresher Hypixel Bazaar API Polling & Poller Hardening (Beta)",
+      "title": "3x Fresher Bazaar API, 33 Themes, Custom Image Themes, Flashbang & Fonts (Beta)",
       "sections": [
+        {
+          "heading": "New Features",
+          "items": [
+            "17 New Built-In Themes (33 total, all WCAG AA 4.5:1 verified) (#108, #110): Skyblock Realms (Dwarven Mines, Crimson Isle, The End, The Garden, Catacombs, The Rift), Dev & Aesthetic Darks (Tokyo Night, Gruvbox Dark, Monokai Pro, Everforest, Synthwave 84, Ayu Dark), Soft & Light variations (Sakura Blossom, Catppuccin Latte, Matcha Cream, Frost Light), plus the Flashbang prank theme.",
+            "Custom Image Themes (#108): drop PNG/JPG/BMP/GIF images into config/bazaar_flipper/themes/images/ (via Open Images Folder), pick Cover/Contain/Stretch/Tile fit and dimming tint, toggle independently for Screens, No-Render Backdrop, and HUD Panels, and click Auto-Match Colors to generate a WCAG-AA palette matching your image.",
+            "Flashbang 2s Prank Setting (#110): clicking the Flashbang theme (or any theme while 'Flashbang on Theme Click (2s)' is enabled) turns the full screen pure white for 2 seconds (dismissible with Esc, disabled by Reduce Motion).",
+            "Custom Client Font / Typeface Selector (#110): switch Bazaar Flipper's UI typeface between built-in Minecraft fonts (Default, Uniform Clean, Galactic, Illager Runes) or custom .ttf/.otf files dropped into config/bazaar_flipper/themes/fonts/."
+          ]
+        },
         {
           "heading": "Bug Fixes",
           "items": [
