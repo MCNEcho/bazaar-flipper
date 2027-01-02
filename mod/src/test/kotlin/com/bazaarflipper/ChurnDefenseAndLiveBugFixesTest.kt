@@ -637,36 +637,40 @@ class ChurnDefenseAndLiveBugFixesTest {
     }
 
     @Test
-    fun `7 Live zero-fill BUY quarantine and low-fill SELL churn quarantine suppress BUY entry for 25m`() {
+    fun `7 Live zero-fill BUY quarantine and low-fill SELL churn quarantine suppress BUY entry for base quarantine duration`() {
         var nowMs = 1_000L
         val tracker = BazaarOrderTracker(clockMs = { nowMs })
 
-        // (a) 2 zero-fill BUY outbids -> quarantines Booster Cookie for 25 minutes!
+        // (a) 3 zero-fill BUY outbids -> quarantines Booster Cookie for 10 minutes!
         val q1 = tracker.recordCancelled("BUY", "Booster Cookie", 30L, nowMs, CancelDecision.OUTBID, filledQuantity = 0, orderedQuantity = 2)
         assertNull(q1)
         nowMs += 60_000L
         val q2 = tracker.recordCancelled("BUY", "Booster Cookie", 30L, nowMs, CancelDecision.OUTBID, filledQuantity = 0, orderedQuantity = 2)
-        assertNotNull(q2)
-        assertTrue(q2!!.contains("Quarantined", ignoreCase = true))
-        assertTrue(tracker.isEntrySuppressed("BUY", "Booster Cookie", nowMs + 20 * 60_000L))
-        assertFalse(tracker.isEntrySuppressed("BUY", "Booster Cookie", nowMs + 26 * 60_000L))
+        assertNull(q2)
+        nowMs += 60_000L
+        val q3 = tracker.recordCancelled("BUY", "Booster Cookie", 30L, nowMs, CancelDecision.OUTBID, filledQuantity = 0, orderedQuantity = 2)
+        assertNotNull(q3)
+        assertTrue(q3!!.contains("Quarantined", ignoreCase = true))
+        val baseQuarantineMs = BazaarOrderTracker.SLOT_HOG_QUARANTINE_SEC * 1_000L
+        assertTrue(tracker.isEntrySuppressed("BUY", "Booster Cookie", nowMs + baseQuarantineMs - 60_000L))
+        assertFalse(tracker.isEntrySuppressed("BUY", "Booster Cookie", nowMs + baseQuarantineMs + 60_000L))
         assertEquals(0.15, tracker.sessionItemScoreMultipliers(nowMs + 60_000L)["BOOSTER_COOKIE"]!!, 0.001)
 
         // Finding 7: After quarantine expires, zero-fill counter resets so a single later outbid does NOT re-quarantine!
-        val afterQuarantine = nowMs + 26 * 60_000L
+        val afterQuarantine = nowMs + baseQuarantineMs + 60_000L
         assertNull(
             tracker.recordCancelled("BUY", "Booster Cookie", 30L, afterQuarantine, CancelDecision.OUTBID, filledQuantity = 0, orderedQuantity = 2),
             "Expired quarantine must reset zero-fill counter instead of re-quarantining on 1st cancel",
         )
 
-        // (b) 3 SELL outbids with <25% filled -> quarantines Null Ovoid BUY re-entry for 25 minutes (SELL still allowed!)
+        // (b) 3 SELL outbids with <25% filled -> quarantines Null Ovoid BUY re-entry for base duration (SELL still allowed!)
         assertNull(tracker.recordCancelled("SELL", "Null Ovoid", 30L, nowMs, CancelDecision.OUTBID, filledQuantity = 1, orderedQuantity = 25))
         assertNull(tracker.recordCancelled("SELL", "Null Ovoid", 30L, nowMs + 10_000L, CancelDecision.OUTBID, filledQuantity = 1, orderedQuantity = 25))
         val sellQuarantine = tracker.recordCancelled("SELL", "Null Ovoid", 30L, nowMs + 20_000L, CancelDecision.OUTBID, filledQuantity = 1, orderedQuantity = 25)
         assertNotNull(sellQuarantine)
         assertTrue(sellQuarantine!!.contains("SELL outbids", ignoreCase = true))
-        assertTrue(tracker.isEntrySuppressed("BUY", "Null Ovoid", nowMs + 20 * 60_000L))
-        assertFalse(tracker.isEntrySuppressed("SELL", "Null Ovoid", nowMs + 20 * 60_000L))
+        assertTrue(tracker.isEntrySuppressed("BUY", "Null Ovoid", nowMs + baseQuarantineMs - 60_000L))
+        assertFalse(tracker.isEntrySuppressed("SELL", "Null Ovoid", nowMs + baseQuarantineMs - 60_000L))
     }
 
     @Test

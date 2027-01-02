@@ -168,7 +168,9 @@ class V030Phase4AnalyticsQuarantineAndHudTest {
         var nowMs = 100_000L
         val tracker = BazaarOrderTracker(clockMs = { nowMs })
 
-        // Two zero-fill BUY outbid cancels trigger 25-minute quarantine.
+        // Three zero-fill BUY outbid cancels trigger base quarantine.
+        tracker.recordCancelled("BUY", "Null Ovoid", 30L, nowMs, CancelDecision.OUTBID, filledQuantity = 0, orderedQuantity = 20)
+        nowMs += 60_000L
         tracker.recordCancelled("BUY", "Null Ovoid", 30L, nowMs, CancelDecision.OUTBID, filledQuantity = 0, orderedQuantity = 20)
         nowMs += 60_000L
         val reason = tracker.recordCancelled("BUY", "Null Ovoid", 30L, nowMs, CancelDecision.OUTBID, filledQuantity = 0, orderedQuantity = 20)

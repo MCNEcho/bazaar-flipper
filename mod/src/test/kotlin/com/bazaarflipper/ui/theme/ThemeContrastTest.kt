@@ -1,21 +1,30 @@
 package com.bazaarflipper.ui.theme
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.nio.charset.StandardCharsets
 
 class ThemeContrastTest {
     @Test
-    fun `all 8 built-in themes are read-only, unique, valid alpha, and pass WCAG AA 4_5 contrast`() {
-        assertEquals(8, BuiltInThemes.ALL.size)
-        assertEquals(8, BuiltInThemes.ALL.map { it.id }.toSet().size)
+    fun `all 16 built-in themes are read-only, unique, localized, valid alpha, and pass WCAG AA 4_5 contrast`() {
+        assertEquals(16, BuiltInThemes.ALL.size)
+        assertEquals(16, BuiltInThemes.ALL.map { it.id }.toSet().size)
+
+        val stream = javaClass.classLoader.getResourceAsStream("assets/bazaar_flipper/lang/en_us.json")
+        assertNotNull(stream, "Missing en_us.json")
+        val langKeys = Json.parseToJsonElement(stream!!.use { it.readBytes().toString(StandardCharsets.UTF_8) }).jsonObject.keys
 
         for (theme in BuiltInThemes.ALL) {
             assertTrue(theme.builtIn, "${theme.id} should be builtIn")
+            assertTrue("bazaar_flipper.theme.${theme.id}" in langKeys, "Missing lang key for theme ${theme.id}")
             assertTrue(ColorMath.alpha(theme.background) >= 0xD0, "${theme.id} background alpha too low")
             assertTrue(ColorMath.alpha(theme.surface) >= 0xD0, "${theme.id} surface alpha too low")
             assertEquals(0xFF, ColorMath.alpha(theme.primaryText), "${theme.id} primaryText must be opaque")

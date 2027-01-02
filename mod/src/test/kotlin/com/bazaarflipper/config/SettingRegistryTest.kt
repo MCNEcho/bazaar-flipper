@@ -90,6 +90,7 @@ class SettingRegistryTest {
             "orders.actionDelayMs",
             "hud.enabled",
             "hud.hideWhenIdle",
+            "hud.autoResize",
             "hud.showProfitSparkline",
             "hud.topFlips.offsetX",
             "hud.topFlips.offsetY",

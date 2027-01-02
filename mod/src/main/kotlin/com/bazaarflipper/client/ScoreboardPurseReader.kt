@@ -21,6 +21,11 @@ object ScoreboardPurseReader {
         return null
     }
 
+    fun hasSidebarObjective(client: Minecraft): Boolean {
+        val sb = client.level?.scoreboard ?: return false
+        return sb.getDisplayObjective(DisplaySlot.SIDEBAR) != null
+    }
+
     fun readLivePurse(client: Minecraft): Double? {
         val sb = client.level?.scoreboard ?: return null
         val obj = sb.getDisplayObjective(DisplaySlot.SIDEBAR) ?: return null
