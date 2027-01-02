@@ -291,7 +291,6 @@ object BazaarClientController {
                     transferPauseStartedAtMs = 0L
                     val msg = "Auto-recovery scheduled in ${act.waitSeconds}s (attempt ${act.attempt}/${act.maxRetries}) after: ${act.reason}"
                     ModTelemetry.info("recovery", msg)
-                    pendingChatAlerts.add(msg)
                     discordWebhook.notifyAutoRecovery("Scheduled", msg, isError = false)
                 }
                 is RecoveryAction.GiveUp -> {
@@ -331,7 +330,6 @@ object BazaarClientController {
                     transferPauseStartedAtMs = 0L
                     val msg = "Bazaar lobby too laggy — warping /warp home -> /hub in ${act.waitSeconds}s (attempt ${act.attempt}/${act.maxRetries})"
                     ModTelemetry.warn("recovery", msg)
-                    pendingChatAlerts.add(msg)
                     discordWebhook.notifyAutoRecovery("Lag Lobby-Hop", msg, isError = false)
                 }
                 is RecoveryAction.GiveUp -> {
@@ -383,7 +381,6 @@ object BazaarClientController {
                     pendingCloseScreenForLagHop = true
                     val msg = "Bazaar menu unresponsive ($reason) — warping /warp home -> /hub in ${act.waitSeconds}s (attempt ${act.attempt}/${act.maxRetries})"
                     ModTelemetry.warn("recovery", msg)
-                    pendingChatAlerts.add(msg)
                     discordWebhook.notifyAutoRecovery("Frozen Lobby Recovery", msg, isError = false)
                     true
                 }
@@ -446,7 +443,9 @@ object BazaarClientController {
                 "WARN", "ERROR" -> ModTelemetry.warn("auto", msg)
                 else -> ModTelemetry.info("auto", msg)
             }
-            Minecraft.getInstance().player?.sendSystemMessage(Component.literal("[BazaarFlipper] $msg"))
+            if (shouldEmitEngineNotificationInChat(level)) {
+                Minecraft.getInstance().player?.sendSystemMessage(Component.literal("[BazaarFlipper] $msg"))
+            }
         },
         onDiagnosticLog = { level, msg ->
             when (level) {
@@ -542,7 +541,6 @@ object BazaarClientController {
             automation.markUserPaused("Auto-recovery cancelled by user")
             val msg = "Auto-recovery cancelled (flipping remains paused; press P again to resume)."
             ModTelemetry.info("recovery", msg)
-            client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] $msg"))
             return
         }
         val nowPaused = automation.togglePause()
@@ -554,7 +552,6 @@ object BazaarClientController {
         val msg = if (nowPaused) "Flipping paused (orders kept open)." else "Flipping resumed."
         if (nowPaused) profitLedger.onAutoFlipStopped() else profitLedger.onAutoFlipStarted()
         ModTelemetry.info("auto", msg)
-        client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] $msg"))
     }
 
     fun emergencyStopFromAnyScreen(client: Minecraft) {
@@ -628,9 +625,7 @@ object BazaarClientController {
             autoEnableSetting = cfg.autoNoRenderWhileFlipping,
             fpsCap = cfg.noRenderFpsCap,
         )
-        client.player?.sendSystemMessage(
-            Component.literal("[BazaarFlipper] No-Render AFK mode ${if (enabled) "enabled" else "disabled"}."),
-        )
+        ModTelemetry.info("norender", "No-Render AFK mode ${if (enabled) "enabled" else "disabled"}")
         return enabled
     }
 
@@ -645,9 +640,7 @@ object BazaarClientController {
             autoEnableSetting = cfg.autoNoRenderWhileFlipping,
             fpsCap = cfg.noRenderFpsCap,
         )
-        client?.player?.sendSystemMessage(
-            Component.literal("[BazaarFlipper] No-Render AFK mode ${if (next) "enabled" else "disabled"}."),
-        )
+        ModTelemetry.info("norender", "No-Render AFK mode ${if (next) "enabled" else "disabled"}")
         return next
     }
 
@@ -810,12 +803,6 @@ object BazaarClientController {
             profitLedger.onAutoFlipStopped()
             automation.startSellThemOff(ignoreStopLoss = ignoreStopLoss)
             ModTelemetry.info("auto", "Started finish-selling unwind flow from UI (force=$ignoreStopLoss)")
-            runCatching { Minecraft.getInstance() }.getOrNull()?.player?.sendSystemMessage(
-                Component.literal(
-                    if (ignoreStopLoss) "[BazaarFlipper] Force Finish Selling started (stop-loss bypassed): unlisting BUYs and finishing all SELLs to purse."
-                    else "[BazaarFlipper] Finish Selling started: unlisting BUY orders and finishing SELL offers until all coins return to purse.",
-                ),
-            )
         }
     }
 
@@ -1126,7 +1113,6 @@ object BazaarClientController {
                 if (stateChanged) {
                     anyNewAlert = true
                     ModTelemetry.warn("outbid", msg)
-                    pendingChatAlerts.add(msg)
                 } else {
                     ModTelemetry.debug("outbid", msg)
                 }
@@ -2004,10 +1990,7 @@ object BazaarClientController {
     }
 
     fun resetSessionProfitFromUi() {
-        val msg = resetSessionProfit()
-        runCatching { Minecraft.getInstance() }.getOrNull()?.player?.sendSystemMessage(
-            Component.literal("[BazaarFlipper] $msg"),
-        )
+        resetSessionProfit()
     }
 
     private fun cmdProfitReset(source: FabricClientCommandSource): Int {
@@ -2202,18 +2185,17 @@ object BazaarClientController {
             val aborted = automation.stop("Flipping paused (key G)")
             saveLedgerQuietly()
             ModTelemetry.info("auto", aborted.reason)
-            client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] ${aborted.reason}"))
         } else {
             requireRiskAgreementOrPrompt("Auto-Flip") {
                 markQuickSetupShownIfNeeded()
                 beginAutoFlipRun(runMaxMinutesOverride = null)
                 ModTelemetry.info("auto", "Started diversified auto-flip loop (key G)")
-                client.player?.sendSystemMessage(
-                    Component.literal("[BazaarFlipper] Auto-flip started (key G). Press G/K to stop."),
-                )
             }
         }
     }
+
+    internal fun shouldEmitEngineNotificationInChat(level: String): Boolean =
+        level.equals("ALERT", ignoreCase = true)
 
     private fun toggleHud(): Boolean {
         val cur = BazaarFlipperClient.appConfig
@@ -2237,9 +2219,7 @@ object BazaarClientController {
     private fun onEndTick(client: Minecraft) {
         while (toggleHudKey.consumeClick()) {
             val enabled = toggleHud()
-            client.player?.sendSystemMessage(
-                Component.literal("[BazaarFlipper] ${formatHudToggleFeedback(enabled)}")
-            )
+            ModTelemetry.info("ui", formatHudToggleFeedback(enabled))
         }
         while (emergencyStopKey.consumeClick()) {
             autoRecovery.reset(clearAttempts = true)
@@ -2322,7 +2302,7 @@ object BazaarClientController {
                     reducedMotion = appCfg.appearance.reduceMotion,
                     onCommit = { updatedHud ->
                         BazaarFlipperClient.commitAppConfig(BazaarFlipperClient.appConfig.copy(hud = updatedHud))
-                        client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] HUD layout saved."))
+                        ModTelemetry.info("ui", "HUD layout saved.")
                     },
                 )
             )
@@ -2358,7 +2338,6 @@ object BazaarClientController {
                             "config",
                             "Saved & applied settings (schema=${preserved.schemaVersion}, theme=${preserved.appearance.themeId}, src=${preserved.dataSource.marketSourceMode}, nav=${preserved.orders.bazaarNavigationMode})",
                         )
-                        client.player?.sendSystemMessage(Component.literal("[BazaarFlipper] Settings saved & applied."))
                     },
                     onRevert = { original ->
                         val live = BazaarFlipperClient.appConfig
@@ -2435,16 +2414,13 @@ object BazaarClientController {
 
         BazaarFlipperClient.consumePendingConfigNotice()?.let { notice ->
             ModTelemetry.info("config", notice)
-            player.sendSystemMessage(Component.literal("[BazaarFlipper] $notice"))
         }
         updateChecker.consumePendingNotice()?.let { notice ->
-            player.sendSystemMessage(Component.literal(notice))
+            ModTelemetry.info("update", notice)
         }
         if (!welcomeHintShownThisSession && !BazaarFlipperClient.appConfig.general.quickSetupShown) {
             welcomeHintShownThisSession = true
-            player.sendSystemMessage(
-                Component.literal("[BazaarFlipper] Quick Setup: press [B] to pick your Profit Preset, Tax Tier & Flip Speed, then press [G] to start!"),
-            )
+            ModTelemetry.info("ui", "Quick Setup available: press [B] for settings, [G] to start.")
         }
         if (!changelogHintShownThisSession &&
             ChangelogCatalog.shouldShowUpgradeChatNotice(BazaarFlipperClient.appConfig, BazaarFlipperClient.modVersion)
@@ -2453,11 +2429,7 @@ object BazaarClientController {
             BazaarFlipperClient.persistMetadataUpdate {
                 ChangelogCatalog.markNotified(it, BazaarFlipperClient.modVersion)
             }
-            player.sendSystemMessage(
-                Component.literal(
-                    "[BazaarFlipper] Updated to v${BazaarFlipperClient.modVersion}! Run /bzflip changelog or open Settings -> About -> What's New.",
-                ),
-            )
+            ModTelemetry.info("ui", "Updated to v${BazaarFlipperClient.modVersion}")
         }
 
         if (pendingPauseAlertSound) {
@@ -2507,19 +2479,16 @@ object BazaarClientController {
             is RecoveryAction.Scheduled -> {
                 val msg = "Auto-recovery retry scheduled in ${recAction.waitSeconds}s (attempt ${recAction.attempt}/${recAction.maxRetries})"
                 ModTelemetry.info("recovery", msg)
-                player.sendSystemMessage(Component.literal("[BazaarFlipper] $msg"))
                 discordWebhook.notifyAutoRecovery("Retrying", msg, isError = false)
             }
             is RecoveryAction.SendCommand -> {
                 val cleanCmd = TextSanitizer.vanillaChatText(recAction.command)
                 ModTelemetry.info("recovery", "Command: /$cleanCmd (${recAction.reason})")
-                player.sendSystemMessage(Component.literal("[BazaarFlipper] ${recAction.reason}"))
                 player.connection.sendCommand(cleanCmd)
             }
             is RecoveryAction.ResumeFlipping -> {
                 transferPauseStartedAtMs = 0L
                 ModTelemetry.info("recovery", recAction.summary)
-                player.sendSystemMessage(Component.literal("[BazaarFlipper] ${recAction.summary}"))
                 discordWebhook.notifyAutoRecovery("Resumed", recAction.summary, isError = false)
                 if (automation.isRunning() && automation.isPaused()) {
                     automation.resumeFromRecovery()
@@ -2550,7 +2519,6 @@ object BazaarClientController {
             if (unwind != null) {
                 val msg = "Auto-unwind triggered: ${unwind.reason} — starting Finish Selling"
                 ModTelemetry.info("auto", msg)
-                player.sendSystemMessage(Component.literal("[BazaarFlipper] $msg"))
                 discordWebhook.notifyAutoUnwindTriggered(
                     reason = unwind.reason,
                     sessionProfitText = formatSignedCompact(profitSnap.sessionRealizedProfit),
@@ -2705,7 +2673,6 @@ object BazaarClientController {
             }
             is AutomationAction.Completed -> {
                 ModTelemetry.info("auto", "Completed: ${action.summary}")
-                player.sendSystemMessage(Component.literal("[BazaarFlipper] ${action.summary}"))
                 if (action.summary.startsWith(BazaarAutomationEngine.FINISH_SELLING_COMPLETE_PREFIX, ignoreCase = true) ||
                     action.summary.startsWith("Sell-off complete", ignoreCase = true)
                 ) {
