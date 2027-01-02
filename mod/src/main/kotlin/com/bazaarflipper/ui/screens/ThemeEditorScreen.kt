@@ -1,10 +1,12 @@
 package com.bazaarflipper.ui.screens
 
+import com.bazaarflipper.BazaarFlipperClient
 import com.bazaarflipper.ui.compat.CornerStyle
 import com.bazaarflipper.ui.compat.McGuiCompat
 import com.bazaarflipper.ui.compat.McScreenAdapter
 import com.bazaarflipper.ui.theme.ColorMath
 import com.bazaarflipper.ui.theme.ContrastChecker
+import com.bazaarflipper.ui.theme.FlashbangEffect
 import com.bazaarflipper.ui.theme.ThemeImageManager
 import com.bazaarflipper.ui.theme.ThemeManager
 import com.bazaarflipper.ui.theme.ThemePalette
@@ -370,7 +372,7 @@ class ThemeEditorScreen(
             cornerStyle = cornerStyle,
             reducedMotion = reducedMotion,
             deltaSeconds = deltaSec,
-            font = font,
+            font = McGuiCompat.activeFont(font),
         )
 
         val pad = if (panelRect.width < 420) 4 else 6
@@ -548,6 +550,8 @@ class ThemeEditorScreen(
         for (w in buttons) {
             w.render(graphics, ctx, mouseX, mouseY)
         }
+
+        FlashbangEffect.renderOverlay(graphics, width, height)
     }
 
     override fun onMouseClicked(mouseX: Double, mouseY: Double, button: Int, doubleClick: Boolean): Boolean {
@@ -566,6 +570,10 @@ class ThemeEditorScreen(
             val themes = themeManager.allThemes()
             if (idx in themes.indices) {
                 selectedThemeId = themes[idx].id
+                val app = BazaarFlipperClient.appConfig.appearance
+                if (FlashbangEffect.shouldTrigger(selectedThemeId, app.flashbangPrankEnabled, reducedMotion)) {
+                    FlashbangEffect.trigger()
+                }
                 onThemeSelected(selectedThemeId)
                 McGuiCompat.playClickSound()
                 rebuildUi()

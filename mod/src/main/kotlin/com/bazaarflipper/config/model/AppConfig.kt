@@ -264,6 +264,8 @@ data class AppearanceConfig(
     val roundedCorners: Boolean = true,
     val density: UiDensity = UiDensity.COZY,
     val reduceMotion: Boolean = false,
+    val fontId: String = "default",
+    val flashbangPrankEnabled: Boolean = false,
     val themeImageFile: String = "",
     val themeImageFit: ThemeImageFit = ThemeImageFit.COVER,
     val themeImageTintOpacity: Double = 0.55,
@@ -456,6 +458,10 @@ data class AppConfig(
         if (appearance.themeImageFile.isNotBlank() && sanitizedThemeImage.isEmpty()) {
             fixes.add("appearance.themeImageFile '${appearance.themeImageFile}' was invalid; cleared")
         }
+        val sanitizedFontId = com.bazaarflipper.ui.theme.ClientFontCatalog.sanitizeFontId(appearance.fontId)
+        if (appearance.fontId.isNotBlank() && !appearance.fontId.equals(sanitizedFontId, ignoreCase = true)) {
+            fixes.add("appearance.fontId '${appearance.fontId}' was invalid; reset to $sanitizedFontId")
+        }
         val fixedAppearance = appearance.copy(
             themeId = appearance.themeId.trim().ifEmpty {
                 fixes.add("appearance.themeId was blank; reset to dark")
@@ -463,6 +469,7 @@ data class AppConfig(
             },
             uiScale = clampDouble("appearance.uiScale", appearance.uiScale, 0.75, 2.0, 1.0),
             backgroundOpacity = clampDouble("appearance.backgroundOpacity", appearance.backgroundOpacity, 0.1, 1.0, 0.85),
+            fontId = sanitizedFontId,
             themeImageFile = sanitizedThemeImage,
             themeImageTintOpacity = clampDouble(
                 "appearance.themeImageTintOpacity",

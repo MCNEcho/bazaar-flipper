@@ -965,6 +965,37 @@ object BuiltInThemes {
         staleData = 0xFF92400E.toInt(),
     )
 
+    // Ultra-bright pure-white prank theme (triggers 2s Flashbang screen flash on select)
+    val FLASHBANG = ThemePalette(
+        id = "flashbang",
+        name = "Flashbang",
+        builtIn = true,
+        background = 0xFAFFFFFF.toInt(),
+        surface = 0xFCFFFFFF.toInt(),
+        raisedSurface = 0xFFF2F4F8.toInt(),
+        border = 0xFFAEB8C7.toInt(),
+        primaryText = 0xFF000000.toInt(),
+        mutedText = 0xFF3F4756.toInt(),
+        accent = 0xFF1D4ED8.toInt(),
+        textOnAccent = 0xFFFFFFFF.toInt(),
+        success = 0xFF047857.toInt(),
+        warning = 0xFFB45309.toInt(),
+        error = 0xFFB91C1C.toInt(),
+        info = 0xFF0369A1.toInt(),
+        focusOutline = 0xFF1D4ED8.toInt(),
+        series1 = 0xFF1D4ED8.toInt(),
+        series2 = 0xFF047857.toInt(),
+        series3 = 0xFFB45309.toInt(),
+        series4 = 0xFF6D28D9.toInt(),
+        series5 = 0xFFB91C1C.toInt(),
+        series6 = 0xFF0F766E.toInt(),
+        bazaarBuy = 0xFF0369A1.toInt(),
+        bazaarSell = 0xFFB45309.toInt(),
+        bazaarProfit = 0xFF047857.toInt(),
+        bazaarLoss = 0xFFB91C1C.toInt(),
+        staleData = 0xFF92400E.toInt(),
+    )
+
     val ALL: List<ThemePalette> = listOf(
         DARK,
         LIGHT,
@@ -998,6 +1029,7 @@ object BuiltInThemes {
         CATPPUCCIN_LATTE,
         MATCHA_CREAM,
         FROST_LIGHT,
+        FLASHBANG,
     )
 
     private val byIdMap: Map<String, ThemePalette> = ALL.associateBy { it.id }

@@ -14,9 +14,9 @@ import java.nio.charset.StandardCharsets
 
 class ThemeContrastTest {
     @Test
-    fun `all 32 built-in themes are read-only, unique, localized, valid alpha, and pass WCAG AA 4_5 contrast`() {
-        assertEquals(32, BuiltInThemes.ALL.size)
-        assertEquals(32, BuiltInThemes.ALL.map { it.id }.toSet().size)
+    fun `all 33 built-in themes are read-only, unique, localized, valid alpha, and pass WCAG AA 4_5 contrast`() {
+        assertEquals(33, BuiltInThemes.ALL.size)
+        assertEquals(33, BuiltInThemes.ALL.map { it.id }.toSet().size)
 
         val stream = javaClass.classLoader.getResourceAsStream("assets/bazaar_flipper/lang/en_us.json")
         assertNotNull(stream, "Missing en_us.json")

@@ -1005,9 +1005,19 @@ object SettingRegistry {
             group = "theme",
             type = SettingType.StringText(maxLength = 64),
             defaultValue = defaults.appearance.themeId,
-            keywords = listOf("theme", "color", "dark", "light", "palette"),
+            keywords = listOf("theme", "color", "dark", "light", "palette", "flashbang"),
             getter = { it.appearance.themeId },
             setter = { c, v -> c.copy(appearance = c.appearance.copy(themeId = v)) },
+        ),
+        spec(
+            id = "appearance.fontId",
+            category = SettingCategory.APPEARANCE,
+            group = "font",
+            type = SettingType.StringText(maxLength = 140),
+            defaultValue = defaults.appearance.fontId,
+            keywords = listOf("font", "typeface", "text", "ttf", "otf", "uniform", "galactic"),
+            getter = { it.appearance.fontId },
+            setter = { c, v -> c.copy(appearance = c.appearance.copy(fontId = v)) },
         ),
         spec(
             id = "appearance.themeImageFile",
@@ -1119,6 +1129,16 @@ object SettingRegistry {
             keywords = listOf("motion", "animation", "accessibility"),
             getter = { it.appearance.reduceMotion },
             setter = { c, v -> c.copy(appearance = c.appearance.copy(reduceMotion = v)) },
+        ),
+        spec(
+            id = "appearance.flashbangPrankEnabled",
+            category = SettingCategory.APPEARANCE,
+            group = "effects",
+            type = SettingType.BoolType,
+            defaultValue = defaults.appearance.flashbangPrankEnabled,
+            keywords = listOf("flashbang", "prank", "joke", "white", "flash", "theme"),
+            getter = { it.appearance.flashbangPrankEnabled },
+            setter = { c, v -> c.copy(appearance = c.appearance.copy(flashbangPrankEnabled = v)) },
         ),
 
         // --- KEYBINDS (all 6 wired mod keybindings) ---

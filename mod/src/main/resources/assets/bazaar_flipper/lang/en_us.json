@@ -39,6 +39,7 @@
   "bazaar_flipper.theme.catppuccin_latte": "Catppuccin Latte",
   "bazaar_flipper.theme.matcha_cream": "Matcha Cream",
   "bazaar_flipper.theme.frost_light": "Frost Light",
+  "bazaar_flipper.theme.flashbang": "Flashbang",
 
   "bazaar_flipper.widget.on": "ON",
   "bazaar_flipper.widget.off": "OFF",
@@ -260,6 +261,13 @@
 
   "bazaar_flipper.setting.appearance.themeId.name": "Theme ID",
   "bazaar_flipper.setting.appearance.themeId.desc": "Active color theme identifier (built-in or custom).",
+  "bazaar_flipper.setting.appearance.fontId.name": "Client Font / Typeface",
+  "bazaar_flipper.setting.appearance.fontId.desc": "Choose a built-in Minecraft font or any custom .ttf/.otf font dropped into config/bazaar_flipper/themes/fonts/.",
+  "bazaar_flipper.setting.appearance.flashbangPrankEnabled.name": "Flashbang on Theme Click (2s)",
+  "bazaar_flipper.setting.appearance.flashbangPrankEnabled.desc": "Joke setting: turns the whole screen pure white for 2 seconds whenever a theme is clicked (also triggers on the Flashbang theme; disabled by Reduce Motion).",
+  "bazaar_flipper.appearance.open_fonts_folder": "Open Fonts Folder",
+  "bazaar_flipper.appearance.refresh_fonts": "Refresh Fonts",
+  "bazaar_flipper.appearance.font_empty_hint": "Drop .ttf or .otf fonts into config/bazaar_flipper/themes/fonts/ for custom typefaces",
   "bazaar_flipper.setting.appearance.themeImageFile.name": "Theme Image",
   "bazaar_flipper.setting.appearance.themeImageFile.desc": "Custom PNG/JPG/BMP/GIF image from config/bazaar_flipper/themes/images/ used as a theme background.",
   "bazaar_flipper.setting.appearance.themeImageFit.name": "Image Fit Mode",

@@ -59,7 +59,7 @@ object NoRenderOverlay {
         // ContainerOverlayController renders the HUD trackers and top bar cleanly on top.
         if (client.gui.screen() != null) return
 
-        val font = client.font
+        val font = McGuiCompat.activeFont(client.font)
         val keyHint = BazaarClientController.noRenderKeyDisplayName()
         val restoreHint = if (keyHint != null) {
             "Press [$keyHint] or run /bzflip norender to restore rendering"

@@ -273,6 +273,7 @@ object BazaarFlipperClient : ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STOPPING.register { client ->
             NoRenderController.onDisconnectOrShutdown(client)
             com.bazaarflipper.ui.theme.ThemeImageManager.releaseActiveTexture()
+            com.bazaarflipper.ui.theme.ClientFontManager.releaseCustomFont()
             shutdownAll()
         }
         Runtime.getRuntime().addShutdownHook(

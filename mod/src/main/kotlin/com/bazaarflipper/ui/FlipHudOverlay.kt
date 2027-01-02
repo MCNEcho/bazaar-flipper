@@ -402,7 +402,7 @@ object FlipHudOverlay {
         return computeBoxes(
             screenW = client.window.guiScaledWidth,
             screenH = client.window.guiScaledHeight,
-            font = client.font,
+            font = McGuiCompat.activeFont(client.font),
             layout = hudCfg,
             palette = palette,
             includeHidden = false,
@@ -425,7 +425,7 @@ object FlipHudOverlay {
         val appCfg = BazaarFlipperClient.appConfig
         val palette = BazaarClientController.activeThemePalette()
         val cornerStyle = if (appCfg.appearance.roundedCorners) CornerStyle.ROUNDED else CornerStyle.SQUARE
-        val font = client.font
+        val font = McGuiCompat.activeFont(client.font)
         val screenW = client.window.guiScaledWidth
         val screenH = client.window.guiScaledHeight
 

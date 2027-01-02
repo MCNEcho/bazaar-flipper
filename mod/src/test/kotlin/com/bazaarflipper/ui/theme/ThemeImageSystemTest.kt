@@ -148,9 +148,65 @@ class ThemeImageSystemTest {
             appearance = AppearanceConfig(
                 themeImageFile = "my_wallpaper.jpg",
                 themeImageTintOpacity = 0.45,
+                fontId = "file:JetBrainsMono.ttf",
+                flashbangPrankEnabled = true,
             ),
         ).validated()
         assertEquals("my_wallpaper.jpg", good.config.appearance.themeImageFile)
         assertEquals(0.45, good.config.appearance.themeImageTintOpacity, 1e-6)
+        assertEquals("file:JetBrainsMono.ttf", good.config.appearance.fontId)
+        assertTrue(good.config.appearance.flashbangPrankEnabled)
+
+        val badFont = AppConfig(appearance = AppearanceConfig(fontId = "file:../evil.ttf")).validated()
+        assertEquals(ClientFontCatalog.DEFAULT_FONT_ID, badFont.config.appearance.fontId)
+    }
+
+    @Test
+    fun `FlashbangEffect holds solid white, fades over 2 seconds, and respects reduceMotion`() {
+        // Trigger rules
+        assertTrue(FlashbangEffect.shouldTrigger("flashbang", prankEnabled = false, reduceMotion = false))
+        assertFalse(FlashbangEffect.shouldTrigger("dark", prankEnabled = false, reduceMotion = false))
+        assertTrue(FlashbangEffect.shouldTrigger("dark", prankEnabled = true, reduceMotion = false))
+        assertFalse(FlashbangEffect.shouldTrigger("flashbang", prankEnabled = true, reduceMotion = true))
+
+        // Alpha curve: 0..1400ms solid white (1.0), 1700ms halfway fade (0.5), >=2000ms off (0.0)
+        val start = 10_000L
+        assertEquals(1.0, FlashbangEffect.alphaAt(start, start), 1e-6)
+        assertEquals(1.0, FlashbangEffect.alphaAt(start + 1_400L, start), 1e-6)
+        assertEquals(0.5, FlashbangEffect.alphaAt(start + 1_700L, start), 1e-6)
+        assertEquals(0.0, FlashbangEffect.alphaAt(start + 2_000L, start), 1e-6)
+        assertEquals(0.0, FlashbangEffect.alphaAt(start - 1L, start), 1e-6)
+    }
+
+    @Test
+    fun `ClientFontCatalog validates built-in and custom ttf-otf fonts and blocks traversal`(@TempDir tmp: Path) {
+        val dir = ClientFontCatalog.fontsDir(tmp)
+        Files.createDirectories(dir)
+
+        assertEquals("default", ClientFontCatalog.sanitizeFontId(""))
+        assertEquals("uniform", ClientFontCatalog.sanitizeFontId("UNIFORM"))
+        assertEquals("alt", ClientFontCatalog.sanitizeFontId("alt"))
+        assertEquals("illageralt", ClientFontCatalog.sanitizeFontId("illageralt"))
+        assertEquals("file:Roboto.ttf", ClientFontCatalog.sanitizeFontId("file:Roboto.ttf"))
+        assertEquals("file:Inter.otf", ClientFontCatalog.sanitizeFontId("file:Inter.otf"))
+
+        // Reject traversal and non-font extensions
+        assertEquals("default", ClientFontCatalog.sanitizeFontId("file:../windows.ttf"))
+        assertEquals("default", ClientFontCatalog.sanitizeFontId("file:sub/font.ttf"))
+        assertEquals("default", ClientFontCatalog.sanitizeFontId("file:bad.exe"))
+        assertEquals("default", ClientFontCatalog.sanitizeFontId("unknown_builtin"))
+
+        Files.write(dir.resolve("ComicSans.ttf"), byteArrayOf(1, 2, 3, 4))
+        Files.write(dir.resolve("Inter.otf"), byteArrayOf(1, 2, 3, 4))
+        Files.write(dir.resolve("ignore.txt"), "nope".toByteArray())
+        Files.write(dir.resolve("empty.ttf"), byteArrayOf())
+
+        assertEquals(listOf("ComicSans.ttf", "Inter.otf"), ClientFontCatalog.listFontFiles(dir))
+        assertEquals(
+            listOf("default", "uniform", "alt", "illageralt", "file:ComicSans.ttf", "file:Inter.otf"),
+            ClientFontCatalog.allOptionIds(dir),
+        )
+        assertEquals("Uniform Clean", ClientFontCatalog.displayLabel("uniform"))
+        assertEquals("Custom: ComicSans", ClientFontCatalog.displayLabel("file:ComicSans.ttf"))
     }
 }
