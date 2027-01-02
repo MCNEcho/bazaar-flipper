@@ -3,6 +3,8 @@ package com.bazaarflipper.client
 import com.bazaarflipper.BazaarFlipperClient
 import com.bazaarflipper.config.BazaarNavigationMode
 import com.bazaarflipper.config.ChangelogCatalog
+import com.bazaarflipper.config.FancyMenuWarning
+import com.bazaarflipper.config.FancyMenuWarningGate
 import com.bazaarflipper.config.MarketSourceMode
 import com.bazaarflipper.config.RiskAgreement
 import com.bazaarflipper.config.RiskAgreementGate
@@ -36,6 +38,7 @@ import com.bazaarflipper.ui.compat.CornerStyle
 import com.bazaarflipper.ui.compat.McGuiCompat
 import com.bazaarflipper.ui.compat.McScreenAdapter
 import com.bazaarflipper.ui.screens.ChangelogScreen
+import com.bazaarflipper.ui.screens.FancyMenuWarningScreen
 import com.bazaarflipper.ui.screens.HudEditorScreen
 import com.bazaarflipper.ui.screens.ModernSettingsScreen
 import com.bazaarflipper.ui.screens.RiskAgreementScreen
@@ -176,6 +179,9 @@ object BazaarClientController {
     private var pendingOpenRiskAgreement = false
 
     @Volatile
+    private var pendingOpenFancyMenuWarning = false
+
+    @Volatile
     private var pendingOpenChangelog = false
 
     @Volatile
@@ -185,6 +191,7 @@ object BazaarClientController {
     private var autoRecoveryOffHintSent = false
 
     private val riskAgreementGate = RiskAgreementGate()
+    private val fancyMenuWarningGate = FancyMenuWarningGate()
 
     @Volatile
     private var cachedLivePurse: Double? = null
@@ -852,16 +859,45 @@ object BazaarClientController {
         }
     }
 
+    fun isSkyblockerLoaded(): Boolean =
+        runCatching { net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("skyblocker") }
+            .getOrDefault(false)
+
+    fun continuePastFancyMenuWarning(dontShowAgain: Boolean) {
+        val resumed = fancyMenuWarningGate.onUserContinued(dontShowAgain) {
+            BazaarFlipperClient.persistMetadataUpdate { FancyMenuWarning.markDismissed(it) }
+        }
+        ModTelemetry.info(
+            "ui",
+            "Acknowledged Fancy Bazaar Menu compatibility warning (dontShowAgain=$dontShowAgain, skyblocker=${isSkyblockerLoaded()}, resumedPending=$resumed)",
+        )
+    }
+
+    fun cancelFancyMenuWarning() {
+        val cancelledLabel = fancyMenuWarningGate.onUserCancelled()
+        if (cancelledLabel != null) {
+            ModTelemetry.info("ui", "Cancelled Fancy Bazaar Menu warning; '$cancelledLabel' was not started")
+        }
+    }
+
     private fun requireRiskAgreementOrPrompt(actionLabel: String, action: () -> Unit): Boolean =
         riskAgreementGate.requireAcceptedOrQueue(
             isAccepted = ::isRiskAgreementAccepted,
             actionLabel = actionLabel,
             onPromptOpen = { pendingOpenRiskAgreement = true },
-            action = action,
+            action = {
+                fancyMenuWarningGate.requireAcknowledgedOrQueue(
+                    shouldPrompt = { FancyMenuWarning.shouldShow(BazaarFlipperClient.appConfig) },
+                    actionLabel = actionLabel,
+                    onPromptOpen = { pendingOpenFancyMenuWarning = true },
+                    action = action,
+                )
+            },
         )
 
     fun onDisconnect() {
         riskAgreementGate.onUserDeclined()
+        fancyMenuWarningGate.onUserCancelled()
         pendingCloseScreenForLagHop = false
         autoRecoveryOffHintSent = false
         restorePauseOnLostFocus(runCatching { Minecraft.getInstance() }.getOrNull())
@@ -2293,6 +2329,24 @@ object BazaarClientController {
             )
             return
         }
+        if (pendingOpenFancyMenuWarning) {
+            pendingOpenFancyMenuWarning = false
+            val appCfg = BazaarFlipperClient.appConfig
+            val cs = if (appCfg.appearance.roundedCorners) CornerStyle.ROUNDED else CornerStyle.SQUARE
+            client.gui.setScreen(
+                FancyMenuWarningScreen(
+                    parent = client.gui.screen(),
+                    pendingActionLabel = fancyMenuWarningGate.pendingActionLabel,
+                    skyblockerDetected = isSkyblockerLoaded(),
+                    paletteProvider = ::activeThemePalette,
+                    cornerStyle = cs,
+                    reducedMotion = appCfg.appearance.reduceMotion,
+                    onContinue = ::continuePastFancyMenuWarning,
+                    onCancel = ::cancelFancyMenuWarning,
+                ),
+            )
+            return
+        }
         if (pendingOpenChangelog) {
             pendingOpenChangelog = false
             val appCfg = BazaarFlipperClient.appConfig
@@ -2339,8 +2393,11 @@ object BazaarClientController {
                     onPreview = { preview ->
                         val live = BazaarFlipperClient.appConfig
                         BazaarFlipperClient.previewAppConfig(
-                            ChangelogCatalog.preserveState(
-                                RiskAgreement.preserveAcceptance(preview, live),
+                            FancyMenuWarning.preserveDismissed(
+                                ChangelogCatalog.preserveState(
+                                    RiskAgreement.preserveAcceptance(preview, live),
+                                    live,
+                                ),
                                 live,
                             ),
                         )
@@ -2348,8 +2405,11 @@ object BazaarClientController {
                     },
                     onCommit = { updated ->
                         val live = BazaarFlipperClient.appConfig
-                        val preserved = ChangelogCatalog.preserveState(
-                            RiskAgreement.preserveAcceptance(updated, live),
+                        val preserved = FancyMenuWarning.preserveDismissed(
+                            ChangelogCatalog.preserveState(
+                                RiskAgreement.preserveAcceptance(updated, live),
+                                live,
+                            ),
                             live,
                         )
                         BazaarFlipperClient.commitAppConfig(preserved)
@@ -2362,8 +2422,11 @@ object BazaarClientController {
                     },
                     onRevert = { original ->
                         val live = BazaarFlipperClient.appConfig
-                        val reverted = ChangelogCatalog.preserveState(
-                            RiskAgreement.preserveAcceptance(original, live),
+                        val reverted = FancyMenuWarning.preserveDismissed(
+                            ChangelogCatalog.preserveState(
+                                RiskAgreement.preserveAcceptance(original, live),
+                                live,
+                            ),
                             live,
                         )
                         if (reverted.general.riskAgreementAcceptedVersion != original.general.riskAgreementAcceptedVersion) {

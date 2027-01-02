@@ -49,6 +49,7 @@ data class GeneralConfig(
     val showItemIcons: Boolean = true,
     val developerMode: Boolean = false,
     val quickSetupShown: Boolean = false,
+    val fancyMenuWarningDismissed: Boolean = false,
     val riskAgreementAcceptedVersion: Int = 0,
     val riskAgreementAcceptedAtEpochMs: Long = 0L,
     val lastSeenChangelogVersion: String = "",

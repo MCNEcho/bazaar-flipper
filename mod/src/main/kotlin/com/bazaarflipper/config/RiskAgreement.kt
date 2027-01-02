@@ -43,6 +43,10 @@ object RiskAgreement {
             heading = "4. Emergency Stop Controls",
             body = "You can immediately halt automation at any time by pressing G (toggle), pressing K (emergency stop), or running /bzflip auto stop.",
         ),
+        RiskSection(
+            heading = "5. Incompatible Mod Menus (Skyblocker)",
+            body = "Fancy Bazaar menus from other mods are NOT compatible with Bazaar Flipper. Most common: Skyblocker — run /skyblocker, open Config, search \"bz\", and disable Fancy Menu.",
+        ),
     )
 
     private val UTC_DATE_FMT: DateTimeFormatter =
