@@ -505,8 +505,13 @@ object FlipScorer {
         val effectiveNearTopBuyOrders = (quote.nearTopBuyOrders ?: quote.topBuyLevelOrders ?: min(quote.buyOrderCount.coerceAtLeast(1), 6)).coerceAtLeast(1)
         val effectiveNearTopSellOrders = (quote.nearTopSellOrders ?: quote.topSellLevelOrders ?: min(quote.sellOrderCount.coerceAtLeast(1), 6)).coerceAtLeast(1)
         // High-ticket items (>= 500k/u, e.g. Recombobulator 3000) scale up cleanly with larger purses across both volumeCap & styleTimeCap.
+        val isLargePurse = sizingCapital != null && sizingCapital >= 250_000_000.0
         val baseShare = config.estimatedFillShare.coerceAtLeast(0.0)
-        val safeFillShare = if (entryBuyPrice >= 500_000.0) max(baseShare, 0.25) else baseShare
+        val safeFillShare = when {
+            isLargePurse && entryBuyPrice >= 500_000.0 -> max(baseShare, 0.30)
+            entryBuyPrice >= 500_000.0 -> max(baseShare, 0.25)
+            else -> baseShare
+        }
         val minCompShare = min(0.06, safeFillShare)
         val buyCompShare = (safeFillShare / (1.0 + (effectiveNearTopBuyOrders - 1).coerceAtLeast(0) * 0.08)).coerceIn(minCompShare, safeFillShare)
         val sellCompShare = (safeFillShare / (1.0 + (effectiveNearTopSellOrders - 1).coerceAtLeast(0) * 0.08)).coerceIn(minCompShare, safeFillShare)
@@ -554,9 +559,13 @@ object FlipScorer {
                 1.0
             }
             val styleTimeCap = max(1.0, min(sideSellTimeCap, rtTimeCap))
-            // Cap order size to <= 10 min of real sell-side flow in ACTIVE mode (30 min in PASSIVE)
-            // so slow/slot-hog items (e.g. Null Ovoid, Blaze Rod) can't tie up slots for 20+ minutes.
-            val maxSellFlowMin = if (config.flipStyle == com.bazaarflipper.config.FlipStyle.PASSIVE) 30.0 else 10.0
+            // Cap order size to <= 10 min of real sell-side flow in ACTIVE mode (15 min for high-ticket items on large purses,
+            // 30 min in PASSIVE) so slow/slot-hog items can't tie up slots while large purses can scale liquid high-ticket flips.
+            val maxSellFlowMin = when {
+                config.flipStyle == com.bazaarflipper.config.FlipStyle.PASSIVE -> 30.0
+                isLargePurse && entryBuyPrice >= 500_000.0 -> 15.0
+                else -> 10.0
+            }
             val sellFlowCap = if (sellVolumePerHour > 0.0) {
                 max(1.0, floor(sellVolumePerHour * (maxSellFlowMin / 60.0)))
             } else {
@@ -821,7 +830,19 @@ object FlipScorer {
         } else {
             netProfitPerUnit
         }
-        val score = rawScore * sessionMultiplier * realizedMultiplier * pulseFactor * recentFlowFactor * buyBaitFactor * topBookWallFactor * purseTierFactor * pinnedBoost
+        // Daily-limit margin efficiency for large purses (>=250M): because Hypixel enforces a 15B/day
+        // Bazaar volume cap, gently deprioritize sub-1.2% volume-burners (e.g. 0.6% Booster Cookies)
+        // and boost >=2.0% high-margin flips that earn far more coins per billion of daily volume.
+        val marginEfficiencyFactor = if (isLargePurse && netMarginPercent.isFinite()) {
+            when {
+                netMarginPercent < 1.2 -> 0.72
+                netMarginPercent >= 2.0 -> 1.15
+                else -> 1.0
+            }
+        } else {
+            1.0
+        }
+        val score = rawScore * sessionMultiplier * realizedMultiplier * pulseFactor * recentFlowFactor * buyBaitFactor * topBookWallFactor * purseTierFactor * marginEfficiencyFactor * pinnedBoost
         val manipWarning = if (config.manipulationWarningEnabled) {
             ManipulationDetector.assess(
                 quote = quote,
@@ -839,6 +860,7 @@ object FlipScorer {
             if (buyBaitFactor != 1.0) append(String.format(Locale.US, " × bait=%.2f", buyBaitFactor))
             if (topBookWallFactor != 1.0) append(String.format(Locale.US, " × wall=%.2f", topBookWallFactor))
             if (purseTierFactor != 1.0) append(String.format(Locale.US, " × tier=%.2f", purseTierFactor))
+            if (marginEfficiencyFactor != 1.0) append(String.format(Locale.US, " × eff=%.2f", marginEfficiencyFactor))
         }
         val scoreFormulaSummary = if (estimatedProfitPerHour != null) {
             String.format(
@@ -934,7 +956,7 @@ object FlipScorer {
             config.minEstimatedTotalProfitCoins.isFinite() && config.minEstimatedTotalProfitCoins > 0.0 ->
                 config.minEstimatedTotalProfitCoins
             sizingCapital != null && sizingCapital >= 5_000_000.0 ->
-                (sizingCapital * 0.0005).coerceAtMost(100_000.0)
+                (sizingCapital * 0.0005).coerceAtMost(350_000.0)
             else -> 0.0
         }
         if (effectiveMinOrderProfit > 0.0 && (!estimatedTotalProfit.isFinite() || estimatedTotalProfit < effectiveMinOrderProfit)) {

@@ -8,7 +8,7 @@ object ItemStackLimits {
     const val DEFAULT_STACK_SIZE = 64
     const val SIXTEEN_STACK_SIZE = 16
     const val BUY_INVENTORY_HEADROOM_SLOTS = 4
-    const val MAX_SINGLE_ORDER_STACKS = 24
+    const val MAX_SINGLE_ORDER_STACKS = 16
 
     val SIXTEEN_STACK_SLUGS: Set<String> = setOf(
         "ENDER_PEARL",

@@ -768,7 +768,7 @@ class V033ReliabilityAndEngineFixesTest {
         assertEquals(64, ItemStackLimits.maxSafeBuyUnitsForFreeSlots(5, "Enchanted Mithril", "ENCHANTED_MITHRIL"))
         assertEquals(128, ItemStackLimits.maxSafeBuyUnitsForFreeSlots(6, "Enchanted Mithril", "ENCHANTED_MITHRIL"))
         assertEquals(256, ItemStackLimits.maxSafeBuyUnitsForFreeSlots(8, "Enchanted Mithril", "ENCHANTED_MITHRIL"))
-        assertEquals(1_536, ItemStackLimits.maxSafeBuyUnitsForFreeSlots(35, "Enchanted Mithril", "ENCHANTED_MITHRIL"))
+        assertEquals(1_024, ItemStackLimits.maxSafeBuyUnitsForFreeSlots(35, "Enchanted Mithril", "ENCHANTED_MITHRIL"))
 
         // Monotonic non-increasing as reservedSlotsForPendingBuys grows (fixing Blocker #6!):
         assertEquals(3 * 64, ItemStackLimits.maxSafeBuyUnitsForFreeSlots(10, "Enchanted Mithril", "ENCHANTED_MITHRIL", reservedSlotsForPendingBuys = 3))

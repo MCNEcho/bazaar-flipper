@@ -71,8 +71,8 @@ object FlipPresets {
             flipStyle = FlipStyle.ACTIVE,
         ),
         FilterPreset.LARGE_PURSE.name to FilterPresetValues(
-            minMarginCoins = 2_500.0,
-            minMarginPercent = 1.0,
+            minMarginCoins = 5_000.0,
+            minMarginPercent = 1.5,
             minHourlyVolume = 30.0,
             minEstimatedProfitPerHour = 1_000_000.0,
             estimatedFillShare = 0.20,
