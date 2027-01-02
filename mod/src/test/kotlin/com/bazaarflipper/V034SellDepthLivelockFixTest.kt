@@ -103,6 +103,41 @@ class V034SellDepthLivelockFixTest {
             modeProvider = { MarketSourceMode.HYBRID },
         )
         assertTrue(baitHybrid.latestSnapshot()!!.quotes["STOCK_OF_STONKS"]!!.sellDepthInvalidatedByGui)
+
+        // 3. P1 regression: when API level 1 is ALREADY thin bait (80 vs level-2 100) and GUI ticks slightly (79.9),
+        //    comparing against level-2 (100) MUST still keep sellDepthInvalidatedByGui = true (and symmetric for BUY)!
+        val apiPreExistingBait = BazaarQuote(
+            itemId = "PRE_BAIT",
+            displayName = "Pre Bait",
+            buyOrderPrice = 120.0,
+            sellOfferPrice = 80.0,
+            buyVolumePerHour = 100.0,
+            sellVolumePerHour = 100.0,
+            buyOrderCount = 5,
+            sellOrderCount = 5,
+            capturedAtEpochMs = apiTs,
+            secondBuyOrderPrice = 100.0,
+            secondSellOfferPrice = 100.0,
+        )
+        val guiSlightTickOnBait = BazaarQuote(
+            itemId = "PRE_BAIT",
+            displayName = "Pre Bait",
+            buyOrderPrice = 120.1,
+            sellOfferPrice = 79.9,
+            buyVolumePerHour = null,
+            sellVolumePerHour = null,
+            buyOrderCount = 0,
+            sellOrderCount = 0,
+            capturedAtEpochMs = guiTs,
+        )
+        val preBaitHybrid = HybridMarketSource(
+            apiSource = StaticSource(MarketSnapshot("api", apiTs, mapOf("PRE_BAIT" to apiPreExistingBait), apiTs)),
+            guiSource = StaticSource(MarketSnapshot("gui", guiTs, mapOf("PRE_BAIT" to guiSlightTickOnBait), guiTs)),
+            modeProvider = { MarketSourceMode.HYBRID },
+        )
+        val preBaitMerged = preBaitHybrid.latestSnapshot()!!.quotes["PRE_BAIT"]!!
+        assertTrue(preBaitMerged.sellDepthInvalidatedByGui, "Slight GUI tick on pre-existing API SELL bait must keep depth invalidated")
+        assertTrue(preBaitMerged.buyDepthInvalidatedByGui, "Slight GUI tick on pre-existing API BUY bait must keep depth invalidated")
     }
 
     @Test
