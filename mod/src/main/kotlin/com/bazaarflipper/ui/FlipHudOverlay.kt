@@ -554,7 +554,7 @@ object FlipHudOverlay {
             HudBoxId.DATA_AGE -> {
                 val snap = BazaarClientController.latestSnapshot()
                 val ageText = snap?.let { "${it.ageMillis() / 1_000L}s ago" } ?: if (samplePreview) "4s ago" else "none"
-                val stale = snap?.isStale(staleThresholdSec = BazaarFlipperClient.appConfig.dataSource.staleDataThresholdSec) == true
+                val stale = snap?.isStale(staleThresholdSec = BazaarFlipperClient.appConfig.dataSource.effectiveStaleDataThresholdSec) == true
                 val syncSec = BazaarClientController.secondsUntilNextApiSync()
                 val out = ArrayList<Pair<String, Int>>(3)
                 out.add("${cfg.marketSourceMode}/$navShort • ${cfg.bazaarFlipperUpgrade.taxPercent}%" to palette.accent)

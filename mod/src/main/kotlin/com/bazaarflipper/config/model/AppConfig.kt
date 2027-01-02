@@ -175,7 +175,22 @@ data class DataSourceConfig(
     val staleDataThresholdSec: Int = 120,
     val requestTimeoutSec: Int = 15,
     val historyRetentionMinutes: Int = 180,
-)
+) {
+    /**
+     * Effective stale-data threshold computed on read without mutating the user's stored
+     * [staleDataThresholdSec]. Ensures slow poll intervals (or aligned ~20-25s polling)
+     * never permanently starve trading due to an outdated default threshold.
+     */
+    val effectiveStaleDataThresholdSec: Int
+        get() {
+            val effectivePollSec = if (bazaarApiPollIntervalSec <= 25) {
+                maxOf(bazaarApiPollIntervalSec, 25)
+            } else {
+                bazaarApiPollIntervalSec
+            }
+            return maxOf(staleDataThresholdSec, effectivePollSec + 45)
+        }
+}
 
 @Serializable
 data class HudElementConfig(
@@ -401,18 +416,6 @@ data class AppConfig(
             maxSingleItemPursePercent = clampDouble("orders.maxSingleItemPursePercent", orders.maxSingleItemPursePercent, 5.0, 100.0, defaults.orders.maxSingleItemPursePercent),
         )
 
-        val clampedBazaarPollSec = clampInt("dataSource.bazaarApiPollIntervalSec", dataSource.bazaarApiPollIntervalSec, 10, 3_600)
-        val rawStaleThresholdSec = clampInt("dataSource.staleDataThresholdSec", dataSource.staleDataThresholdSec, 15, 3_600)
-        val effectiveStaleThresholdSec = if (rawStaleThresholdSec <= clampedBazaarPollSec) {
-            val raised = (clampedBazaarPollSec + 15).coerceAtMost(3_600)
-            if (raised > rawStaleThresholdSec) {
-                fixes.add("dataSource.staleDataThresholdSec ($rawStaleThresholdSec) was <= bazaarApiPollIntervalSec ($clampedBazaarPollSec); raised to $raised")
-            }
-            raised
-        } else {
-            rawStaleThresholdSec
-        }
-
         val fixedDataSource = dataSource.copy(
             coflnetApiBaseUrl = sanitizeUrl("dataSource.coflnetApiBaseUrl", dataSource.coflnetApiBaseUrl, defaults.dataSource.coflnetApiBaseUrl),
             coflnetSessionToken = dataSource.coflnetSessionToken.trim(),
@@ -420,8 +423,8 @@ data class AppConfig(
             coflnetBatchSize = clampInt("dataSource.coflnetBatchSize", dataSource.coflnetBatchSize, 1, 100),
             apiBaseUrl = sanitizeUrl("dataSource.apiBaseUrl", dataSource.apiBaseUrl, defaults.dataSource.apiBaseUrl),
             apiKey = dataSource.apiKey.trim(),
-            bazaarApiPollIntervalSec = clampedBazaarPollSec,
-            staleDataThresholdSec = effectiveStaleThresholdSec,
+            bazaarApiPollIntervalSec = clampInt("dataSource.bazaarApiPollIntervalSec", dataSource.bazaarApiPollIntervalSec, 10, 3_600),
+            staleDataThresholdSec = clampInt("dataSource.staleDataThresholdSec", dataSource.staleDataThresholdSec, 15, 3_600),
             requestTimeoutSec = clampInt("dataSource.requestTimeoutSec", dataSource.requestTimeoutSec, 3, 120),
             historyRetentionMinutes = clampInt("dataSource.historyRetentionMinutes", dataSource.historyRetentionMinutes, 5, 10_080),
         )
