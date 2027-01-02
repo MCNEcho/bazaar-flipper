@@ -113,7 +113,7 @@ class V034EngineHardeningTest {
     }
 
     @Test
-    fun `78 repeated SELL rollbacks apply exponential backoff and notify on 3rd consecutive failure`() {
+    fun `78 repeated missing-in-Manage-Orders SELL rollbacks apply exponential backoff, late setup resets count, MaxOrdersReached stays flat 2m, and Finish Selling never freezes`() {
         var nowMs = 1_700_000_000_000L
         val notifications = ArrayList<Pair<String, String>>()
         val engine = BazaarAutomationEngine(
@@ -143,6 +143,7 @@ class V034EngineHardeningTest {
             claimAllCoinsSlot = null,
             claimAllCoinsHasCoins = false,
             confirmUnitPrice = 975_000.0,
+            confirmQuantity = 12,
             orderOptionCollectSlot = null,
             orderOptionCancelSlot = null,
             hasCooldownWarning = false,
@@ -179,47 +180,127 @@ class V034EngineHardeningTest {
             isManageOrdersLoaded = true,
         )
 
-        // Drive 3 consecutive SELL rollbacks via MaxOrdersReached on confirm.
-        fun triggerOneSellRollback(cidOffset: Int) {
-            // Tick empty manage orders -> initiates inventory sell for Refined Diamond
-            engine.tick(emptyManage.copy(containerId = 60 + cidOffset), false)
+        fun triggerMissingSellRollback(cidOffset: Int) {
+            val startAct = engine.tick(emptyManage.copy(containerId = 60 + cidOffset), false)
             nowMs += 50L
-            // Click confirm sell offer -> creates pendingSubmitVerification(side="SELL")
             val click = engine.tick(confirmSell.copy(containerId = 70 + cidOffset), false)
-            assertTrue(click is AutomationAction.ClickSlot && click.slotIndex == 13, "Expected Confirm Sell click, got $click")
-            // Server rejects -> triggers rollback with exponential backoff
-            engine.onChatMessage("[Bazaar] You reached your maximum of 14 Bazaar orders!")
-            // Clear serverOrderLimit gate via empty manage observation so backoff timing alone governs retry
-            engine.observeManageOrdersScreen(emptyManage.copy(containerId = 80 + cidOffset))
+            assertTrue(
+                click is AutomationAction.ClickSlot && click.slotIndex == 13,
+                "Expected Confirm Sell click (cidOffset=$cidOffset, startAct=$startAct, status=${engine.status()}), got $click",
+            )
+            // Screen closes without SellOfferSetup chat -> enters tickVerifyPendingSubmit
+            nowMs += 50L
+            engine.tick(null, false)
+            // First Manage Orders observation starts MISSING_VERIFY_SETTLE_MS timer
+            nowMs += 50L
+            engine.tick(emptyManage.copy(containerId = 80 + cidOffset), false)
+            // Past settle window -> rolls back and increments per-item backoff
+            nowMs += 4_500L
+            engine.tick(emptyManage.copy(containerId = 81 + cidOffset), false)
         }
 
-        // Rollback #1 -> suppressed 2m (120s)
-        triggerOneSellRollback(0)
+        // First verify MaxOrdersReached stays flat 2m and does NOT escalate item failure count.
+        engine.tick(emptyManage.copy(containerId = 55), false)
+        nowMs += 50L
+        assertTrue(engine.tick(confirmSell.copy(containerId = 56), false) is AutomationAction.ClickSlot)
+        engine.onChatMessage("[Bazaar] You reached your maximum of 14 Bazaar orders!")
+        engine.observeManageOrdersScreen(emptyManage.copy(containerId = 57))
+        nowMs += 125_000L // past flat 2m
+
+        // Rollback #1 (missing in Manage Orders) -> suppressed 2m (120s)
+        triggerMissingSellRollback(0)
         assertEquals(0, notifications.count { it.second.contains("Repeated SELL rollback") })
         nowMs += 110_000L // still suppressed at 1m50s
-        assertEquals(AutomationAction.None, engine.tick(emptyManage.copy(containerId = 81), false))
+        assertEquals(AutomationAction.None, engine.tick(emptyManage.copy(containerId = 85), false))
         nowMs += 15_000L // past 2m -> retries!
 
         // Rollback #2 -> suppressed 5m (300s)
-        triggerOneSellRollback(10)
+        triggerMissingSellRollback(10)
         assertEquals(0, notifications.count { it.second.contains("Repeated SELL rollback") })
-        nowMs += 200_000L // 3m20s > old flat 2m, must STILL be suppressed!
-        assertEquals(AutomationAction.None, engine.tick(emptyManage.copy(containerId = 91), false))
+        nowMs += 200_000L // 3m20s > old flat 2m -> MUST still be suppressed!
+        assertEquals(AutomationAction.None, engine.tick(emptyManage.copy(containerId = 95), false))
         nowMs += 110_000L // past 5m -> retries!
 
         // Rollback #3 -> suppressed 15m (900s) + emits WARN notification!
-        triggerOneSellRollback(20)
+        triggerMissingSellRollback(20)
         val repeatedWarns = notifications.filter { it.first == "WARN" && it.second.contains("Repeated SELL rollback") }
         assertEquals(1, repeatedWarns.size, "Expected WARN on 3rd consecutive SELL rollback, got $notifications")
         assertTrue(repeatedWarns[0].second.contains("15m"))
+
+        // Late SellOfferSetup restores order and resets consecutive rollback count back to 0!
+        nowMs += 1_000L
+        engine.onChatMessage("[Bazaar] Sell Offer Setup! 12x Refined Diamond for 11,700,000 coins.")
+        // Advance past RECENT_PLACEMENT_GRACE_MS (30s) and observe empty Manage Orders so the restored SELL clears
+        nowMs += 35_000L
+        engine.observeManageOrdersScreen(emptyManage.copy(containerId = 110))
+        nowMs += 6_000L
+        engine.observeManageOrdersScreen(emptyManage.copy(containerId = 111))
+        // Triggering a fresh missing rollback after reset starts back at 2m (not 30m, and NO 2nd repeated-rollback WARN!)
+        triggerMissingSellRollback(40)
+        assertEquals(1, notifications.count { it.second.contains("Repeated SELL rollback") }, "Late setup must reset rollback count")
+
+        // Finish Selling (SELL_THEM_OFF) with Refined Diamond on rollback backoff MUST still claim filled coins (never freeze)!
+        engine.startSellThemOff()
+        nowMs += 4_000L
+        triggerMissingSellRollback(60) // puts Refined Diamond on rollback backoff while inside SELL_THEM_OFF
+        val manageWithClaimableCoins = emptyManage.copy(containerId = 140, claimAllCoinsHasCoins = true)
+        nowMs += 31_000L // past capped 30s sleep (well inside 2m..30m suppression!)
+        val claimAct = engine.tick(manageWithClaimableCoins, false)
+        assertTrue(
+            claimAct is AutomationAction.ClickSlot && claimAct.slotIndex == 32,
+            "SELL_THEM_OFF must still claim coins while another item is on rollback backoff, got $claimAct",
+        )
+    }
+
+    @Test
+    fun `78 v17 to v18 migration updates default saved LARGE_PURSE minMarginPercent while preserving custom edits`() {
+        assertEquals(18, AppConfig.CURRENT_SCHEMA_VERSION)
+        val oldV17Json = """
+            {
+              "schemaVersion": 17,
+              "filters": {
+                "activePreset": "LARGE_PURSE",
+                "minMarginPercent": 1.0,
+                "minMarginCoins": 2500.0,
+                "presets": {
+                  "LARGE_PURSE": {
+                    "minMarginCoins": 2500.0,
+                    "minMarginPercent": 1.0,
+                    "minHourlyVolume": 30.0,
+                    "minEstimatedProfitPerHour": 1000000.0,
+                    "estimatedFillShare": 0.2,
+                    "maxSpreadRatio": 1.45,
+                    "excludeManipulatedFlips": true,
+                    "maxActiveOrders": 11,
+                    "outbidRelistCooldownSec": 45,
+                    "budgetFractionOfPurse": 0.25,
+                    "flipStyle": "ACTIVE",
+                    "maxOrderBudgetCoins": 250000000.0,
+                    "dynamicSlotScalingEnabled": true
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val (migrated, warnings) = com.bazaarflipper.config.storage.ConfigStore.decodeResilient(oldV17Json, "v17-lp.json")
+        assertEquals(18, migrated.schemaVersion)
+        assertEquals(1.5, migrated.filters.minMarginPercent, 1e-6)
+        assertEquals(1.5, migrated.filters.presets["LARGE_PURSE"]!!.minMarginPercent, 1e-6)
+        assertTrue(warnings.any { it.contains("v17->v18") })
+
+        // Custom user override (e.g. 2.25%) must NOT be clobbered by migration.
+        val customV17Json = oldV17Json.replace(""""minMarginPercent": 1.0""", """"minMarginPercent": 2.25""")
+        val (customMigrated, _) = com.bazaarflipper.config.storage.ConfigStore.decodeResilient(customV17Json, "v17-custom.json")
+        assertEquals(2.25, customMigrated.filters.minMarginPercent, 1e-6)
+        assertEquals(2.25, customMigrated.filters.presets["LARGE_PURSE"]!!.minMarginPercent, 1e-6)
     }
 
     @Test
     fun `78 FlipScorer and LARGE_PURSE optimize 1_5B purse sizing, reject dust flips, and favor high-margin efficiency`() {
-        // LARGE_PURSE defaults enforce 1.5% min margin and 5k min profit/item.
+        // LARGE_PURSE defaults enforce 1.5% min margin and 2.5k min profit/item.
         val largePurseApp = FlipPresets.applyPreset(AppConfig(), FilterPreset.LARGE_PURSE)
         assertEquals(1.5, largePurseApp.filters.minMarginPercent, 1e-6)
-        assertEquals(5_000.0, largePurseApp.filters.minMarginCoins, 1e-6)
+        assertEquals(2_500.0, largePurseApp.filters.minMarginCoins, 1e-6)
 
         val baseCfg = ModConfig(
             bazaarFlipperUpgrade = BazaarTaxTier.NONE,

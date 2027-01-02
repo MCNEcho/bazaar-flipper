@@ -1538,9 +1538,12 @@ class BazaarAutomationEngine(
                     return
                 }
                 val restored = restoreLateRolledBackOrder(event, slug, now)
-                if (!restored && event.side == "SELL" && event.quantity > 0) {
-                    // Manual SELL placement (or idle placement without a sweep): protect its units in escrow immediately!
-                    adjustActiveSellUnits(slug, event.quantity.toLong())
+                if (event.side == "SELL") {
+                    consecutiveSellRollbackCountsBySlug.remove(slug)
+                    if (!restored && event.quantity > 0) {
+                        // Manual SELL placement (or idle placement without a sweep): protect its units in escrow immediately!
+                        adjustActiveSellUnits(slug, event.quantity.toLong())
+                    }
                 }
                 return
             }
@@ -1768,14 +1771,9 @@ class BazaarAutomationEngine(
                 val pending = pendingSubmitVerification
                 if (pending != null) {
                     rollbackPendingSubmit(saveForLateRestore = false, now = now)
-                    val suppressSec = if (pending.side == "SELL") {
-                        recordSellRollbackBackoffSec(pending.slug, pending.itemName, reason = "max ${event.limit} orders reached")
-                    } else {
-                        MISSING_ORDER_SUPPRESS_SEC
-                    }
-                    orderTracker.suppress(pending.side, pending.itemName, suppressSec, now)
+                    orderTracker.suppress(pending.side, pending.itemName, MISSING_ORDER_SUPPRESS_SEC, now)
                     if (pending.side == "SELL") {
-                        confirmSellSuppressedUntilMs[pending.slug] = now + suppressSec * 1_000L
+                        confirmSellSuppressedUntilMs[pending.slug] = now + MISSING_ORDER_SUPPRESS_SEC * 1_000L
                     }
                 }
                 serverOrderLimit = event.limit
@@ -2444,6 +2442,7 @@ class BazaarAutomationEngine(
         orderTracker.clearSuppression(rb.side, rb.itemName)
         if (rb.side == "SELL") {
             confirmSellSuppressedUntilMs.remove(rb.slug)
+            consecutiveSellRollbackCountsBySlug.remove(rb.slug)
         }
         val restoreVol = if (rb.recordedVolumeCoins > 0.0) rb.recordedVolumeCoins else event.totalCoins
         orderTracker.recordOrderPlaced(
@@ -5037,14 +5036,6 @@ class BazaarAutomationEngine(
                     lastMessage = "Sell-off waiting for open Bazaar order slot ($activeOrdersCount/$srvLimit)"
                     return AutomationAction.None
                 }
-                val hasConfirmSuppressed = confirmSellSuppressedUntilMs.values.any { it > now }
-                if (hasConfirmSuppressed) {
-                    val nextExpiry = confirmSellSuppressedUntilMs.values.filter { it > now }.minOrNull()
-                    backoffUntilMs = maxOf(now + 1_000L, nextExpiry ?: (now + cooldownBackoffMs))
-                    lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
-                    lastMessage = "Finish selling: waiting for confirm-suppressed item to retry"
-                    return AutomationAction.None
-                }
                 val openNonBlacklistedSells = lastManageOrdersActiveOrders.filter {
                     it.side.equals("SELL", ignoreCase = true) && !isItemBlacklistedProvider(it.itemName)
                 }
@@ -5052,7 +5043,16 @@ class BazaarAutomationEngine(
                 val hasCoinsToClaim = currentScreen?.claimAllCoinsHasCoins == true
                 val hasDeferredSellItem = hasActionableInventorySell(now)
                 val hasRecentPendingPlacement = recentConfirmedPlacements.any { now - it.confirmedAtMs < RECENT_PLACEMENT_GRACE_MS }
-                if (openNonBlacklistedSells.isNotEmpty() || hasOpenBuy || hasCoinsToClaim || hasDeferredSellItem || hasRecentPendingPlacement) {
+                val hasConfirmSuppressed = confirmSellSuppressedUntilMs.values.any { it > now }
+                if (hasConfirmSuppressed && openNonBlacklistedSells.isEmpty() && !hasOpenBuy && !hasCoinsToClaim && !hasDeferredSellItem) {
+                    val nextExpiry = confirmSellSuppressedUntilMs.values.filter { it > now }.minOrNull()
+                    val cappedExpiry = minOf(nextExpiry ?: (now + cooldownBackoffMs), now + 30_000L)
+                    backoffUntilMs = maxOf(now + 1_000L, cappedExpiry)
+                    lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
+                    lastMessage = "Finish selling: waiting for confirm-suppressed item to retry"
+                    return AutomationAction.None
+                }
+                if (openNonBlacklistedSells.isNotEmpty() || hasOpenBuy || hasCoinsToClaim || hasDeferredSellItem || hasRecentPendingPlacement || hasConfirmSuppressed) {
                     val underwaterCount = if (sellOffIgnoreStopLoss) {
                         0
                     } else {

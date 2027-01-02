@@ -69,6 +69,7 @@ object LegacyConfigMigrator {
         V14ToV15MigrationStep,
         V15ToV16MigrationStep,
         V16ToV17MigrationStep,
+        V17ToV18MigrationStep,
     )
 
     fun detectVersion(root: JsonObject): Int {
@@ -1155,6 +1156,50 @@ object LegacyConfigMigrator {
                 json = JsonObject(merged),
                 migratedKeys = migratedKeys,
                 warnings = listOf("Migrated config schema v16->v17 (enabled Hide HUD When Idle by default; profit & order trackers stay visible while flipping and during No-Render)"),
+            )
+        }
+    }
+
+    private object V17ToV18MigrationStep : MigrationStep {
+        override val fromVersion: Int = 17
+        override val toVersion: Int = 18
+
+        override fun migrate(root: JsonObject): MigrationStepResult {
+            val migratedKeys = ArrayList<String>()
+            val merged = LinkedHashMap<String, JsonElement>(root)
+            merged["schemaVersion"] = JsonPrimitive(18)
+
+            val existingFilters = root["filters"] as? JsonObject
+            if (existingFilters != null) {
+                val filters = LinkedHashMap<String, JsonElement>(existingFilters)
+                val existingPresets = existingFilters["presets"] as? JsonObject
+                if (existingPresets != null) {
+                    val presets = LinkedHashMap<String, JsonElement>(existingPresets)
+                    val lp = existingPresets["LARGE_PURSE"] as? JsonObject
+                    if (lp != null) {
+                        val oldPct = (lp["minMarginPercent"] as? JsonPrimitive)?.content?.toDoubleOrNull()
+                        if (oldPct != null && kotlin.math.abs(oldPct - 1.0) < 1e-6) {
+                            val updatedLp = LinkedHashMap<String, JsonElement>(lp)
+                            updatedLp["minMarginPercent"] = JsonPrimitive(1.5)
+                            presets["LARGE_PURSE"] = JsonObject(updatedLp)
+                            filters["presets"] = JsonObject(presets)
+                            migratedKeys.add("filters.presets.LARGE_PURSE.minMarginPercent")
+                        }
+                    }
+                }
+                val activePreset = (existingFilters["activePreset"] as? JsonPrimitive)?.content
+                val livePct = (existingFilters["minMarginPercent"] as? JsonPrimitive)?.content?.toDoubleOrNull()
+                if (activePreset == "LARGE_PURSE" && livePct != null && kotlin.math.abs(livePct - 1.0) < 1e-6) {
+                    filters["minMarginPercent"] = JsonPrimitive(1.5)
+                    migratedKeys.add("filters.minMarginPercent")
+                }
+                merged["filters"] = JsonObject(filters)
+            }
+
+            return MigrationStepResult(
+                json = JsonObject(merged),
+                migratedKeys = migratedKeys,
+                warnings = listOf("Migrated config schema v17->v18 (updated default LARGE_PURSE minMarginPercent 1.0%->1.5% to protect daily Bazaar volume cap)"),
             )
         }
     }

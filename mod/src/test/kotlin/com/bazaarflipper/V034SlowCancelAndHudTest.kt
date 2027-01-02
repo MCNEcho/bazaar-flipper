@@ -616,12 +616,12 @@ class V034SlowCancelAndHudTest {
     fun `52 and 72 Hide HUD When Idle defaults ON, migrates v16 to v17, keeps HUD visible in No-Render and Bazaar menus while running`() {
         val defaults = AppConfig()
         assertTrue(defaults.hud.hideWhenIdle, "hud.hideWhenIdle must default to true (#72)")
-        assertEquals(17, AppConfig.CURRENT_SCHEMA_VERSION)
+        assertTrue(AppConfig.CURRENT_SCHEMA_VERSION >= 17)
 
-        // Schema v16 configs migrate to v17 with hideWhenIdle=true.
+        // Schema v16 configs migrate to current schema with hideWhenIdle=true.
         val v16HudJson = """{"schemaVersion":16,"hud":{"enabled":true,"hideWhenIdle":false}}"""
         val (migratedV16, warnings) = ConfigStore.decodeResilient(v16HudJson, "v16-hud.json")
-        assertEquals(17, migratedV16.schemaVersion)
+        assertEquals(AppConfig.CURRENT_SCHEMA_VERSION, migratedV16.schemaVersion)
         assertTrue(migratedV16.hud.hideWhenIdle, "v16->v17 migration should enable hideWhenIdle by default")
         assertTrue(warnings.any { it.contains("v16->v17") })
 
