@@ -292,14 +292,18 @@ class V034AutoRecoveryAndLagHopTest {
         autoEngine.onChatMessage("Warping...")
         assertEquals(AutoRecoveryState.LAG_HOP_HOME, mgr.state)
 
-        // Real Limbo kick mid-lag-hop MUST escalate to full /play sb recovery (WAITING_DELAY)!
+        // Real Limbo kick mid-lag-hop MUST escalate to full Limbo recovery (/prototype -> /play skyblock)!
         autoEngine.onChatMessage("You were spawned in Limbo.")
         assertEquals(AutoRecoveryState.WAITING_DELAY, mgr.state)
         val waitSec = mgr.remainingWaitSeconds(nowMs)
         assertTrue(waitSec >= AutoRecoveryManager.MIN_DELAY_SEC)
         nowMs += waitSec.toLong() * 1_000L
-        val playSb = mgr.tick(null, true, 45, 3, nowMs)
-        assertTrue(playSb is RecoveryAction.SendCommand && playSb.command == "play sb", "Escalated kick must run /play sb, got $playSb")
+        val proto = mgr.tick(null, true, 45, 3, nowMs)
+        assertTrue(proto is RecoveryAction.SendCommand && proto.command == "prototype", "Escalated Limbo kick must run /prototype first, got $proto")
+        assertEquals(AutoRecoveryState.WAITING_PROTOTYPE, mgr.state)
+        nowMs += AutoRecoveryManager.PROTOTYPE_SETTLE_MS
+        val playSkyblock = mgr.tick(null, true, 45, 3, nowMs)
+        assertTrue(playSkyblock is RecoveryAction.SendCommand && playSkyblock.command == "play skyblock", "Escalated Limbo kick must run /play skyblock after /prototype, got $playSkyblock")
 
         // Resuming from recovery preserves the pending submit and verifies it via /bz!
         autoEngine.resumeFromRecovery()

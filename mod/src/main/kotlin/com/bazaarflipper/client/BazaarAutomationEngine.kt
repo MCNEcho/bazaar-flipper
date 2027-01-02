@@ -60,6 +60,13 @@ data class AutomationStatus(
 )
 
 object ServerSafetyDetector {
+    private val LIMBO_LINE_PATTERNS: List<Pair<String, Regex>> = listOf(
+        "you were spawned in limbo" to Regex("""^you were spawned in limbo\b""", RegexOption.IGNORE_CASE),
+        "routed to limbo" to Regex("""^an exception occurred in your connection.*routed to limbo\b""", RegexOption.IGNORE_CASE),
+        "sent to limbo" to Regex("""^(?:you have been |you were )?(?:sent|routed) to limbo\b""", RegexOption.IGNORE_CASE),
+        "you are afk. move around a bit" to Regex("""^you are afk\.\s*move around a bit\b""", RegexOption.IGNORE_CASE),
+    )
+
     private val SAFETY_SUBSTRING_PATTERNS = listOf(
         "evacuating to hub",
         "evacuating to your island",
@@ -118,7 +125,8 @@ object ServerSafetyDetector {
         val clean = TextSanitizer.vanillaChatText(rawMessage).trim()
         if (clean.isEmpty() || isPlayerChatMessage(clean)) return null
         val lower = clean.lowercase(Locale.ROOT)
-        val matched = SAFETY_SUBSTRING_PATTERNS.firstOrNull { lower.contains(it) }
+        val matched = LIMBO_LINE_PATTERNS.firstOrNull { (_, regex) -> regex.containsMatchIn(clean) }?.first
+            ?: SAFETY_SUBSTRING_PATTERNS.firstOrNull { lower.contains(it) }
             ?: SAFETY_LINE_PATTERNS.firstOrNull { (_, regex) -> regex.containsMatchIn(clean) }?.first
             ?: return null
         return "Server safety auto-pause ($matched)"
@@ -464,6 +472,8 @@ class BazaarAutomationEngine(
     private var confirmClicked: Boolean = false
     private var paused: Boolean = false
     private var userPaused: Boolean = false
+    var safetyAnomalyLatched: Boolean = false
+        private set
     private var thinkUntilMs: Long = 0L
     private val thinkRandom = java.util.Random(42L)
 
@@ -706,10 +716,22 @@ class BazaarAutomationEngine(
         lastMessage = reason
     }
 
+    fun pauseForSafetyAnomaly(reason: String) {
+        if (!isRunning()) return
+        paused = true
+        safetyAnomalyLatched = true
+        lastMessage = reason
+    }
+
+    fun clearSafetyAnomalyLatch() {
+        safetyAnomalyLatched = false
+    }
+
     fun resume() {
         if (!paused) return
         paused = false
         userPaused = false
+        safetyAnomalyLatched = false
         lastProgressAtMs = clockMs()
         lastMessage = "Resumed"
     }
@@ -724,6 +746,7 @@ class BazaarAutomationEngine(
         val now = clockMs()
         paused = false
         userPaused = false
+        safetyAnomalyLatched = false
         openedBzCommandSent = false
         bzCommandSentAtMs = 0L
         bzRetryCount = 0
@@ -890,6 +913,7 @@ class BazaarAutomationEngine(
         step = Step.CHECK_MODE
         paused = false
         userPaused = false
+        safetyAnomalyLatched = false
         resetTransientState(now)
         lastMessage = "Switching Bazaar to Advanced Mode"
     }
@@ -974,6 +998,7 @@ class BazaarAutomationEngine(
         mode = AutomationMode.BUY_ORDER
         paused = false
         userPaused = false
+        safetyAnomalyLatched = false
         targetItemName = sanitizedName
         targetQuantity = cappedQty
         targetCustomPrice = customUnitPrice
@@ -995,6 +1020,7 @@ class BazaarAutomationEngine(
         mode = AutomationMode.SELL_OFFER
         paused = false
         userPaused = false
+        safetyAnomalyLatched = false
         targetItemName = sanitizedName
         targetQuantity = 0
         targetCustomPrice = customUnitPrice
@@ -1012,6 +1038,7 @@ class BazaarAutomationEngine(
         step = Step.OPEN_MANAGE
         paused = false
         userPaused = false
+        safetyAnomalyLatched = false
         resetTransientState(now)
         lastMessage = "Managing Bazaar orders"
     }
@@ -1025,6 +1052,7 @@ class BazaarAutomationEngine(
         mode = AutomationMode.AUTO_FLIP
         paused = false
         userPaused = false
+        safetyAnomalyLatched = false
         autoPortfolioProvider = candidatesProvider
         autoNextMode = AutomationMode.MANAGE_ORDERS
         step = Step.OPEN_MANAGE
@@ -1041,6 +1069,7 @@ class BazaarAutomationEngine(
         mode = AutomationMode.SELL_THEM_OFF
         paused = false
         userPaused = false
+        safetyAnomalyLatched = false
         autoPortfolioProvider = null
         autoNextMode = AutomationMode.MANAGE_ORDERS
         step = Step.OPEN_MANAGE
@@ -1140,6 +1169,7 @@ class BazaarAutomationEngine(
             expectedExitSellPrice = null
             paused = false
             userPaused = false
+            safetyAnomalyLatched = false
             menuRoute = emptyList()
             menuRouteIndex = 0
             backoffUntilMs = 0L
@@ -1480,10 +1510,19 @@ class BazaarAutomationEngine(
         ServerSafetyDetector.detectPauseReason(clean)?.let { reason ->
             if (isRunning()) {
                 val suppressed = suppressServerSafetyProvider()
-                val canRecover = !userPaused && (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF)
+                val isLimbo = AutoRecoveryManager.isLimboReason(reason)
+                val canRecover = !userPaused &&
+                    (!safetyAnomalyLatched || isLimbo) &&
+                    (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF)
                 if (!suppressed) {
-                    val alreadySafetyPaused = paused && lastMessage.startsWith("Server safety auto-pause", ignoreCase = true)
-                    pause(reason)
+                    val alreadySafetyPaused = paused && (
+                        lastMessage.startsWith("Server safety auto-pause", ignoreCase = true) ||
+                            (safetyAnomalyLatched && !isLimbo)
+                        )
+                    if (!safetyAnomalyLatched || isLimbo) {
+                        if (isLimbo) safetyAnomalyLatched = false
+                        pause(reason)
+                    }
                     if (!alreadySafetyPaused && !userPaused) {
                         onNotification("ALERT", reason)
                     }
@@ -1491,7 +1530,8 @@ class BazaarAutomationEngine(
                         onServerSafetyPause?.invoke(reason)
                     }
                 } else if (canRecover && AutoRecoveryManager.isRecoverableSafetyPause(reason)) {
-                    // Real kick/Limbo/reboot occurring mid-lag-hop must escalate to full /play sb recovery.
+                    // Real kick/Limbo/reboot occurring mid-lag-hop must escalate to full recovery.
+                    if (isLimbo) safetyAnomalyLatched = false
                     onServerSafetyPause?.invoke(reason)
                 }
             }
