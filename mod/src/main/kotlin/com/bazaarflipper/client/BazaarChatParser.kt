@@ -60,6 +60,8 @@ sealed interface BazaarChatEvent {
 
     data class NotEnoughCoins(val rawMessage: String) : BazaarChatEvent
 
+    data class PriceRejected(val rawMessage: String) : BazaarChatEvent
+
     data object DailyLimitReached : BazaarChatEvent
 
     data object Ignored : BazaarChatEvent
@@ -154,6 +156,11 @@ object BazaarChatParser {
         RegexOption.IGNORE_CASE,
     )
 
+    private val PRICE_REJECTED_REGEX = Regex(
+        """^\[Bazaar\]\s+This price doesn.t work\.?$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val IGNORED_PROGRESS_AND_INSTANT_REGEX = Regex(
         """^\[Bazaar\]\s+(?:Claiming orders?\.\.\.|Cancelling order\.\.\.|Submitting buy order\.\.\.|Submitting sell offer\.\.\.|Putting goods in escrow\.\.\.|Executing instant buy\.\.\.|Executing instant sell\.\.\.|Please try again later!|Couldn't find any buyers for .+?[!.]?|Bought\s+[0-9,]+x\s+.+?\s+for\s+[0-9,]+(?:\.[0-9]+)?\s+coins!)$""",
         RegexOption.IGNORE_CASE,
@@ -218,6 +225,9 @@ object BazaarChatParser {
         }
         if (SERVER_TOO_LAGGY_REGEX.matches(normalized)) {
             return BazaarChatEvent.ServerTooLaggy(normalized)
+        }
+        if (PRICE_REJECTED_REGEX.matches(normalized)) {
+            return BazaarChatEvent.PriceRejected(normalized)
         }
         if (ALREADY_CANCELLED_REGEX.matches(normalized)) {
             return BazaarChatEvent.AlreadyCancelled(normalized)

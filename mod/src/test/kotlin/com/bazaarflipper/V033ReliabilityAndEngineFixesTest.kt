@@ -696,7 +696,7 @@ class V033ReliabilityAndEngineFixesTest {
         nowMs += 60_000L
         val firstWarn = tracker.recordCancelled("SELL", "Enchanted Umber", 30L, nowMs, CancelDecision.OUTBID, 0, 50)
         assertNotNull(firstWarn)
-        assertTrue(firstWarn!!.contains("25m"))
+        assertTrue(firstWarn!!.contains("${BazaarOrderTracker.SLOT_HOG_QUARANTINE_SEC / 60}m"))
 
         // 4th and 5th SELL outbids while STILL quarantined must NOT spam duplicate Quarantine warnings!
         nowMs += 60_000L
@@ -738,24 +738,25 @@ class V033ReliabilityAndEngineFixesTest {
             ),
         )
 
-        // After 25m quarantine expires, re-triggering on a new cycle escalates to 50m!
-        nowMs += 26L * 60_000L
+        // After 10m quarantine expires, re-triggering on a new cycle escalates to 20m!
+        val baseMin = BazaarOrderTracker.SLOT_HOG_QUARANTINE_SEC / 60L
+        nowMs += (baseMin + 1L) * 60_000L
         assertNull(tracker.recordCancelled("SELL", "Enchanted Umber", 30L, nowMs, CancelDecision.OUTBID, 0, 50))
         nowMs += 60_000L
         assertNull(tracker.recordCancelled("SELL", "Enchanted Umber", 30L, nowMs, CancelDecision.OUTBID, 0, 50))
         nowMs += 60_000L
         val secondWarn = tracker.recordCancelled("SELL", "Enchanted Umber", 30L, nowMs, CancelDecision.OUTBID, 0, 50)
         assertNotNull(secondWarn)
-        assertTrue(secondWarn!!.contains("50m"), "Expected escalated 50m quarantine on 2nd strike, got: $secondWarn")
+        assertTrue(secondWarn!!.contains("${baseMin * 2}m"), "Expected escalated ${baseMin * 2}m quarantine on 2nd strike, got: $secondWarn")
 
-        // A clean fill resets quarantineStrikes back to 0 so a much later incident starts back at 25m!
-        nowMs += 55L * 60_000L
+        // A clean fill resets quarantineStrikes back to 0 so a much later incident starts back at base duration!
+        nowMs += (baseMin * 2L + 5L) * 60_000L
         tracker.recordOrderFilled("SELL", "Enchanted Umber", nowMs)
         assertNull(tracker.recordCancelled("SELL", "Enchanted Umber", 30L, nowMs + 1_000L, CancelDecision.OUTBID, 0, 50))
         assertNull(tracker.recordCancelled("SELL", "Enchanted Umber", 30L, nowMs + 2_000L, CancelDecision.OUTBID, 0, 50))
         val afterFillWarn = tracker.recordCancelled("SELL", "Enchanted Umber", 30L, nowMs + 3_000L, CancelDecision.OUTBID, 0, 50)
         assertNotNull(afterFillWarn)
-        assertTrue(afterFillWarn!!.contains("25m"), "Strikes should reset after successful fill, got: $afterFillWarn")
+        assertTrue(afterFillWarn!!.contains("${baseMin}m"), "Strikes should reset after successful fill, got: $afterFillWarn")
     }
 
     @Test
