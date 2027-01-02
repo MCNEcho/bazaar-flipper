@@ -38,6 +38,12 @@ data class HudBoxMeasure(
     val userScale: Double = 1.0,
 )
 
+data class ResolvedHudBoxLayout(
+    val rect: HudRect,
+    val effectiveScale: Double,
+    val autoScale: Double,
+)
+
 object HudLayoutMath {
     const val SNAP_PX = 6
     const val MIN_USER_SCALE = 0.5
@@ -65,6 +71,46 @@ object HudLayoutMath {
     fun unscaleOffset(scaledOffset: Int, autoScale: Double): Int =
         if (autoScale >= 0.999 || autoScale <= 0.0) scaledOffset else (scaledOffset / autoScale).roundToInt()
 
+    /**
+     * Picks the nearest of the 9 screen anchors for a box placed at `(x, y)` so dragging a box
+     * across the screen stores a small local offset instead of a huge cross-screen pixel offset
+     * that would clamp to (0, 0) when the Minecraft window shrinks.
+     */
+    fun nearestAnchor(
+        x: Int,
+        y: Int,
+        boxW: Int,
+        boxH: Int,
+        screenW: Int,
+        screenH: Int,
+    ): HudAnchor {
+        val w = screenW.coerceAtLeast(1).toDouble()
+        val h = screenH.coerceAtLeast(1).toDouble()
+        val cx = (x + boxW / 2.0) / w
+        val cy = (y + boxH / 2.0) / h
+        val col = when {
+            cx < 1.0 / 3.0 -> 0
+            cx > 2.0 / 3.0 -> 2
+            else -> 1
+        }
+        val row = when {
+            cy < 1.0 / 3.0 -> 0
+            cy > 2.0 / 3.0 -> 2
+            else -> 1
+        }
+        return when (row * 3 + col) {
+            0 -> HudAnchor.TOP_LEFT
+            1 -> HudAnchor.TOP_CENTER
+            2 -> HudAnchor.TOP_RIGHT
+            3 -> HudAnchor.MIDDLE_LEFT
+            4 -> HudAnchor.CENTER
+            5 -> HudAnchor.MIDDLE_RIGHT
+            6 -> HudAnchor.BOTTOM_LEFT
+            7 -> HudAnchor.BOTTOM_CENTER
+            else -> HudAnchor.BOTTOM_RIGHT
+        }
+    }
+
     private fun anchorCol(anchor: HudAnchor): Int = when (anchor) {
         HudAnchor.TOP_LEFT, HudAnchor.MIDDLE_LEFT, HudAnchor.BOTTOM_LEFT -> 0
         HudAnchor.TOP_CENTER, HudAnchor.CENTER, HudAnchor.BOTTOM_CENTER -> 1
@@ -78,6 +124,77 @@ object HudLayoutMath {
     }
 
     /**
+     * Infers the reference viewport that a saved HUD layout was authored on when explicit
+     * `refScreenW`/`refScreenH` aren't recorded (e.g. legacy configs with large cross-screen
+     * offsets like `offsetX = -1799, offsetY = -884`).
+     */
+    fun inferReferenceViewport(
+        boxes: List<HudBoxMeasure>,
+        screenW: Int,
+        screenH: Int,
+        refScreenW: Int = 0,
+        refScreenH: Int = 0,
+    ): Pair<Int, Int> {
+        var rw = maxOf(screenW, refScreenW)
+        var rh = maxOf(screenH, refScreenH)
+        for (b in boxes) {
+            val (uw, uh) = scaledSize(b.baseWidth, b.baseHeight, b.userScale)
+            when (anchorCol(b.anchor)) {
+                0 -> if (b.offsetX > 0) rw = maxOf(rw, b.offsetX + uw + 8)
+                2 -> if (b.offsetX < 0) rw = maxOf(rw, -b.offsetX + uw + 8)
+                1 -> if (abs(b.offsetX) > 0) rw = maxOf(rw, abs(b.offsetX) * 2 + uw + 16)
+            }
+            when (anchorRow(b.anchor)) {
+                0 -> if (b.offsetY > 0) rh = maxOf(rh, b.offsetY + uh + 8)
+                2 -> if (b.offsetY < 0) rh = maxOf(rh, -b.offsetY + uh + 8)
+                1 -> if (abs(b.offsetY) > 0) rh = maxOf(rh, abs(b.offsetY) * 2 + uh + 16)
+            }
+        }
+        return rw to rh
+    }
+
+    private fun resolveBoxOrigin(
+        box: HudBoxMeasure,
+        boxW: Int,
+        boxH: Int,
+        screenW: Int,
+        screenH: Int,
+        autoScale: Double,
+        useProportionalRef: Boolean,
+        refW: Int,
+        refH: Int,
+    ): Pair<Int, Int> {
+        if (!useProportionalRef) {
+            return resolvePosition(
+                anchor = box.anchor,
+                offsetX = scaleOffset(box.offsetX, autoScale),
+                offsetY = scaleOffset(box.offsetY, autoScale),
+                boxW = boxW,
+                boxH = boxH,
+                screenW = screenW,
+                screenH = screenH,
+            )
+        }
+        val (uw, uh) = scaledSize(box.baseWidth, box.baseHeight, box.userScale)
+        val (origX, origY) = resolvePosition(
+            anchor = box.anchor,
+            offsetX = box.offsetX,
+            offsetY = box.offsetY,
+            boxW = uw,
+            boxH = uh,
+            screenW = refW,
+            screenH = refH,
+        )
+        val refSpanX = (refW - uw).coerceAtLeast(1)
+        val refSpanY = (refH - uh).coerceAtLeast(1)
+        val normX = (origX.toDouble() / refSpanX.toDouble()).coerceIn(0.0, 1.0)
+        val normY = (origY.toDouble() / refSpanY.toDouble()).coerceIn(0.0, 1.0)
+        val targetX = (normX * (screenW - boxW).coerceAtLeast(0)).roundToInt()
+        val targetY = (normY * (screenH - boxH).coerceAtLeast(0)).roundToInt()
+        return clampOnScreen(targetX, targetY, boxW, boxH, screenW, screenH)
+    }
+
+    /**
      * Computes a unified responsive scale factor in [MIN_AUTO_SCALE, 1.0] for the visible HUD boxes
      * so panels keep full size on standard/fullscreen viewports (>= 640x360 GUI-scaled px) and
      * automatically shrink proportionally on smaller Minecraft windows without clumping together.
@@ -87,8 +204,13 @@ object HudLayoutMath {
         screenW: Int,
         screenH: Int,
         enabled: Boolean = true,
+        refScreenW: Int = 0,
+        refScreenH: Int = 0,
     ): Double {
         if (!enabled || boxes.isEmpty() || screenW <= 0 || screenH <= 0) return 1.0
+
+        val (inferredW, inferredH) = inferReferenceViewport(boxes, screenW, screenH, refScreenW, refScreenH)
+        val useProportionalRef = inferredW > screenW || inferredH > screenH
 
         var scale = minOf(
             1.0,
@@ -128,29 +250,21 @@ object HudLayoutMath {
 
         scale = scale.coerceIn(MIN_AUTO_SCALE, 1.0)
 
-        // Final collision guard: if any two boxes with different anchors still intersect (e.g. tall
-        // custom panels or large user scales), nudge scale down cleanly until separated.
+        // Final collision guard: if any two boxes still intersect (e.g. tall custom panels,
+        // large user scales, or stacked custom layouts on a shrunk window), nudge scale down.
         if (boxes.size >= 2) {
-            repeat(8) {
+            repeat(10) {
                 val rects = boxes.map { b ->
                     val eff = (b.userScale.coerceIn(MIN_USER_SCALE, MAX_USER_SCALE) * scale)
                         .coerceIn(MIN_AUTO_SCALE, MAX_USER_SCALE)
                     val (w, h) = scaledSize(b.baseWidth, b.baseHeight, eff, minScale = MIN_AUTO_SCALE)
-                    val (rx, ry) = resolvePosition(
-                        anchor = b.anchor,
-                        offsetX = scaleOffset(b.offsetX, scale),
-                        offsetY = scaleOffset(b.offsetY, scale),
-                        boxW = w,
-                        boxH = h,
-                        screenW = screenW,
-                        screenH = screenH,
-                    )
-                    b.anchor to HudRect(rx, ry, w, h)
+                    val (rx, ry) = resolveBoxOrigin(b, w, h, screenW, screenH, scale, useProportionalRef, inferredW, inferredH)
+                    HudRect(rx, ry, w, h)
                 }
                 var hasCollision = false
                 outer@ for (i in rects.indices) {
                     for (j in i + 1 until rects.size) {
-                        if (rects[i].first != rects[j].first && rects[i].second.intersects(rects[j].second)) {
+                        if (rects[i].intersects(rects[j])) {
                             hasCollision = true
                             break@outer
                         }
@@ -162,6 +276,116 @@ object HudLayoutMath {
         }
 
         return scale.coerceIn(MIN_AUTO_SCALE, 1.0)
+    }
+
+    /**
+     * Resolves all visible HUD boxes with responsive scaling, proportional remapping for layouts
+     * authored on larger screens (including legacy huge cross-screen offsets), and a final
+     * anti-clump de-overlap pass so panels never stack on top of each other when shrunk.
+     */
+    fun resolveResponsiveLayout(
+        boxes: List<HudBoxMeasure>,
+        screenW: Int,
+        screenH: Int,
+        autoResize: Boolean = true,
+        refScreenW: Int = 0,
+        refScreenH: Int = 0,
+    ): List<ResolvedHudBoxLayout> {
+        if (boxes.isEmpty()) return emptyList()
+        val (inferredW, inferredH) = inferReferenceViewport(boxes, screenW, screenH, refScreenW, refScreenH)
+        val useProportionalRef = autoResize && (inferredW > screenW || inferredH > screenH)
+        val autoScale = computeAutoScale(
+            boxes = boxes,
+            screenW = screenW,
+            screenH = screenH,
+            enabled = autoResize,
+            refScreenW = refScreenW,
+            refScreenH = refScreenH,
+        )
+
+        val resolved = ArrayList<ResolvedHudBoxLayout>(boxes.size)
+        for (b in boxes) {
+            val eff = (b.userScale.coerceIn(MIN_USER_SCALE, MAX_USER_SCALE) * autoScale)
+                .coerceIn(if (autoResize) MIN_AUTO_SCALE else MIN_USER_SCALE, MAX_USER_SCALE)
+            val (w, h) = scaledSize(
+                baseW = b.baseWidth,
+                baseH = b.baseHeight,
+                scale = eff,
+                minScale = if (autoResize) MIN_AUTO_SCALE else MIN_USER_SCALE,
+            )
+            val (rx, ry) = resolveBoxOrigin(b, w, h, screenW, screenH, autoScale, useProportionalRef, inferredW, inferredH)
+            resolved.add(ResolvedHudBoxLayout(HudRect(rx, ry, w, h), effectiveScale = eff, autoScale = autoScale))
+        }
+
+        if (!autoResize || resolved.size < 2) return resolved
+
+        // Anti-clump de-overlap pass: process boxes top-to-bottom, left-to-right so stacked layouts
+        // preserve their visual ordering while never piling onto (0, 0).
+        val order = resolved.indices.sortedWith(compareBy<Int> { resolved[it].rect.y }.thenBy { resolved[it].rect.x })
+        val placed = ArrayList<HudRect>(resolved.size)
+        val gap = if (autoScale < 0.7) 2 else 4
+        for (idx in order) {
+            val cur = resolved[idx]
+            var rect = cur.rect
+            if (placed.any { it.intersects(rect) }) {
+                var resolvedRect: HudRect? = null
+                // Try nudging downward below any colliding box first (preserves vertical stacks).
+                var candY = rect.y
+                for (attempt in 0 until 8) {
+                    val blocker = placed.firstOrNull { it.intersects(HudRect(rect.x, candY, rect.width, rect.height)) }
+                        ?: run {
+                            resolvedRect = HudRect(rect.x, candY, rect.width, rect.height)
+                            break
+                        }
+                    val nextY = blocker.bottom + gap
+                    if (nextY + rect.height <= screenH) {
+                        candY = nextY
+                    } else {
+                        break
+                    }
+                }
+                // Fallback: try placing to the right of the colliding box on the same band.
+                if (resolvedRect == null) {
+                    var candX = rect.x
+                    for (attempt in 0 until 8) {
+                        val blocker = placed.firstOrNull { it.intersects(HudRect(candX, rect.y, rect.width, rect.height)) }
+                            ?: run {
+                                resolvedRect = HudRect(candX, rect.y, rect.width, rect.height)
+                                break
+                            }
+                        val nextX = blocker.right + gap
+                        if (nextX + rect.width <= screenW) {
+                            candX = nextX
+                        } else {
+                            break
+                        }
+                    }
+                }
+                // Fallback: try upward above the colliding box.
+                if (resolvedRect == null) {
+                    var candUpY = rect.y
+                    for (attempt in 0 until 8) {
+                        val blocker = placed.firstOrNull { it.intersects(HudRect(rect.x, candUpY, rect.width, rect.height)) }
+                            ?: run {
+                                resolvedRect = HudRect(rect.x, candUpY, rect.width, rect.height)
+                                break
+                            }
+                        val nextY = blocker.y - gap - rect.height
+                        if (nextY >= 0) {
+                            candUpY = nextY
+                        } else {
+                            break
+                        }
+                    }
+                }
+                if (resolvedRect != null) {
+                    rect = resolvedRect
+                    resolved[idx] = cur.copy(rect = rect)
+                }
+            }
+            placed.add(rect)
+        }
+        return resolved
     }
 
     fun clampOnScreen(

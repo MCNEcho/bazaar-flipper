@@ -127,44 +127,30 @@ object FlipHudOverlay {
                 userScale = d.config.scale,
             )
         }
-        val autoScale = HudLayoutMath.computeAutoScale(
+        val resolvedLayouts = HudLayoutMath.resolveResponsiveLayout(
             boxes = measures,
             screenW = screenW,
             screenH = screenH,
-            enabled = layout.autoResize,
+            autoResize = layout.autoResize,
+            refScreenW = layout.refScreenWidth,
+            refScreenH = layout.refScreenHeight,
         )
 
         val result = ArrayList<HudBoxRenderData>(drafts.size)
-        for (draft in drafts) {
-            val elCfg = draft.config
-            val effectiveScale = (elCfg.scale.coerceIn(HudLayoutMath.MIN_USER_SCALE, HudLayoutMath.MAX_USER_SCALE) * autoScale)
-                .coerceIn(HudLayoutMath.MIN_AUTO_SCALE, HudLayoutMath.MAX_USER_SCALE)
-            val (scaledW, scaledH) = HudLayoutMath.scaledSize(
-                baseW = draft.baseWidth,
-                baseH = draft.baseHeight,
-                scale = effectiveScale,
-                minScale = HudLayoutMath.MIN_AUTO_SCALE,
-            )
-            val (x, y) = HudLayoutMath.resolvePosition(
-                anchor = elCfg.anchor,
-                offsetX = HudLayoutMath.scaleOffset(elCfg.offsetX, autoScale),
-                offsetY = HudLayoutMath.scaleOffset(elCfg.offsetY, autoScale),
-                boxW = scaledW,
-                boxH = scaledH,
-                screenW = screenW,
-                screenH = screenH,
-            )
+        for (i in drafts.indices) {
+            val draft = drafts[i]
+            val resolved = resolvedLayouts[i]
             result.add(
                 HudBoxRenderData(
                     id = draft.id,
                     baseWidth = draft.baseWidth,
                     baseHeight = draft.baseHeight,
                     lines = draft.lines,
-                    config = elCfg,
-                    rect = HudRect(x, y, scaledW, scaledH),
+                    config = draft.config,
+                    rect = resolved.rect,
                     sparklineSeries = draft.sparklineSeries,
-                    effectiveScale = effectiveScale,
-                    autoScale = autoScale,
+                    effectiveScale = resolved.effectiveScale,
+                    autoScale = resolved.autoScale,
                 ),
             )
         }

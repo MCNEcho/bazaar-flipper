@@ -154,6 +154,36 @@ class HudAndControlFlowTest {
         assertEquals(120, HudLayoutMath.unscaleOffset(scaledOff, 0.5))
         assertEquals(8, HudLayoutMath.scaleOffset(8, 1.0))
         assertEquals(8, HudLayoutMath.unscaleOffset(8, 1.0))
+
+        // Nearest anchor re-anchoring picks local corner instead of huge cross-screen offsets.
+        assertEquals(HudAnchor.TOP_LEFT, HudLayoutMath.nearestAnchor(10, 20, 180, 80, 960, 540))
+        assertEquals(HudAnchor.BOTTOM_RIGHT, HudLayoutMath.nearestAnchor(760, 440, 180, 80, 960, 540))
+        assertEquals(HudAnchor.CENTER, HudLayoutMath.nearestAnchor(400, 230, 160, 80, 960, 540))
+
+        // Real-world legacy dragged config (support bundle #1: huge negative cross-screen offsets
+        // authored on a 1920x1080 screen) must NEVER pile onto (0, 0) when shrunk to 960x540..320x180!
+        val legacyDraggedLeftStack = listOf(
+            HudBoxMeasure(HudAnchor.TOP_LEFT, 0, 267, baseWidth = 250, baseHeight = 96, userScale = 1.0),
+            HudBoxMeasure(HudAnchor.BOTTOM_LEFT, 0, -781, baseWidth = 205, baseHeight = 76, userScale = 1.0),
+            HudBoxMeasure(HudAnchor.BOTTOM_RIGHT, -1799, -884, baseWidth = 210, baseHeight = 104, userScale = 1.0),
+            HudBoxMeasure(HudAnchor.TOP_RIGHT, -1684, 62, baseWidth = 165, baseHeight = 46, userScale = 1.0),
+        )
+        for ((w, h) in listOf(960 to 540, 640 to 360, 480 to 270, 427 to 240, 320 to 180)) {
+            val resolved = HudLayoutMath.resolveResponsiveLayout(legacyDraggedLeftStack, w, h, autoResize = true)
+            assertEquals(4, resolved.size)
+            for (r in resolved) {
+                assertTrue(r.rect.x >= 0 && r.rect.right <= w, "Box ${r.rect} out of X bounds at ${w}x$h")
+                assertTrue(r.rect.y >= 0 && r.rect.bottom <= h, "Box ${r.rect} out of Y bounds at ${w}x$h")
+            }
+            for (i in resolved.indices) {
+                for (j in i + 1 until resolved.size) {
+                    assertFalse(
+                        resolved[i].rect.intersects(resolved[j].rect),
+                        "Legacy dragged boxes $i (${resolved[i].rect}) and $j (${resolved[j].rect}) overlapped at ${w}x$h",
+                    )
+                }
+            }
+        }
     }
 
     @Test
