@@ -426,6 +426,9 @@ class BazaarAutomationEngine(
     private var maxOrdersHitUntilClear: Boolean = false
     private var lastManageOrdersGridOverflowed: Boolean = false
     private val sellCancelSlotSkipLoggedAtMs = LinkedHashMap<String, Long>()
+    private val sellCancelSlotWarnNotifiedAtMs = LinkedHashMap<String, Long>()
+    private val consecutiveSellRollbackCountsBySlug = LinkedHashMap<String, Int>()
+    private var taxTierMismatchWarnedLimit: Int? = null
     private var lastInvReserveLogAtMs: Long = 0L
     @Volatile
     private var publishedBuyOrderCoins: Double = 0.0
@@ -647,6 +650,7 @@ class BazaarAutomationEngine(
         serverOrderLimit = null
         maxOrdersHitUntilClear = false
         lastManageOrdersGridOverflowed = false
+        taxTierMismatchWarnedLimit = null
     }
 
     fun notifyBackgroundOutbid() {
@@ -1069,6 +1073,8 @@ class BazaarAutomationEngine(
         awaitingClaimCheck = null
         relistAfterCancel = null
         confirmSellSuppressedUntilMs.clear()
+        consecutiveSellRollbackCountsBySlug.clear()
+        sellCancelSlotWarnNotifiedAtMs.clear()
         pendingSubmitVerification = null
         pendingChatSkipSide = null
         pendingChatSkipReason = null
@@ -1532,9 +1538,12 @@ class BazaarAutomationEngine(
                     return
                 }
                 val restored = restoreLateRolledBackOrder(event, slug, now)
-                if (!restored && event.side == "SELL" && event.quantity > 0) {
-                    // Manual SELL placement (or idle placement without a sweep): protect its units in escrow immediately!
-                    adjustActiveSellUnits(slug, event.quantity.toLong())
+                if (event.side == "SELL") {
+                    consecutiveSellRollbackCountsBySlug.remove(slug)
+                    if (!restored && event.quantity > 0) {
+                        // Manual SELL placement (or idle placement without a sweep): protect its units in escrow immediately!
+                        adjustActiveSellUnits(slug, event.quantity.toLong())
+                    }
                 }
                 return
             }
@@ -1772,6 +1781,14 @@ class BazaarAutomationEngine(
                 activeOrdersCount = maxOf(activeOrdersCount, event.limit)
                 backoffUntilMs = maxOf(backoffUntilMs, now + cooldownBackoffMs)
                 onDiagnosticLog("WARN", "Server rejected order: maximum of ${event.limit} Bazaar orders reached")
+                val configuredTier = taxTierProvider()
+                if (event.limit < configuredTier.maxBazaarOrderSlots && taxTierMismatchWarnedLimit != event.limit) {
+                    taxTierMismatchWarnedLimit = event.limit
+                    onNotification(
+                        "WARN",
+                        "Server max Bazaar orders is ${event.limit}, but Tax Tier is set to ${configuredTier.displayName} (${configuredTier.maxBazaarOrderSlots} slots) — update Bazaar Tax Tier in Settings!",
+                    )
+                }
                 if (mode == AutomationMode.BUY_ORDER || mode == AutomationMode.SELL_OFFER) {
                     stop("Reached maximum of ${event.limit} Bazaar orders", closeScreen = true)
                 } else if (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) {
@@ -2425,6 +2442,7 @@ class BazaarAutomationEngine(
         orderTracker.clearSuppression(rb.side, rb.itemName)
         if (rb.side == "SELL") {
             confirmSellSuppressedUntilMs.remove(rb.slug)
+            consecutiveSellRollbackCountsBySlug.remove(rb.slug)
         }
         val restoreVol = if (rb.recordedVolumeCoins > 0.0) rb.recordedVolumeCoins else event.totalCoins
         orderTracker.recordOrderPlaced(
@@ -2473,6 +2491,24 @@ class BazaarAutomationEngine(
         return true
     }
 
+    private fun recordSellRollbackBackoffSec(slug: String, itemName: String, reason: String): Long {
+        val count = (consecutiveSellRollbackCountsBySlug[slug] ?: 0) + 1
+        consecutiveSellRollbackCountsBySlug[slug] = count
+        val sec = when (count) {
+            1 -> MISSING_ORDER_SUPPRESS_SEC // 2m
+            2 -> 300L                       // 5m
+            3 -> 900L                       // 15m
+            else -> 1_800L                  // 30m
+        }
+        if (count >= 3) {
+            onNotification(
+                "WARN",
+                "Repeated SELL rollback for $itemName (${count}x: $reason) — backing off ${sec / 60}m (check order slots or item eligibility)",
+            )
+        }
+        return sec
+    }
+
     private fun completeVerifiedSubmit(
         pending: PendingSubmitVerification,
         now: Long,
@@ -2481,6 +2517,9 @@ class BazaarAutomationEngine(
         pendingSubmitVerification = null
         confirmClicked = false
         consecutiveConfirmSkips = 0
+        if (pending.side == "SELL") {
+            consecutiveSellRollbackCountsBySlug.remove(pending.slug)
+        }
         if (mode == AutomationMode.BUY_ORDER || mode == AutomationMode.SELL_OFFER) {
             submitSent = false
             return finish("Verified ${pending.side.lowercase(Locale.ROOT)} order placed: ${pending.itemName}")
@@ -2570,11 +2609,16 @@ class BazaarAutomationEngine(
                     lastProgressAtMs = now
                     return AutomationAction.None
                 }
-                // Still missing after settle window -> roll back, suppress for 2 minutes, and move on (NO retry!).
+                // Still missing after settle window -> roll back, suppress with exponential backoff on repeated SELL rollbacks.
                 rollbackPendingSubmit(saveForLateRestore = true, now = now)
-                orderTracker.suppress(pending.side, pending.itemName, MISSING_ORDER_SUPPRESS_SEC, now)
+                val suppressSec = if (pending.side == "SELL") {
+                    recordSellRollbackBackoffSec(pending.slug, pending.itemName, reason = "missing in Manage Orders")
+                } else {
+                    MISSING_ORDER_SUPPRESS_SEC
+                }
+                orderTracker.suppress(pending.side, pending.itemName, suppressSec, now)
                 if (pending.side == "SELL") {
-                    confirmSellSuppressedUntilMs[pending.slug] = now + MISSING_ORDER_SUPPRESS_SEC * 1_000L
+                    confirmSellSuppressedUntilMs[pending.slug] = now + suppressSec * 1_000L
                 }
                 if (mode == AutomationMode.BUY_ORDER || mode == AutomationMode.SELL_OFFER) {
                     return stop("Order ${pending.side} ${pending.itemName} missing in Manage Orders; rolled back", closeScreen = true)
@@ -2582,7 +2626,7 @@ class BazaarAutomationEngine(
                 autoNextMode = AutomationMode.MANAGE_ORDERS
                 step = Step.INSPECT_MANAGE
                 lastProgressAtMs = now
-                lastMessage = "Order ${pending.side} ${pending.itemName} missing in Manage Orders; rolled back & suppressed 2m"
+                lastMessage = "Order ${pending.side} ${pending.itemName} missing in Manage Orders; rolled back & suppressed ${suppressSec / 60}m"
                 return tickManageOrders(now, screen)
             }
             else -> {
@@ -3934,8 +3978,13 @@ class BazaarAutomationEngine(
                                         ?.let { (it - 0.1).coerceAtLeast(0.1) }
                                     val msg = "Skipped $decision cancel for SELL ${entry.itemName} (${unsoldQty}x needs $reqSlots free slots, only $freeSlotsNow free)"
                                     onDiagnosticLog("WARN", msg)
+                                    val lastNotify = sellCancelSlotWarnNotifiedAtMs[skipSlug] ?: 0L
                                     if (projectedSell != null && isBelowStopLossFloor(entry.itemName, projectedSell)) {
+                                        sellCancelSlotWarnNotifiedAtMs[skipSlug] = now
                                         onNotification("WARN", "$msg (underwater/stop-loss blocked by inventory)")
+                                    } else if (now - lastNotify >= 300_000L) {
+                                        sellCancelSlotWarnNotifiedAtMs[skipSlug] = now
+                                        onNotification("WARN", "$msg — free inventory space so this SELL offer can relist")
                                     }
                                 }
                                 continue
@@ -4987,14 +5036,6 @@ class BazaarAutomationEngine(
                     lastMessage = "Sell-off waiting for open Bazaar order slot ($activeOrdersCount/$srvLimit)"
                     return AutomationAction.None
                 }
-                val hasConfirmSuppressed = confirmSellSuppressedUntilMs.values.any { it > now }
-                if (hasConfirmSuppressed) {
-                    val nextExpiry = confirmSellSuppressedUntilMs.values.filter { it > now }.minOrNull()
-                    backoffUntilMs = maxOf(now + 1_000L, nextExpiry ?: (now + cooldownBackoffMs))
-                    lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
-                    lastMessage = "Finish selling: waiting for confirm-suppressed item to retry"
-                    return AutomationAction.None
-                }
                 val openNonBlacklistedSells = lastManageOrdersActiveOrders.filter {
                     it.side.equals("SELL", ignoreCase = true) && !isItemBlacklistedProvider(it.itemName)
                 }
@@ -5002,7 +5043,16 @@ class BazaarAutomationEngine(
                 val hasCoinsToClaim = currentScreen?.claimAllCoinsHasCoins == true
                 val hasDeferredSellItem = hasActionableInventorySell(now)
                 val hasRecentPendingPlacement = recentConfirmedPlacements.any { now - it.confirmedAtMs < RECENT_PLACEMENT_GRACE_MS }
-                if (openNonBlacklistedSells.isNotEmpty() || hasOpenBuy || hasCoinsToClaim || hasDeferredSellItem || hasRecentPendingPlacement) {
+                val hasConfirmSuppressed = confirmSellSuppressedUntilMs.values.any { it > now }
+                if (hasConfirmSuppressed && openNonBlacklistedSells.isEmpty() && !hasOpenBuy && !hasCoinsToClaim && !hasDeferredSellItem) {
+                    val nextExpiry = confirmSellSuppressedUntilMs.values.filter { it > now }.minOrNull()
+                    val cappedExpiry = minOf(nextExpiry ?: (now + cooldownBackoffMs), now + 30_000L)
+                    backoffUntilMs = maxOf(now + 1_000L, cappedExpiry)
+                    lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
+                    lastMessage = "Finish selling: waiting for confirm-suppressed item to retry"
+                    return AutomationAction.None
+                }
+                if (openNonBlacklistedSells.isNotEmpty() || hasOpenBuy || hasCoinsToClaim || hasDeferredSellItem || hasRecentPendingPlacement || hasConfirmSuppressed) {
                     val underwaterCount = if (sellOffIgnoreStopLoss) {
                         0
                     } else {
