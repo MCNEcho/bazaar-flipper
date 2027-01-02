@@ -192,6 +192,9 @@ data class HudElementConfig(
 data class HudLayoutConfig(
     val enabled: Boolean = true,
     val hideWhenIdle: Boolean = true,
+    val autoResize: Boolean = true,
+    val refScreenWidth: Int = 0,
+    val refScreenHeight: Int = 0,
     val hideInF1: Boolean = true,
     val hideInF3: Boolean = true,
     val hideInMenus: Boolean = false,
@@ -411,6 +414,8 @@ data class AppConfig(
         )
 
         val fixedHud = hud.copy(
+            refScreenWidth = clampInt("hud.refScreenWidth", hud.refScreenWidth, 0, 16_000),
+            refScreenHeight = clampInt("hud.refScreenHeight", hud.refScreenHeight, 0, 16_000),
             topFlips = validateHudElement("hud.topFlips", hud.topFlips),
             activeOrders = validateHudElement("hud.activeOrders", hud.activeOrders),
             sessionProfit = validateHudElement("hud.sessionProfit", hud.sessionProfit),

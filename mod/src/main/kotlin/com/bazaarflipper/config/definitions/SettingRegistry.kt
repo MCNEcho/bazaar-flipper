@@ -860,6 +860,18 @@ object SettingRegistry {
             setter = { c, v -> c.copy(hud = c.hud.copy(hideWhenIdle = v)) },
         ),
         spec(
+            id = "hud.autoResize",
+            category = SettingCategory.HUD,
+            group = "visibility",
+            type = SettingType.BoolType,
+            defaultValue = defaults.hud.autoResize,
+            disabledReasonKey = "bazaar_flipper.setting.reason.hud_disabled",
+            keywords = listOf("hud", "resize", "auto", "scale", "small", "window", "shrink", "overlap", "clump"),
+            enabledWhen = { it.hud.enabled },
+            getter = { it.hud.autoResize },
+            setter = { c, v -> c.copy(hud = c.hud.copy(autoResize = v)) },
+        ),
+        spec(
             id = "hud.topFlips.visible",
             category = SettingCategory.HUD,
             group = "elements",

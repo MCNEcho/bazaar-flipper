@@ -619,6 +619,15 @@ object BazaarClientController {
         }
     }
 
+    private fun noRenderStatusFeedback(enabled: Boolean): String {
+        val activeNow = NoRenderStateMachine.isClientRunningForNoRender(automation.mode, automation.isPaused())
+        return when {
+            !enabled -> "[BazaarFlipper] No-Render AFK mode disabled."
+            activeNow -> "[BazaarFlipper] No-Render AFK mode enabled."
+            else -> "[BazaarFlipper] No-Render AFK mode armed (will activate while flipping is running)."
+        }
+    }
+
     fun toggleNoRenderFromAnyScreen(client: Minecraft): Boolean {
         val cfg = BazaarFlipperClient.config
         val enabled = NoRenderController.toggleManual(
@@ -628,9 +637,7 @@ object BazaarClientController {
             autoEnableSetting = cfg.autoNoRenderWhileFlipping,
             fpsCap = cfg.noRenderFpsCap,
         )
-        client.player?.sendSystemMessage(
-            Component.literal("[BazaarFlipper] No-Render AFK mode ${if (enabled) "enabled" else "disabled"}."),
-        )
+        client.player?.sendSystemMessage(Component.literal(noRenderStatusFeedback(enabled)))
         return enabled
     }
 
@@ -645,9 +652,7 @@ object BazaarClientController {
             autoEnableSetting = cfg.autoNoRenderWhileFlipping,
             fpsCap = cfg.noRenderFpsCap,
         )
-        client?.player?.sendSystemMessage(
-            Component.literal("[BazaarFlipper] No-Render AFK mode ${if (next) "enabled" else "disabled"}."),
-        )
+        client?.player?.sendSystemMessage(Component.literal(noRenderStatusFeedback(next)))
         return next
     }
 
@@ -1192,14 +1197,14 @@ object BazaarClientController {
                         autoEnableSetting = cfg.autoNoRenderWhileFlipping,
                         fpsCap = cfg.noRenderFpsCap,
                     )
-                    ctx.source.sendFeedback(Component.literal("[BazaarFlipper] No-Render AFK mode ${if (enabled) "enabled" else "disabled"}."))
+                    ctx.source.sendFeedback(Component.literal(noRenderStatusFeedback(enabled)))
                     Command.SINGLE_SUCCESS
                 }
                 .then(
                     ClientCommands.literal("on")
                         .executes { ctx ->
                             val cfg = BazaarFlipperClient.config
-                            NoRenderController.setManual(
+                            val enabled = NoRenderController.setManual(
                                 enabled = true,
                                 client = runCatching { Minecraft.getInstance() }.getOrNull(),
                                 automationMode = automation.mode,
@@ -1207,7 +1212,7 @@ object BazaarClientController {
                                 autoEnableSetting = cfg.autoNoRenderWhileFlipping,
                                 fpsCap = cfg.noRenderFpsCap,
                             )
-                            ctx.source.sendFeedback(Component.literal("[BazaarFlipper] No-Render AFK mode enabled."))
+                            ctx.source.sendFeedback(Component.literal(noRenderStatusFeedback(enabled)))
                             Command.SINGLE_SUCCESS
                         }
                 )
@@ -1223,7 +1228,7 @@ object BazaarClientController {
                                 autoEnableSetting = cfg.autoNoRenderWhileFlipping,
                                 fpsCap = cfg.noRenderFpsCap,
                             )
-                            ctx.source.sendFeedback(Component.literal("[BazaarFlipper] No-Render AFK mode disabled."))
+                            ctx.source.sendFeedback(Component.literal(noRenderStatusFeedback(false)))
                             Command.SINGLE_SUCCESS
                         }
                 )

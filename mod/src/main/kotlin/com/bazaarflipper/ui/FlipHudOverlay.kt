@@ -10,6 +10,7 @@ import com.bazaarflipper.config.model.HudLayoutConfig
 import com.bazaarflipper.telemetry.ModTelemetry
 import com.bazaarflipper.ui.compat.CornerStyle
 import com.bazaarflipper.ui.compat.McGuiCompat
+import com.bazaarflipper.ui.hud.HudBoxMeasure
 import com.bazaarflipper.ui.hud.HudLayoutMath
 import com.bazaarflipper.ui.hud.HudRect
 import com.bazaarflipper.ui.hud.ProfitSparklineMath
@@ -41,6 +42,8 @@ data class HudBoxRenderData(
     val config: HudElementConfig,
     val rect: HudRect,
     val sparklineSeries: List<Double> = emptyList(),
+    val effectiveScale: Double = config.scale,
+    val autoScale: Double = 1.0,
 )
 
 object FlipHudOverlay {
@@ -76,6 +79,15 @@ object FlipHudOverlay {
         HudBoxId.DATA_AGE -> layout.copy(dataAge = updated)
     }
 
+    private data class DraftBox(
+        val id: HudBoxId,
+        val config: HudElementConfig,
+        val lines: List<Pair<String, Int>>,
+        val sparklineSeries: List<Double>,
+        val baseWidth: Int,
+        val baseHeight: Int,
+    )
+
     fun computeBoxes(
         screenW: Int,
         screenH: Int,
@@ -84,8 +96,9 @@ object FlipHudOverlay {
         palette: ThemePalette,
         includeHidden: Boolean = false,
         samplePreview: Boolean = false,
+        allowDeOverlap: Boolean = true,
     ): List<HudBoxRenderData> {
-        val result = ArrayList<HudBoxRenderData>(4)
+        val drafts = ArrayList<DraftBox>(4)
         for (id in HudBoxId.entries) {
             val elCfg = elementConfig(layout, id)
             if (!includeHidden && !elCfg.visible) continue
@@ -102,25 +115,45 @@ object FlipHudOverlay {
             val lineStep = font.lineHeight + 2
             val sparkExtra = if (showSpark) SPARKLINE_HEIGHT + SPARKLINE_GAP else 0
             val baseH = PADDING * 2 + lines.size * lineStep - 2 + sparkExtra
-            val (scaledW, scaledH) = HudLayoutMath.scaledSize(baseW, baseH, elCfg.scale)
-            val (x, y) = HudLayoutMath.resolvePosition(
-                anchor = elCfg.anchor,
-                offsetX = elCfg.offsetX,
-                offsetY = elCfg.offsetY,
-                boxW = scaledW,
-                boxH = scaledH,
-                screenW = screenW,
-                screenH = screenH,
+            drafts.add(DraftBox(id, elCfg, lines, sparklineSeries, baseW, baseH))
+        }
+
+        val measures = drafts.map { d ->
+            HudBoxMeasure(
+                anchor = d.config.anchor,
+                offsetX = d.config.offsetX,
+                offsetY = d.config.offsetY,
+                baseWidth = d.baseWidth,
+                baseHeight = d.baseHeight,
+                userScale = d.config.scale,
+                visible = d.config.visible,
             )
+        }
+        val resolvedLayouts = HudLayoutMath.resolveResponsiveLayout(
+            boxes = measures,
+            screenW = screenW,
+            screenH = screenH,
+            autoResize = layout.autoResize,
+            refScreenW = layout.refScreenWidth,
+            refScreenH = layout.refScreenHeight,
+            allowDeOverlap = allowDeOverlap,
+        )
+
+        val result = ArrayList<HudBoxRenderData>(drafts.size)
+        for (i in drafts.indices) {
+            val draft = drafts[i]
+            val resolved = resolvedLayouts[i]
             result.add(
                 HudBoxRenderData(
-                    id = id,
-                    baseWidth = baseW,
-                    baseHeight = baseH,
-                    lines = lines,
-                    config = elCfg,
-                    rect = HudRect(x, y, scaledW, scaledH),
-                    sparklineSeries = sparklineSeries,
+                    id = draft.id,
+                    baseWidth = draft.baseWidth,
+                    baseHeight = draft.baseHeight,
+                    lines = draft.lines,
+                    config = draft.config,
+                    rect = resolved.rect,
+                    sparklineSeries = draft.sparklineSeries,
+                    effectiveScale = resolved.effectiveScale,
+                    autoScale = resolved.autoScale,
                 ),
             )
         }
@@ -143,7 +176,7 @@ object FlipHudOverlay {
             dimmed -> ColorMath.multiplyAlpha(palette.border, 0.5)
             else -> palette.border
         }
-        val scale = box.config.scale.coerceIn(0.5, 2.5).toFloat()
+        val scale = box.effectiveScale.coerceIn(HudLayoutMath.MIN_AUTO_SCALE, HudLayoutMath.MAX_USER_SCALE).toFloat()
         val lineStep = font.lineHeight + 2
 
         McGuiCompat.withPose(graphics) {
