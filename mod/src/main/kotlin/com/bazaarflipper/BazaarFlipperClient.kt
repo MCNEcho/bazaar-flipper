@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 object BazaarFlipperClient : ClientModInitializer {
     const val MOD_ID = "bazaar_flipper"
-    const val FALLBACK_VERSION = "0.3.4-beta.5"
+    const val FALLBACK_VERSION = "0.4.0"
 
     @Volatile
     var modVersion: String = FALLBACK_VERSION

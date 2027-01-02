@@ -1,9 +1,9 @@
 {
   "releases": [
     {
-      "version": "0.3.4",
-      "date": "2027-01-01",
-      "title": "Auto-Recovery, No-Render AFK, Large Purse & Support Bundles",
+      "version": "0.4.0",
+      "date": "2027-01-02",
+      "title": "No-Render AFK, Large Purse, Limbo Recovery, Responsive HUD & Engine Hardening",
       "sections": [
         {
           "heading": "New Features",
