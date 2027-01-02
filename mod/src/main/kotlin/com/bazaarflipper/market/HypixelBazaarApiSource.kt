@@ -29,6 +29,9 @@ class HypixelBazaarApiSource(
         private const val REQUEST_TIMEOUT_SECONDS = 15L
         private const val MIN_POLL_INTERVAL_MS = 10_000L
         private const val STALE_REFRESH_BACKOFF_MS = 5_000L
+        private const val ALIGNMENT_BUFFER_MS = 1_000L
+        private const val MAX_CADENCE_OVERSHOOT_MS = 10_000L
+        private const val FAST_ALIGN_MAX_CONFIG_MS = 25_000L
         private val S_MAXAGE_REGEX = Regex("""s-maxage\s*=\s*(\d+)""", RegexOption.IGNORE_CASE)
         private val MAXAGE_REGEX = Regex("""max-age\s*=\s*(\d+)""", RegexOption.IGNORE_CASE)
 
@@ -42,31 +45,51 @@ class HypixelBazaarApiSource(
             configuredIntervalMs: Long = 15_000L,
         ): Long {
             val safeMin = minIntervalMs.coerceAtLeast(MIN_POLL_INTERVAL_MS)
-            val safeMax = max(configuredIntervalMs, 60_000L)
+            val baseIntervalMs = configuredIntervalMs.coerceAtLeast(safeMin)
             val unchanged = previousLastUpdatedMs > 0L && lastUpdatedMs > 0L && lastUpdatedMs <= previousLastUpdatedMs
 
-            val maxAgeSec = cacheControlHeader?.let { cc ->
-                S_MAXAGE_REGEX.find(cc)?.groupValues?.get(1)?.toLongOrNull()
-                    ?: MAXAGE_REGEX.find(cc)?.groupValues?.get(1)?.toLongOrNull()
+            if (baseIntervalMs > FAST_ALIGN_MAX_CONFIG_MS) {
+                val slowDelayMs = if (unchanged) baseIntervalMs + STALE_REFRESH_BACKOFF_MS else baseIntervalMs
+                return nowMs + slowDelayMs
             }
-            if (maxAgeSec != null && maxAgeSec > 0L) {
-                val ageSec = ageHeader?.trim()?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
-                val ttlMs = (maxAgeSec - ageSec).coerceAtLeast(0L) * 1_000L + 1_000L
+
+            val alignmentCapMs = max(baseIntervalMs + MAX_CADENCE_OVERSHOOT_MS, FAST_ALIGN_MAX_CONFIG_MS)
+            val ageSec = ageHeader?.trim()?.toLongOrNull()?.coerceAtLeast(0L)
+            val sMaxAgeSec = cacheControlHeader?.let { S_MAXAGE_REGEX.find(it)?.groupValues?.get(1)?.toLongOrNull() }
+                ?.takeIf { it > 0L }
+            val maxAgeSec = cacheControlHeader?.let { MAXAGE_REGEX.find(it)?.groupValues?.get(1)?.toLongOrNull() }
+                ?.takeIf { it > 0L }
+            val effectiveMaxAgeSec = listOfNotNull(sMaxAgeSec, maxAgeSec).minOrNull()
+            val cacheTtlMs = effectiveMaxAgeSec?.let { maxAge ->
+                val ttlMs = (maxAge - (ageSec ?: 0L)).coerceAtLeast(0L) * 1_000L + ALIGNMENT_BUFFER_MS
                 val withBackoff = if (unchanged) ttlMs + STALE_REFRESH_BACKOFF_MS else ttlMs
-                return nowMs + withBackoff.coerceIn(safeMin, safeMax)
+                withBackoff.takeIf { it <= alignmentCapMs }?.coerceIn(safeMin, alignmentCapMs)
             }
 
-            if (previousLastUpdatedMs > 0L && lastUpdatedMs > previousLastUpdatedMs) {
-                val observedCadenceMs = (lastUpdatedMs - previousLastUpdatedMs).coerceIn(safeMin, safeMax)
-                val target = max(nowMs + safeMin, lastUpdatedMs + observedCadenceMs + 1_000L)
-                return target.coerceAtMost(nowMs + safeMax)
+            val observedCadenceDelayMs = if (!unchanged && previousLastUpdatedMs > 0L && lastUpdatedMs > previousLastUpdatedMs) {
+                val deltaMs = lastUpdatedMs - previousLastUpdatedMs
+                if (deltaMs in safeMin..alignmentCapMs) {
+                    val snapshotAgeMs = when {
+                        ageSec != null && ageSec * 1_000L <= deltaMs -> ageSec * 1_000L
+                        nowMs >= lastUpdatedMs && (nowMs - lastUpdatedMs) <= deltaMs -> nowMs - lastUpdatedMs
+                        else -> 0L
+                    }
+                    (deltaMs - snapshotAgeMs + ALIGNMENT_BUFFER_MS).coerceIn(safeMin, alignmentCapMs)
+                } else {
+                    null
+                }
+            } else {
+                null
             }
 
-            if (unchanged) {
-                return nowMs + (configuredIntervalMs + STALE_REFRESH_BACKOFF_MS).coerceIn(safeMin, safeMax)
+            val chosenDelayMs = when {
+                cacheTtlMs != null && observedCadenceDelayMs != null -> minOf(cacheTtlMs, observedCadenceDelayMs)
+                observedCadenceDelayMs != null -> observedCadenceDelayMs
+                cacheTtlMs != null -> cacheTtlMs
+                unchanged -> (baseIntervalMs + STALE_REFRESH_BACKOFF_MS).coerceIn(safeMin, alignmentCapMs)
+                else -> baseIntervalMs.coerceIn(safeMin, alignmentCapMs)
             }
-
-            return nowMs + configuredIntervalMs.coerceIn(safeMin, safeMax)
+            return nowMs + chosenDelayMs
         }
 
         fun parseBazaarResponse(
@@ -369,6 +392,7 @@ class HypixelBazaarApiSource(
                         minIntervalMs = MIN_POLL_INTERVAL_MS,
                         configuredIntervalMs = configuredIntervalMs,
                     )
+                    val updated = previousLastUpdatedMs <= 0L || parsed.apiLastUpdatedEpochMs > previousLastUpdatedMs
                     if (parsed.apiLastUpdatedEpochMs > previousLastUpdatedMs) {
                         previousLastUpdatedMs = parsed.apiLastUpdatedEpochMs
                     }
@@ -378,7 +402,8 @@ class HypixelBazaarApiSource(
                     snapshotRef.set(snapshot)
                     lastSuccessEpochMs = nowMs
                     lastError = null
-                    onLog("DEBUG", "Bazaar API synced ${snapshot.quotes.size} products (nextSync=${nextDelayMs / 1_000L}s)")
+                    val updatedTag = if (updated) "fresh" else "unchanged"
+                    onLog("DEBUG", "Bazaar API synced ${snapshot.quotes.size} products (nextSync=${nextDelayMs / 1_000L}s, $updatedTag)")
                     onSnapshot(snapshot)
                 } catch (ex: Exception) {
                     lastError = ex.message ?: ex.javaClass.simpleName
