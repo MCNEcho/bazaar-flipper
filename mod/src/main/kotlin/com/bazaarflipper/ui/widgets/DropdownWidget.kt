@@ -31,10 +31,35 @@ class DropdownWidget<T>(
     var expanded: Boolean = false
         private set
 
+    var scrollOffset: Int = 0
+        private set
+
     private var highlightedIndex: Int = options.indexOf(selected).coerceAtLeast(0)
     private val optionHeight = 16
+    private val maxVisibleOptions = 8
 
-    fun overlayHeight(): Int = (options.size * optionHeight).coerceAtMost(optionHeight * 8)
+    fun visibleOptionCount(): Int = options.size.coerceAtMost(maxVisibleOptions)
+
+    fun maxScrollOffset(): Int = (options.size - maxVisibleOptions).coerceAtLeast(0)
+
+    fun overlayHeight(): Int = visibleOptionCount() * optionHeight
+
+    fun scrollBy(deltaRows: Int) {
+        scrollOffset = (scrollOffset + deltaRows).coerceIn(0, maxScrollOffset())
+    }
+
+    private fun ensureIndexVisible(index: Int) {
+        if (options.isEmpty()) {
+            scrollOffset = 0
+            return
+        }
+        val clamped = index.coerceIn(0, options.lastIndex)
+        if (clamped < scrollOffset) {
+            scrollOffset = clamped
+        } else if (clamped >= scrollOffset + maxVisibleOptions) {
+            scrollOffset = (clamped - maxVisibleOptions + 1).coerceIn(0, maxScrollOffset())
+        }
+    }
 
     override fun draw(
         graphics: GuiGraphicsExtractor,
@@ -71,24 +96,30 @@ class DropdownWidget<T>(
         val p = ctx.palette
         val menuY = y + height + 2
         val menuH = overlayHeight()
+        val hasScrollbar = maxScrollOffset() > 0
+        val contentRightPad = if (hasScrollbar) 7 else 2
+        scrollOffset = scrollOffset.coerceIn(0, maxScrollOffset())
 
         McGuiCompat.drawRoundedRect(graphics, x, menuY, width, menuH, p.surface, ctx.cornerStyle)
         McGuiCompat.drawRoundedOutline(graphics, x, menuY, width, menuH, p.border, ctx.cornerStyle)
 
+        val visibleCount = visibleOptionCount()
         McGuiCompat.withScissor(graphics, x + 1, menuY + 1, x + width - 1, menuY + menuH - 1) {
-            options.forEachIndexed { idx, opt ->
-                val oy = menuY + idx * optionHeight
-                if (oy >= menuY + menuH) return@forEachIndexed
+            for (row in 0 until visibleCount) {
+                val idx = scrollOffset + row
+                if (idx !in options.indices) break
+                val opt = options[idx]
+                val oy = menuY + row * optionHeight
                 val rowHover = mouseX >= x && mouseX < x + width && mouseY >= oy && mouseY < oy + optionHeight
                 if (rowHover) highlightedIndex = idx
 
                 val isSelected = opt == selected
                 when {
-                    isSelected -> McGuiCompat.drawRoundedRect(graphics, x + 1, oy + 1, width - 2, optionHeight - 2, p.accent, ctx.cornerStyle)
-                    idx == highlightedIndex -> McGuiCompat.drawRoundedRect(graphics, x + 1, oy + 1, width - 2, optionHeight - 2, p.raisedSurface, ctx.cornerStyle)
+                    isSelected -> McGuiCompat.drawRoundedRect(graphics, x + 1, oy + 1, width - contentRightPad, optionHeight - 2, p.accent, ctx.cornerStyle)
+                    idx == highlightedIndex -> McGuiCompat.drawRoundedRect(graphics, x + 1, oy + 1, width - contentRightPad, optionHeight - 2, p.raisedSurface, ctx.cornerStyle)
                 }
                 val fg = if (isSelected) p.textOnAccent else p.primaryText
-                val clipped = McGuiCompat.ellipsize(ctx.font, labelOf(opt), (width - 12).coerceAtLeast(1))
+                val clipped = McGuiCompat.ellipsize(ctx.font, labelOf(opt), (width - 10 - contentRightPad).coerceAtLeast(1))
                 McGuiCompat.text(
                     graphics,
                     ctx.font,
@@ -99,6 +130,16 @@ class DropdownWidget<T>(
                     shadow = !isSelected,
                 )
             }
+            if (hasScrollbar) {
+                val trackX = x + width - 4
+                val trackY = menuY + 2
+                val trackH = (menuH - 4).coerceAtLeast(8)
+                graphics.fill(trackX, trackY, trackX + 2, trackY + trackH, ColorMath.multiplyAlpha(p.border, 0.55))
+                val thumbH = ((visibleCount.toDouble() / options.size.toDouble()) * trackH).toInt().coerceIn(10, trackH)
+                val thumbRange = (trackH - thumbH).coerceAtLeast(1)
+                val thumbY = trackY + ((scrollOffset.toDouble() / maxScrollOffset().toDouble()) * thumbRange).toInt()
+                graphics.fill(trackX, thumbY, trackX + 2, thumbY + thumbH, p.accent)
+            }
         }
     }
 
@@ -108,7 +149,8 @@ class DropdownWidget<T>(
             val menuY = y + height + 2
             val menuH = overlayHeight()
             if (mouseX >= x && mouseX < x + width && mouseY >= menuY && mouseY < menuY + menuH) {
-                val idx = ((mouseY - menuY) / optionHeight).toInt().coerceIn(0, options.lastIndex)
+                val row = ((mouseY - menuY) / optionHeight).toInt().coerceIn(0, visibleOptionCount() - 1)
+                val idx = (scrollOffset + row).coerceIn(0, options.lastIndex)
                 choose(idx)
                 return true
             }
@@ -121,7 +163,28 @@ class DropdownWidget<T>(
             expanded = !expanded
             focused = true
             highlightedIndex = options.indexOf(selected).coerceAtLeast(0)
+            if (expanded) {
+                ensureIndexVisible(highlightedIndex)
+            }
             McGuiCompat.playClickSound()
+            return true
+        }
+        return false
+    }
+
+    override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollY: Double): Boolean {
+        if (!enabled || !expanded || maxScrollOffset() <= 0) return false
+        val menuY = y + height + 2
+        val menuH = overlayHeight()
+        val overOverlay = mouseX >= x && mouseX < x + width && mouseY >= menuY && mouseY < menuY + menuH
+        if (!overOverlay && !contains(mouseX, mouseY)) return false
+        val delta = when {
+            scrollY > 0.0 -> -1
+            scrollY < 0.0 -> 1
+            else -> 0
+        }
+        if (delta != 0) {
+            scrollBy(delta)
             return true
         }
         return false
@@ -132,6 +195,8 @@ class DropdownWidget<T>(
         if (!expanded) {
             if (scancode == InputConstants.KEY_RETURN || scancode == InputConstants.KEY_SPACE) {
                 expanded = true
+                highlightedIndex = options.indexOf(selected).coerceAtLeast(0)
+                ensureIndexVisible(highlightedIndex)
                 return true
             }
             return false
@@ -139,10 +204,12 @@ class DropdownWidget<T>(
         return when (scancode) {
             InputConstants.KEY_UP -> {
                 highlightedIndex = (highlightedIndex - 1).coerceAtLeast(0)
+                ensureIndexVisible(highlightedIndex)
                 true
             }
             InputConstants.KEY_DOWN -> {
                 highlightedIndex = (highlightedIndex + 1).coerceAtMost(options.lastIndex)
+                ensureIndexVisible(highlightedIndex)
                 true
             }
             InputConstants.KEY_RETURN, InputConstants.KEY_SPACE -> {

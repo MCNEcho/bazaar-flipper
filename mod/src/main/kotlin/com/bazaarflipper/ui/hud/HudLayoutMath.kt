@@ -29,12 +29,139 @@ data class HudSnapResult(
     val guideY: Int?,
 )
 
+data class HudBoxMeasure(
+    val anchor: HudAnchor,
+    val offsetX: Int,
+    val offsetY: Int,
+    val baseWidth: Int,
+    val baseHeight: Int,
+    val userScale: Double = 1.0,
+)
+
 object HudLayoutMath {
     const val SNAP_PX = 6
+    const val MIN_USER_SCALE = 0.5
+    const val MAX_USER_SCALE = 2.5
+    const val MIN_AUTO_SCALE = 0.30
+    const val REF_SCREEN_WIDTH = 640
+    const val REF_SCREEN_HEIGHT = 360
 
-    fun scaledSize(baseW: Int, baseH: Int, scale: Double): Pair<Int, Int> {
-        val s = scale.coerceIn(0.5, 2.5)
-        return (baseW * s).roundToInt().coerceAtLeast(24) to (baseH * s).roundToInt().coerceAtLeast(16)
+    fun scaledSize(
+        baseW: Int,
+        baseH: Int,
+        scale: Double,
+        minScale: Double = MIN_USER_SCALE,
+    ): Pair<Int, Int> {
+        val lo = minScale.coerceIn(0.1, MAX_USER_SCALE)
+        val s = scale.coerceIn(lo, MAX_USER_SCALE)
+        val minW = if (lo < MIN_USER_SCALE) 16 else 24
+        val minH = if (lo < MIN_USER_SCALE) 12 else 16
+        return (baseW * s).roundToInt().coerceAtLeast(minW) to (baseH * s).roundToInt().coerceAtLeast(minH)
+    }
+
+    fun scaleOffset(offset: Int, autoScale: Double): Int =
+        if (autoScale >= 0.999) offset else (offset * autoScale).roundToInt()
+
+    fun unscaleOffset(scaledOffset: Int, autoScale: Double): Int =
+        if (autoScale >= 0.999 || autoScale <= 0.0) scaledOffset else (scaledOffset / autoScale).roundToInt()
+
+    private fun anchorCol(anchor: HudAnchor): Int = when (anchor) {
+        HudAnchor.TOP_LEFT, HudAnchor.MIDDLE_LEFT, HudAnchor.BOTTOM_LEFT -> 0
+        HudAnchor.TOP_CENTER, HudAnchor.CENTER, HudAnchor.BOTTOM_CENTER -> 1
+        HudAnchor.TOP_RIGHT, HudAnchor.MIDDLE_RIGHT, HudAnchor.BOTTOM_RIGHT -> 2
+    }
+
+    private fun anchorRow(anchor: HudAnchor): Int = when (anchor) {
+        HudAnchor.TOP_LEFT, HudAnchor.TOP_CENTER, HudAnchor.TOP_RIGHT -> 0
+        HudAnchor.MIDDLE_LEFT, HudAnchor.CENTER, HudAnchor.MIDDLE_RIGHT -> 1
+        HudAnchor.BOTTOM_LEFT, HudAnchor.BOTTOM_CENTER, HudAnchor.BOTTOM_RIGHT -> 2
+    }
+
+    /**
+     * Computes a unified responsive scale factor in [MIN_AUTO_SCALE, 1.0] for the visible HUD boxes
+     * so panels keep full size on standard/fullscreen viewports (>= 640x360 GUI-scaled px) and
+     * automatically shrink proportionally on smaller Minecraft windows without clumping together.
+     */
+    fun computeAutoScale(
+        boxes: List<HudBoxMeasure>,
+        screenW: Int,
+        screenH: Int,
+        enabled: Boolean = true,
+    ): Double {
+        if (!enabled || boxes.isEmpty() || screenW <= 0 || screenH <= 0) return 1.0
+
+        var scale = minOf(
+            1.0,
+            screenW.toDouble() / REF_SCREEN_WIDTH.toDouble(),
+            screenH.toDouble() / REF_SCREEN_HEIGHT.toDouble(),
+        )
+
+        val cellMaxW = Array(3) { IntArray(3) }
+        val cellMaxH = Array(3) { IntArray(3) }
+        for (box in boxes) {
+            val (uw, uh) = scaledSize(box.baseWidth, box.baseHeight, box.userScale)
+            val r = anchorRow(box.anchor)
+            val c = anchorCol(box.anchor)
+            if (uw > cellMaxW[r][c]) cellMaxW[r][c] = uw
+            if (uh > cellMaxH[r][c]) cellMaxH[r][c] = uh
+        }
+
+        // Fit each horizontal band (top / middle / bottom) with breathing room so opposite corners don't clump.
+        for (r in 0..2) {
+            val occupied = (0..2).count { cellMaxW[r][it] > 0 }
+            val sumW = cellMaxW[r][0] + cellMaxW[r][1] + cellMaxW[r][2]
+            if (sumW > 0) {
+                val budgetW = if (occupied >= 2) screenW * 0.86 else screenW * 0.92
+                scale = minOf(scale, budgetW / sumW.toDouble())
+            }
+        }
+
+        // Fit each vertical column (left / center / right) so top & bottom boxes stay cleanly separated.
+        for (c in 0..2) {
+            val occupied = (0..2).count { cellMaxH[it][c] > 0 }
+            val sumH = cellMaxH[0][c] + cellMaxH[1][c] + cellMaxH[2][c]
+            if (sumH > 0) {
+                val budgetH = if (occupied >= 2) screenH * 0.86 else screenH * 0.92
+                scale = minOf(scale, budgetH / sumH.toDouble())
+            }
+        }
+
+        scale = scale.coerceIn(MIN_AUTO_SCALE, 1.0)
+
+        // Final collision guard: if any two boxes with different anchors still intersect (e.g. tall
+        // custom panels or large user scales), nudge scale down cleanly until separated.
+        if (boxes.size >= 2) {
+            repeat(8) {
+                val rects = boxes.map { b ->
+                    val eff = (b.userScale.coerceIn(MIN_USER_SCALE, MAX_USER_SCALE) * scale)
+                        .coerceIn(MIN_AUTO_SCALE, MAX_USER_SCALE)
+                    val (w, h) = scaledSize(b.baseWidth, b.baseHeight, eff, minScale = MIN_AUTO_SCALE)
+                    val (rx, ry) = resolvePosition(
+                        anchor = b.anchor,
+                        offsetX = scaleOffset(b.offsetX, scale),
+                        offsetY = scaleOffset(b.offsetY, scale),
+                        boxW = w,
+                        boxH = h,
+                        screenW = screenW,
+                        screenH = screenH,
+                    )
+                    b.anchor to HudRect(rx, ry, w, h)
+                }
+                var hasCollision = false
+                outer@ for (i in rects.indices) {
+                    for (j in i + 1 until rects.size) {
+                        if (rects[i].first != rects[j].first && rects[i].second.intersects(rects[j].second)) {
+                            hasCollision = true
+                            break@outer
+                        }
+                    }
+                }
+                if (!hasCollision || scale <= MIN_AUTO_SCALE) return scale
+                scale = (scale * 0.90).coerceAtLeast(MIN_AUTO_SCALE)
+            }
+        }
+
+        return scale.coerceIn(MIN_AUTO_SCALE, 1.0)
     }
 
     fun clampOnScreen(

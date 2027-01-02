@@ -16,6 +16,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
+import kotlin.math.roundToInt
 
 class HudEditorScreen(
     parent: Screen?,
@@ -153,7 +154,9 @@ class HudEditorScreen(
         }
 
         // Bottom hint strip
-        val hintText = McGuiCompat.ellipsize(font, "${selectedId.label} • ${tr("bazaar_flipper.hud_editor.hint")}", width - 16)
+        val autoScale = boxes.firstOrNull()?.autoScale ?: 1.0
+        val autoTag = if (autoScale < 0.99) " • Auto-fit ${(autoScale * 100.0).roundToInt()}%" else ""
+        val hintText = McGuiCompat.ellipsize(font, "${selectedId.label}$autoTag • ${tr("bazaar_flipper.hud_editor.hint")}", width - 16)
         McGuiCompat.centeredText(graphics, font, hintText, width / 2, height - 14, p.primaryText, shadow = false)
     }
 
@@ -204,7 +207,9 @@ class HudEditorScreen(
             screenW = width,
             screenH = height,
         )
-        draft = FlipHudOverlay.withElementConfig(draft, dragId, target.config.copy(offsetX = offX, offsetY = offY))
+        val storedOffX = HudLayoutMath.unscaleOffset(offX, target.autoScale)
+        val storedOffY = HudLayoutMath.unscaleOffset(offY, target.autoScale)
+        draft = FlipHudOverlay.withElementConfig(draft, dragId, target.config.copy(offsetX = storedOffX, offsetY = storedOffY))
         return true
     }
 
@@ -263,7 +268,9 @@ class HudEditorScreen(
             screenW = width,
             screenH = height,
         )
-        draft = FlipHudOverlay.withElementConfig(draft, selectedId, box.config.copy(offsetX = offX, offsetY = offY))
+        val storedOffX = HudLayoutMath.unscaleOffset(offX, box.autoScale)
+        val storedOffY = HudLayoutMath.unscaleOffset(offY, box.autoScale)
+        draft = FlipHudOverlay.withElementConfig(draft, selectedId, box.config.copy(offsetX = storedOffX, offsetY = storedOffY))
     }
 
     private fun isShiftHeld(): Boolean =

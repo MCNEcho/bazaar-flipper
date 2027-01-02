@@ -139,21 +139,33 @@ object NoRenderOverlay {
         val maxTextW = lines.maxOf { font.width(it.first) }.coerceAtMost((screenW - 40).coerceAtLeast(140))
         val cardW = maxTextW + 28
         val cardH = lines.size * (font.lineHeight + 5) + 20
-        val cardX = (screenW - cardW) / 2
-        val cardY = (screenH - cardH) / 2
+        val cardScale = minOf(
+            1.0f,
+            ((screenW - 12).coerceAtLeast(80).toFloat() / cardW.toFloat()),
+            ((screenH - 12).coerceAtLeast(60).toFloat() / cardH.toFloat()),
+        ).coerceAtLeast(0.45f)
+        val scaledW = (cardW * cardScale).toInt()
+        val scaledH = (cardH * cardScale).toInt()
+        val cardX = (screenW - scaledW) / 2
+        val cardY = (screenH - scaledH) / 2
 
-        McGuiCompat.drawRoundedRect(graphics, cardX, cardY, cardW, cardH, palette.surface, CornerStyle.ROUNDED)
-        McGuiCompat.drawRoundedOutline(graphics, cardX, cardY, cardW, cardH, palette.border, CornerStyle.ROUNDED)
+        McGuiCompat.withPose(graphics) {
+            val pose = graphics.pose()
+            pose.translate(cardX.toFloat(), cardY.toFloat())
+            pose.scale(cardScale, cardScale)
+            McGuiCompat.drawRoundedRect(graphics, 0, 0, cardW, cardH, palette.surface, CornerStyle.ROUNDED)
+            McGuiCompat.drawRoundedOutline(graphics, 0, 0, cardW, cardH, palette.border, CornerStyle.ROUNDED)
 
-        var y = cardY + 12
-        for ((idx, pair) in lines.withIndex()) {
-            val clipped = McGuiCompat.ellipsize(font, pair.first, cardW - 24)
-            if (idx == 0 || idx == lines.lastIndex) {
-                McGuiCompat.centeredText(graphics, font, clipped, screenW / 2, y, pair.second)
-            } else {
-                McGuiCompat.text(graphics, font, clipped, cardX + 14, y, pair.second)
+            var y = 12
+            for ((idx, pair) in lines.withIndex()) {
+                val clipped = McGuiCompat.ellipsize(font, pair.first, cardW - 24)
+                if (idx == 0 || idx == lines.lastIndex) {
+                    McGuiCompat.centeredText(graphics, font, clipped, cardW / 2, y, pair.second)
+                } else {
+                    McGuiCompat.text(graphics, font, clipped, 14, y, pair.second)
+                }
+                y += font.lineHeight + 5
             }
-            y += font.lineHeight + 5
         }
     }
 }

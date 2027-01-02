@@ -192,6 +192,7 @@ data class HudElementConfig(
 data class HudLayoutConfig(
     val enabled: Boolean = true,
     val hideWhenIdle: Boolean = true,
+    val autoResize: Boolean = true,
     val hideInF1: Boolean = true,
     val hideInF3: Boolean = true,
     val hideInMenus: Boolean = false,

@@ -421,9 +421,19 @@ class ThemeEditorScreen(
                     }
                     hovered -> McGuiCompat.drawRoundedRect(graphics, leftRect.x + 3, ry + 1, leftRect.width - 6, rowH - 2, ColorMath.multiplyAlpha(p.raisedSurface, 0.55), cornerStyle)
                 }
-                val label = McGuiCompat.ellipsize(font, theme.name, leftRect.width - 26)
+                val label = McGuiCompat.ellipsize(font, theme.name, leftRect.width - 28)
                 McGuiCompat.text(graphics, font, label, leftRect.x + 10, ry + 5, if (active) p.primaryText else p.mutedText, shadow = false)
-                graphics.fill(leftRect.right - 13, ry + 4, leftRect.right - 5, ry + rowH - 4, theme.accent)
+                graphics.fill(leftRect.right - 15, ry + 4, leftRect.right - 7, ry + rowH - 4, theme.accent)
+            }
+            if (maxThemeScroll > 0) {
+                val trackH = (themeListBottom - themeListTop - 4).coerceAtLeast(10)
+                val trackX = leftRect.right - 4
+                val trackY = themeListTop + 2
+                graphics.fill(trackX, trackY, trackX + 2, trackY + trackH, ColorMath.multiplyAlpha(p.border, 0.5))
+                val visibleFrac = ((themeListBottom - themeListTop).toDouble() / (themes.size * rowH).toDouble()).coerceIn(0.15, 1.0)
+                val thumbH = (trackH * visibleFrac).toInt().coerceIn(10, trackH)
+                val thumbY = trackY + ((themeScroll.toDouble() / maxThemeScroll.toDouble()) * (trackH - thumbH)).toInt()
+                graphics.fill(trackX, thumbY, trackX + 2, thumbY + thumbH, p.accent)
             }
         }
 
@@ -449,8 +459,18 @@ class ThemeEditorScreen(
                 val swatchCol = role.getter(p)
                 graphics.fill(midRect.x + 8, ry + 4, midRect.x + 18, ry + rowH - 4, swatchCol)
                 graphics.outline(midRect.x + 8, ry + 4, 10, rowH - 8, p.border)
-                val label = McGuiCompat.ellipsize(font, role.label, midRect.width - 26)
+                val label = McGuiCompat.ellipsize(font, role.label, midRect.width - 28)
                 McGuiCompat.text(graphics, font, label, midRect.x + 22, ry + 5, if (active) p.primaryText else p.mutedText, shadow = false)
+            }
+            if (maxRoleScroll > 0) {
+                val trackH = (roleListBottom - roleListTop - 4).coerceAtLeast(10)
+                val trackX = midRect.right - 4
+                val trackY = roleListTop + 2
+                graphics.fill(trackX, trackY, trackX + 2, trackY + trackH, ColorMath.multiplyAlpha(p.border, 0.5))
+                val visibleFrac = ((roleListBottom - roleListTop).toDouble() / (ROLES.size * rowH).toDouble()).coerceIn(0.15, 1.0)
+                val thumbH = (trackH * visibleFrac).toInt().coerceIn(10, trackH)
+                val thumbY = trackY + ((roleScroll.toDouble() / maxRoleScroll.toDouble()) * (trackH - thumbH)).toInt()
+                graphics.fill(trackX, thumbY, trackX + 2, thumbY + thumbH, p.accent)
             }
         }
 

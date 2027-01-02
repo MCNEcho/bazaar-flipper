@@ -361,10 +361,38 @@ class V034LargePurseAndNoRenderTest {
         assertTrue(sm.autoEnabled)
         assertTrue(sm.isRenderingSuppressed)
 
-        // 4. Manual toggle works even while IDLE, and disconnect/shutdown restores idempotently.
+        // 4. No-Render ONLY activates while the client is actively running (never while IDLE or PAUSED),
+        //    arming while idle engages automatically once flipping starts, and disconnect/shutdown restores idempotently (#76).
         sm.sync(AutomationMode.IDLE, autoEnableSetting = false, fpsCap = 10, suspendForScreen = false, hasLevel = true, adapter = adapter)
         assertTrue(sm.toggleManual())
         sm.sync(AutomationMode.IDLE, autoEnableSetting = false, fpsCap = 10, suspendForScreen = false, hasLevel = true, adapter = adapter)
+        assertTrue(sm.isRequested, "Manual toggle while IDLE should arm No-Render")
+        assertFalse(sm.isRenderingSuppressed, "No-Render must NOT suppress rendering while IDLE")
+        assertEquals(original, adapter.current, "Video options must stay untouched while IDLE")
+
+        // Starting AUTO_FLIP (unpaused) activates armed No-Render immediately.
+        sm.sync(AutomationMode.AUTO_FLIP, autoEnableSetting = false, fpsCap = 10, suspendForScreen = false, hasLevel = true, adapter = adapter, automationPaused = false)
+        assertTrue(sm.isRenderingSuppressed, "Armed No-Render must activate once flipping is running")
+        assertEquals(10, adapter.current.framerateLimit)
+
+        // Pausing automation immediately deactivates No-Render and restores original video options.
+        sm.sync(AutomationMode.AUTO_FLIP, autoEnableSetting = false, fpsCap = 10, suspendForScreen = false, hasLevel = true, adapter = adapter, automationPaused = true)
+        assertTrue(sm.isRequested)
+        assertFalse(sm.isRenderingSuppressed, "No-Render must NOT stay active while automation is paused")
+        assertEquals(original, adapter.current, "Pausing automation must restore original video options")
+
+        // Resuming automation re-engages No-Render seamlessly.
+        sm.sync(AutomationMode.AUTO_FLIP, autoEnableSetting = false, fpsCap = 10, suspendForScreen = false, hasLevel = true, adapter = adapter, automationPaused = false)
+        assertTrue(sm.isRenderingSuppressed)
+        assertEquals(10, adapter.current.framerateLimit)
+
+        // Stopping automation to IDLE deactivates No-Render and restores original video options even with manual armed.
+        sm.sync(AutomationMode.IDLE, autoEnableSetting = false, fpsCap = 10, suspendForScreen = false, hasLevel = true, adapter = adapter, automationPaused = false)
+        assertFalse(sm.isRenderingSuppressed, "Stopping automation must deactivate No-Render")
+        assertEquals(original, adapter.current)
+
+        // Re-engage while running to verify resetAndRestore restores idempotently.
+        sm.sync(AutomationMode.SELL_THEM_OFF, autoEnableSetting = false, fpsCap = 10, suspendForScreen = false, hasLevel = true, adapter = adapter, automationPaused = false)
         assertTrue(sm.isRenderingSuppressed)
         assertEquals(10, adapter.current.framerateLimit)
 

@@ -8,8 +8,11 @@ import com.bazaarflipper.client.ScreenCaptureCodec
 import com.bazaarflipper.config.FlipSpeed
 import com.bazaarflipper.config.model.HudAnchor
 import com.bazaarflipper.engine.FlipCandidate
+import com.bazaarflipper.ui.hud.HudBoxMeasure
 import com.bazaarflipper.ui.hud.HudLayoutMath
 import com.bazaarflipper.ui.hud.HudRect
+import com.bazaarflipper.ui.theme.BuiltInThemes
+import com.bazaarflipper.ui.widgets.DropdownWidget
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -66,6 +69,133 @@ class HudAndControlFlowTest {
         assertEquals(104, free.x)
         assertNull(free.guideX)
         assertNull(free.guideY)
+    }
+
+    @Test
+    fun `HudLayoutMath auto-resizes HUD panels on small windows without clumping while preserving full size`() {
+        val defaultFourBoxes = listOf(
+            HudBoxMeasure(HudAnchor.TOP_LEFT, 8, 8, baseWidth = 250, baseHeight = 96, userScale = 1.0),
+            HudBoxMeasure(HudAnchor.TOP_RIGHT, -8, 8, baseWidth = 165, baseHeight = 46, userScale = 1.0),
+            HudBoxMeasure(HudAnchor.BOTTOM_LEFT, 8, -8, baseWidth = 205, baseHeight = 76, userScale = 1.0),
+            HudBoxMeasure(HudAnchor.BOTTOM_RIGHT, -8, -8, baseWidth = 210, baseHeight = 104, userScale = 1.0),
+        )
+
+        // Full-size viewports keep exact 1.0 scale.
+        assertEquals(1.0, HudLayoutMath.computeAutoScale(defaultFourBoxes, 960, 540, enabled = true), 1e-6)
+        assertEquals(1.0, HudLayoutMath.computeAutoScale(defaultFourBoxes, 640, 360, enabled = true), 1e-6)
+
+        // Disabled autoResize always stays 1.0 even on tiny windows.
+        assertEquals(1.0, HudLayoutMath.computeAutoScale(defaultFourBoxes, 320, 180, enabled = false), 1e-6)
+
+        // Shrunk Minecraft windows scale down smoothly and keep all 4 corner boxes non-overlapping.
+        for ((w, h) in listOf(480 to 270, 427 to 240, 320 to 180, 240 to 135)) {
+            val autoScale = HudLayoutMath.computeAutoScale(defaultFourBoxes, w, h, enabled = true)
+            assertTrue(autoScale < 1.0, "Expected autoScale < 1.0 at ${w}x$h, got $autoScale")
+            assertTrue(autoScale >= HudLayoutMath.MIN_AUTO_SCALE, "autoScale $autoScale below min at ${w}x$h")
+
+            val rects = defaultFourBoxes.map { b ->
+                val eff = (b.userScale * autoScale).coerceIn(HudLayoutMath.MIN_AUTO_SCALE, HudLayoutMath.MAX_USER_SCALE)
+                val (bw, bh) = HudLayoutMath.scaledSize(b.baseWidth, b.baseHeight, eff, minScale = HudLayoutMath.MIN_AUTO_SCALE)
+                val (rx, ry) = HudLayoutMath.resolvePosition(
+                    anchor = b.anchor,
+                    offsetX = HudLayoutMath.scaleOffset(b.offsetX, autoScale),
+                    offsetY = HudLayoutMath.scaleOffset(b.offsetY, autoScale),
+                    boxW = bw,
+                    boxH = bh,
+                    screenW = w,
+                    screenH = h,
+                )
+                HudRect(rx, ry, bw, bh)
+            }
+            for (i in rects.indices) {
+                for (j in i + 1 until rects.size) {
+                    assertFalse(
+                        rects[i].intersects(rects[j]),
+                        "Boxes $i (${rects[i]}) and $j (${rects[j]}) clumped/overlapped at ${w}x$h (autoScale=$autoScale)",
+                    )
+                }
+            }
+        }
+
+        // Large user scale on a small window still shrinks further via content/collision guard and avoids overlap.
+        val normalScale427 = HudLayoutMath.computeAutoScale(defaultFourBoxes, 427, 240, enabled = true)
+        val oversized = defaultFourBoxes.map { it.copy(userScale = 1.6) }
+        val overScale = HudLayoutMath.computeAutoScale(oversized, 427, 240, enabled = true)
+        assertTrue(
+            overScale < normalScale427,
+            "Oversized user boxes at 427x240 should shrink more than normal ($normalScale427), got $overScale",
+        )
+        val overRects = oversized.map { b ->
+            val eff = (b.userScale * overScale).coerceIn(HudLayoutMath.MIN_AUTO_SCALE, HudLayoutMath.MAX_USER_SCALE)
+            val (bw, bh) = HudLayoutMath.scaledSize(b.baseWidth, b.baseHeight, eff, minScale = HudLayoutMath.MIN_AUTO_SCALE)
+            val (rx, ry) = HudLayoutMath.resolvePosition(
+                anchor = b.anchor,
+                offsetX = HudLayoutMath.scaleOffset(b.offsetX, overScale),
+                offsetY = HudLayoutMath.scaleOffset(b.offsetY, overScale),
+                boxW = bw,
+                boxH = bh,
+                screenW = 427,
+                screenH = 240,
+            )
+            HudRect(rx, ry, bw, bh)
+        }
+        for (i in overRects.indices) {
+            for (j in i + 1 until overRects.size) {
+                assertFalse(
+                    overRects[i].intersects(overRects[j]),
+                    "Oversized boxes $i (${overRects[i]}) and $j (${overRects[j]}) overlapped at 427x240",
+                )
+            }
+        }
+
+        // Offset scaling/unscaling round-trips cleanly.
+        val scaledOff = HudLayoutMath.scaleOffset(120, 0.5)
+        assertEquals(60, scaledOff)
+        assertEquals(120, HudLayoutMath.unscaleOffset(scaledOff, 0.5))
+        assertEquals(8, HudLayoutMath.scaleOffset(8, 1.0))
+        assertEquals(8, HudLayoutMath.unscaleOffset(8, 1.0))
+    }
+
+    @Test
+    fun `DropdownWidget supports scrolling across all 16 built-in themes`() {
+        val themeIds = BuiltInThemes.ALL.map { it.id }
+        val dd = DropdownWidget(
+            x = 10,
+            y = 10,
+            width = 140,
+            height = 18,
+            options = themeIds,
+            selected = themeIds.first(),
+            labelOf = { it },
+            onChange = {},
+        )
+        assertEquals(8, dd.visibleOptionCount())
+        assertEquals(themeIds.size - 8, dd.maxScrollOffset())
+        assertEquals(0, dd.scrollOffset)
+
+        // Programmatic scroll clamps cleanly between 0 and maxScrollOffset.
+        dd.scrollBy(5)
+        assertEquals(5, dd.scrollOffset)
+        dd.scrollBy(100)
+        assertEquals(dd.maxScrollOffset(), dd.scrollOffset)
+        dd.scrollBy(-100)
+        assertEquals(0, dd.scrollOffset)
+
+        // Opening via keyboard and arrowing down scrolls to keep later themes visible.
+        dd.focused = true
+        assertTrue(dd.keyPressed(com.mojang.blaze3d.platform.InputConstants.KEY_RETURN, 0, 0))
+        assertTrue(dd.expanded)
+        repeat(12) {
+            assertTrue(dd.keyPressed(com.mojang.blaze3d.platform.InputConstants.KEY_DOWN, 0, 0))
+        }
+        assertTrue(dd.scrollOffset >= 5, "Expected dropdown to auto-scroll to reveal index 12, got ${dd.scrollOffset}")
+
+        // Mouse wheel scrolls inside the expanded overlay.
+        val beforeWheel = dd.scrollOffset
+        assertTrue(dd.mouseScrolled(40.0, 40.0, 1.0)) // scroll up
+        assertEquals(beforeWheel - 1, dd.scrollOffset)
+        assertTrue(dd.mouseScrolled(40.0, 40.0, -1.0)) // scroll down
+        assertEquals(beforeWheel, dd.scrollOffset)
     }
 
     @Test

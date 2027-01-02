@@ -790,14 +790,20 @@ class ModernSettingsScreen(
             cursorY += 26
 
             val noRenderActive = NoRenderController.isRequested()
+            val noRenderRunning = BazaarClientController.automation.isRunning() && !BazaarClientController.isPaused()
+            val noRenderLabel = when {
+                !noRenderActive -> "No-Render AFK: OFF"
+                noRenderRunning -> "No-Render AFK: ON"
+                else -> "No-Render AFK: ON (Idle)"
+            }
             val noRenderBtn = ActionButtonWidget(
                 x = c.x + 8,
                 y = listTop + cursorY + 4,
                 width = (c.width - 20).coerceIn(120, 210),
                 height = 18,
-                label = if (noRenderActive) "No-Render AFK: ON" else "No-Render AFK: OFF",
+                label = noRenderLabel,
                 variant = if (noRenderActive) ButtonVariant.PRIMARY else ButtonVariant.SECONDARY,
-                tooltip = "Toggle Low-Power No-Render mode (suppresses 3D world & particles to save GPU/CPU/RAM; also /bzflip norender)",
+                tooltip = "Toggle Low-Power No-Render mode (only activates while flipping is running; suppresses 3D world & particles to save GPU/CPU/RAM; also /bzflip norender)",
             ) {
                 BazaarClientController.setNoRenderFromUi(!NoRenderController.isRequested())
                 rebuildRows()
@@ -2993,6 +2999,14 @@ class ModernSettingsScreen(
 
     override fun onMouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
         if (activeModal != ConfirmModalKind.NONE) return true
+        for (row in listRows) {
+            if (row is ListRow.SettingRow) {
+                val dd = row.widget as? DropdownWidget<*>
+                if (dd != null && dd.expanded && dd.mouseScrolled(mouseX, mouseY, scrollY)) {
+                    return true
+                }
+            }
+        }
         val c = layout.center
         if (activeCategory == SettingCategory.LIVE_FLIPS) {
             if (mouseX >= c.x && mouseX < c.right && mouseY >= flipListTop && mouseY < flipListBottom && flipListMaxScroll > 0) {
