@@ -49,6 +49,14 @@ object BazaarFlipperClient : ClientModInitializer {
     private var bazaarApiSource: HypixelBazaarApiSource? = null
     private val shutdownRan = AtomicBoolean(false)
 
+    fun configDirPath(): Path =
+        if (::configPath.isInitialized && configPath.parent != null) {
+            configPath.parent
+        } else {
+            runCatching { FabricLoader.getInstance().configDir.resolve(MOD_ID) }
+                .getOrElse { Path.of("config", MOD_ID) }
+        }
+
     fun reloadConfig(): ModConfig {
         val store = configStore ?: ConfigStore(configPath).also { configStore = it }
         val prev = config
@@ -264,6 +272,7 @@ object BazaarFlipperClient : ClientModInitializer {
         }
         ClientLifecycleEvents.CLIENT_STOPPING.register { client ->
             NoRenderController.onDisconnectOrShutdown(client)
+            com.bazaarflipper.ui.theme.ThemeImageManager.releaseActiveTexture()
             shutdownAll()
         }
         Runtime.getRuntime().addShutdownHook(

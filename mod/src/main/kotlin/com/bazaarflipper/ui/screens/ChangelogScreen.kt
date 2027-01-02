@@ -6,6 +6,7 @@ import com.bazaarflipper.ui.compat.CornerStyle
 import com.bazaarflipper.ui.compat.McGuiCompat
 import com.bazaarflipper.ui.compat.McScreenAdapter
 import com.bazaarflipper.ui.theme.ColorMath
+import com.bazaarflipper.ui.theme.ThemeImageManager
 import com.bazaarflipper.ui.theme.ThemePalette
 import com.bazaarflipper.ui.widgets.ActionButtonWidget
 import com.bazaarflipper.ui.widgets.ButtonVariant
@@ -131,7 +132,15 @@ class ChangelogScreen(
         graphics.fill(0, 0, width, height, ColorMath.withAlpha(0x000000, 175))
 
         // Main card
-        McGuiCompat.drawRoundedRect(graphics, cardX, cardY, cardW, cardH, ColorMath.withAlpha(p.background, 248), cornerStyle)
+        val drewCardImage = ThemeImageManager.renderScreenPanelBackground(
+            graphics = graphics,
+            x = cardX,
+            y = cardY,
+            width = cardW,
+            height = cardH,
+            palette = p.copy(background = ColorMath.withAlpha(p.background, 248)),
+            cornerStyle = cornerStyle,
+        )
         McGuiCompat.drawRoundedOutline(graphics, cardX, cardY, cardW, cardH, p.accent, cornerStyle)
         graphics.fill(cardX + 2, cardY + 1, cardX + cardW - 2, cardY + 3, p.accent)
 

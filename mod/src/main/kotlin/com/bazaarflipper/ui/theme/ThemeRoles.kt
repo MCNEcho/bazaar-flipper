@@ -31,6 +31,7 @@ data class ThemePalette(
     val bazaarProfit: Int,
     val bazaarLoss: Int,
     val staleData: Int,
+    val backgroundImage: String = "",
 ) {
     fun withAccentOverride(newAccent: Int): ThemePalette {
         val safeText = if (ContrastChecker.meetsAA(textOnAccent, newAccent)) {

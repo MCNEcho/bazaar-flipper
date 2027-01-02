@@ -15,6 +15,7 @@ import com.bazaarflipper.ui.hud.HudLayoutMath
 import com.bazaarflipper.ui.hud.HudRect
 import com.bazaarflipper.ui.hud.ProfitSparklineMath
 import com.bazaarflipper.ui.theme.ColorMath
+import com.bazaarflipper.ui.theme.ThemeImageManager
 import com.bazaarflipper.ui.theme.ThemePalette
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
@@ -178,12 +179,30 @@ object FlipHudOverlay {
         }
         val scale = box.effectiveScale.coerceIn(HudLayoutMath.MIN_AUTO_SCALE, HudLayoutMath.MAX_USER_SCALE).toFloat()
         val lineStep = font.lineHeight + 2
+        val appearance = BazaarFlipperClient.appConfig.appearance
+
+        // Draw HUD box theme image in untransformed screen coordinates so scissor clipping stays exact
+        val drewHudImage = appearance.themeImageOnHud &&
+            appearance.themeImageFile.isNotBlank() &&
+            ThemeImageManager.renderImageBackground(
+                graphics = graphics,
+                x = box.rect.x,
+                y = box.rect.y,
+                width = box.rect.width,
+                height = box.rect.height,
+                appearance = appearance,
+                scrimBaseColor = palette.surface,
+                cornerStyle = cornerStyle,
+                imageAlpha = bgAlpha,
+            )
 
         McGuiCompat.withPose(graphics) {
             val pose = graphics.pose()
             pose.translate(box.rect.x.toFloat(), box.rect.y.toFloat())
             pose.scale(scale, scale)
-            McGuiCompat.drawRoundedRect(graphics, 0, 0, box.baseWidth, box.baseHeight, bg, cornerStyle)
+            if (!drewHudImage) {
+                McGuiCompat.drawRoundedRect(graphics, 0, 0, box.baseWidth, box.baseHeight, bg, cornerStyle)
+            }
             if (box.config.showBorder || highlightBorder) {
                 McGuiCompat.drawRoundedOutline(graphics, 0, 0, box.baseWidth, box.baseHeight, border, cornerStyle)
             }

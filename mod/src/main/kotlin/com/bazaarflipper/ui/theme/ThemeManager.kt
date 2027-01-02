@@ -76,6 +76,7 @@ class ThemeManager(
                 bazaarProfit = palette.bazaarProfit,
                 bazaarLoss = palette.bazaarLoss,
                 staleData = palette.staleData,
+                backgroundImage = palette.backgroundImage,
             ).also { customThemes[it.id] = it }
         }
         val stored = palette.copy(id = palette.id.lowercase(Locale.ROOT), builtIn = false)

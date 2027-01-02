@@ -248,6 +248,14 @@ data class HudLayoutConfig(
 )
 
 @Serializable
+enum class ThemeImageFit(val displayName: String) {
+    COVER("Cover (Fill)"),
+    CONTAIN("Contain (Fit)"),
+    STRETCH("Stretch"),
+    TILE("Tile"),
+}
+
+@Serializable
 data class AppearanceConfig(
     val themeId: String = "dark",
     val uiScale: Double = 1.0,
@@ -256,6 +264,12 @@ data class AppearanceConfig(
     val roundedCorners: Boolean = true,
     val density: UiDensity = UiDensity.COZY,
     val reduceMotion: Boolean = false,
+    val themeImageFile: String = "",
+    val themeImageFit: ThemeImageFit = ThemeImageFit.COVER,
+    val themeImageTintOpacity: Double = 0.55,
+    val themeImageOnScreens: Boolean = true,
+    val themeImageOnNoRender: Boolean = true,
+    val themeImageOnHud: Boolean = false,
 )
 
 @Serializable
@@ -438,6 +452,10 @@ data class AppConfig(
             dataAge = validateHudElement("hud.dataAge", hud.dataAge),
         )
 
+        val sanitizedThemeImage = com.bazaarflipper.ui.theme.ImagePaletteExtractor.sanitizeImageFileName(appearance.themeImageFile)
+        if (appearance.themeImageFile.isNotBlank() && sanitizedThemeImage.isEmpty()) {
+            fixes.add("appearance.themeImageFile '${appearance.themeImageFile}' was invalid; cleared")
+        }
         val fixedAppearance = appearance.copy(
             themeId = appearance.themeId.trim().ifEmpty {
                 fixes.add("appearance.themeId was blank; reset to dark")
@@ -445,6 +463,14 @@ data class AppConfig(
             },
             uiScale = clampDouble("appearance.uiScale", appearance.uiScale, 0.75, 2.0, 1.0),
             backgroundOpacity = clampDouble("appearance.backgroundOpacity", appearance.backgroundOpacity, 0.1, 1.0, 0.85),
+            themeImageFile = sanitizedThemeImage,
+            themeImageTintOpacity = clampDouble(
+                "appearance.themeImageTintOpacity",
+                appearance.themeImageTintOpacity,
+                0.0,
+                0.95,
+                defaults.appearance.themeImageTintOpacity,
+            ),
         )
 
         val fixedFlipTable = flipTable.copy(

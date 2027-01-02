@@ -7,6 +7,7 @@ import com.bazaarflipper.client.NoRenderController
 import com.bazaarflipper.ui.compat.CornerStyle
 import com.bazaarflipper.ui.compat.McGuiCompat
 import com.bazaarflipper.ui.hud.HudRect
+import com.bazaarflipper.ui.theme.ThemeImageManager
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
 import net.minecraft.client.Minecraft
@@ -36,14 +37,29 @@ object NoRenderOverlay {
 
         val screenW = client.window.guiScaledWidth
         val screenH = client.window.guiScaledHeight
-        graphics.fill(0, 0, screenW, screenH, BACKDROP_COLOR)
+        val palette = BazaarClientController.activeThemePalette()
+        val appearance = BazaarFlipperClient.appConfig.appearance
+        val drewImage = appearance.themeImageOnNoRender &&
+            appearance.themeImageFile.isNotBlank() &&
+            ThemeImageManager.renderImageBackground(
+                graphics = graphics,
+                x = 0,
+                y = 0,
+                width = screenW,
+                height = screenH,
+                appearance = appearance,
+                scrimBaseColor = BACKDROP_COLOR,
+                cornerStyle = CornerStyle.SQUARE,
+            )
+        if (!drewImage) {
+            graphics.fill(0, 0, screenW, screenH, BACKDROP_COLOR)
+        }
 
         // When an automated Bazaar chest/sign screen is open, keep the dark backdrop behind it;
         // ContainerOverlayController renders the HUD trackers and top bar cleanly on top.
         if (client.gui.screen() != null) return
 
         val font = client.font
-        val palette = BazaarClientController.activeThemePalette()
         val keyHint = BazaarClientController.noRenderKeyDisplayName()
         val restoreHint = if (keyHint != null) {
             "Press [$keyHint] or run /bzflip norender to restore rendering"
