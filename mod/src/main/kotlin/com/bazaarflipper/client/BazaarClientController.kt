@@ -1575,6 +1575,14 @@ object BazaarClientController {
         )
         val identifiers = listOfNotNull(client?.user?.name)
         val hosts = listOfNotNull(client?.currentServer?.ip)
+        val analysis = latestAnalysis()
+        val quarantined = automation.orderTracker.activeQuarantinedItems().map { q ->
+            "${q.displayName} (${q.remainingSeconds}s left, ${q.reason})"
+        }
+        val rejectionCounts = analysis?.primaryRemovalCounts
+            ?.entries
+            ?.associate { (k, v) -> k.name to v }
+            .orEmpty()
         val input = SupportBundleInput(
             modConfigDir = configPath.parent,
             appConfig = liveCfg,
@@ -1583,7 +1591,11 @@ object BazaarClientController {
             loaderVersion = loaderVer,
             javaVersion = System.getProperty("java.version") ?: "25",
             bazaarQuoteCount = bazaarCount(),
-            passingFlipCount = latestAnalysis()?.knownPassedCount ?: 0,
+            passingFlipCount = analysis?.knownPassedCount ?: 0,
+            usableFlipCount = automation.lastUsableCandidateCount,
+            buyCapitalLimiter = automation.lastBuyCapitalLimiter,
+            quarantinedItems = quarantined,
+            filterRejectionCounts = rejectionCounts,
             activeOrdersCount = automation.activeOrdersCount,
             freeInventorySlots = freeInventorySlots(),
             noRenderActive = NoRenderController.isRequested(),
@@ -1668,6 +1680,10 @@ object BazaarClientController {
         val now = System.currentTimeMillis()
         val cfg = BazaarFlipperClient.config
         autoRecovery.reset(clearAttempts = true)
+        val clearedQuarantines = automation.orderTracker.clearAllQuarantines(now)
+        if (clearedQuarantines > 0) {
+            ModTelemetry.info("auto", "Cleared $clearedQuarantines active quarantine(s) on fresh Auto-Flip start")
+        }
         autoRecoveryOffHintSent = false
         transferPauseStartedAtMs = 0L
         profitLedger.onAutoFlipStarted()

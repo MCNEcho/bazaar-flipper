@@ -516,7 +516,18 @@ class BazaarAutomationEngine(
     }
 
     @Volatile
-    private var lastBuyCapitalLimiter: String = ""
+    var lastBuyCapitalLimiter: String = ""
+        private set
+
+    @Volatile
+    var lastUsableCandidateCount: Int? = null
+        private set
+
+    @Volatile
+    var lastQuarantinedCandidateCount: Int = 0
+        private set
+
+    private var lastStarvationLogAtMs: Long = 0L
 
     @Volatile
     private var publishedUnlistedHeldCoins: Double = 0.0
@@ -1834,6 +1845,30 @@ class BazaarAutomationEngine(
                     lastMessage = "Order cooldown (${(event.waitMs + 999L) / 1_000L}s); backing off"
                 }
                 onDiagnosticLog("INFO", lastMessage)
+                return
+            }
+            is BazaarChatEvent.PriceRejected -> {
+                val pending = pendingSubmitVerification
+                if (pending != null) {
+                    rollbackPendingSubmit(saveForLateRestore = false, now = now)
+                    orderTracker.suppress(pending.side, pending.itemName, MISSING_ORDER_SUPPRESS_SEC, now)
+                    if (pending.side == "SELL") {
+                        confirmSellSuppressedUntilMs[pending.slug] = now + MISSING_ORDER_SUPPRESS_SEC * 1_000L
+                    }
+                    backoffUntilMs = maxOf(backoffUntilMs, now + cooldownBackoffMs)
+                    onDiagnosticLog("WARN", "Server rejected order price (${event.rawMessage}) for ${pending.side} ${pending.itemName}; rolled back")
+                    if (mode == AutomationMode.BUY_ORDER || mode == AutomationMode.SELL_OFFER) {
+                        stop("Order price rejected: ${event.rawMessage}", closeScreen = true)
+                    } else if (mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF) {
+                        autoNextMode = AutomationMode.MANAGE_ORDERS
+                        step = Step.OPEN_MANAGE
+                        openedBzCommandSent = false
+                        lastProgressAtMs = maxOf(lastProgressAtMs, backoffUntilMs)
+                        lastMessage = "Order price rejected for ${pending.itemName}; returning to Manage Orders"
+                    }
+                } else {
+                    onDiagnosticLog("INFO", "Price rejection chat (no pending mod submit): ${event.rawMessage}")
+                }
                 return
             }
             BazaarChatEvent.DailyLimitReached -> {
@@ -4118,6 +4153,18 @@ class BazaarAutomationEngine(
                 effectiveFilledQty = kotlin.math.round(missingCoins / order.pricePerUnit).toInt().coerceAtLeast(1)
             }
         }
+        val liveTopForMove = marketTopPriceProvider(order.side, order.itemName)?.takeIf { it.isFinite() && it > 0.0 }
+        val orderPx = order.pricePerUnit?.takeIf { it.isFinite() && it > 0.0 }
+        val outbidMovePercent = if (decision == CancelDecision.OUTBID && liveTopForMove != null && orderPx != null) {
+            val moveCoins = if (order.side.equals("BUY", ignoreCase = true)) {
+                (liveTopForMove - orderPx).coerceAtLeast(0.0)
+            } else {
+                (orderPx - liveTopForMove).coerceAtLeast(0.0)
+            }
+            (moveCoins / orderPx) * 100.0
+        } else {
+            null
+        }
         val quarantineReason = orderTracker.recordCancelled(
             side = order.side,
             itemName = order.itemName,
@@ -4126,6 +4173,7 @@ class BazaarAutomationEngine(
             decision = decision,
             filledQuantity = effectiveFilledQty,
             orderedQuantity = orderedQty,
+            outbidMovePercent = outbidMovePercent,
         )
         orderJournal.recordCancelled(
             side = order.side,
@@ -4725,6 +4773,7 @@ class BazaarAutomationEngine(
         if (candidate.itemId in excludedIds || slug in excludedIds) {
             return "Max orders/item (${maxActiveOrdersPerItemProvider().coerceIn(1, 5)})"
         }
+        if (orderTracker.isQuarantined(candidate.displayName, now)) return "Quarantined"
         if (orderTracker.isSuppressed("BUY", candidate.displayName, now)) return "Cancel cooldown"
         val candMaxQtyLimit = maxOrderQtyForItem(candidate.displayName, candidate.itemId)
         val safeInvCap = ItemStackLimits.maxSafeBuyUnitsForFreeSlots(
@@ -4836,7 +4885,10 @@ class BazaarAutomationEngine(
         }
         val candidates = autoPortfolioProvider?.invoke(excludedIds).orEmpty()
         var firstRejectionReason: String? = null
-        val next = candidates.firstOrNull { candidate ->
+        var usableCount = 0
+        val quarantinedSlugs = LinkedHashSet<String>()
+        var next: FlipCandidate? = null
+        for (candidate in candidates) {
             val reason = candidateRejectionReason(
                 candidate = candidate,
                 excludedIds = excludedIds,
@@ -4850,11 +4902,53 @@ class BazaarAutomationEngine(
                 reservedBuySlots = reservedBuySlots,
                 now = now,
             )
-            if (reason != null && firstRejectionReason == null) {
-                firstRejectionReason = reason
+            if (reason == null) {
+                usableCount++
+                if (next == null) next = candidate
+            } else {
+                if (reason == "Quarantined") {
+                    quarantinedSlugs.add(GuiBazaarMarketSource.normalizeItemId(candidate.displayName))
+                }
+                if (firstRejectionReason == null) {
+                    firstRejectionReason = reason
+                }
             }
-            reason == null
         }
+        // Starvation relief valve: if slots are idle and 0 candidates are usable ONLY because
+        // passing flips are quarantined, release the earliest-expiring eligible quarantine so slots backfill.
+        if (next == null && quarantinedSlugs.isNotEmpty() && activeOrdersCount < maxOrders) {
+            val releasedName = orderTracker.releaseEarliestQuarantineForStarvation(quarantinedSlugs, now)
+            if (releasedName != null) {
+                val releasedSlug = GuiBazaarMarketSource.normalizeItemId(releasedName)
+                quarantinedSlugs.remove(releasedSlug)
+                val rechecked = candidates.firstOrNull { cand ->
+                    GuiBazaarMarketSource.normalizeItemId(cand.displayName) == releasedSlug &&
+                        candidateRejectionReason(
+                            candidate = cand,
+                            excludedIds = excludedIds,
+                            effectiveBudget = effectiveBudget,
+                            configuredMaxOrderBudget = configuredMaxOrderBudget,
+                            availablePurse = availablePurse,
+                            remainingDaily = remainingDaily,
+                            exposureCapital = exposureCapital,
+                            maxPrice = maxPrice,
+                            livePurse = livePurse,
+                            reservedBuySlots = reservedBuySlots,
+                            now = now,
+                        ) == null
+                }
+                if (rechecked != null) {
+                    next = rechecked
+                    usableCount = 1
+                    onDiagnosticLog(
+                        "INFO",
+                        "Starvation relief: released quarantined '$releasedName' to backfill idle BUY slot ($activeOrdersCount/$maxOrders)",
+                    )
+                }
+            }
+        }
+        lastUsableCandidateCount = usableCount
+        lastQuarantinedCandidateCount = quarantinedSlugs.size
         if (next == null) {
             if (candidates.isEmpty()) {
                 lastBuyCapitalLimiter = "No passing flips"
@@ -4871,8 +4965,19 @@ class BazaarAutomationEngine(
                         onDiagnosticLog("INFO", "Paused new physical BUYs: $reservedBuySlots slots reserved for open BUYs ($freeNow free)")
                     }
                 } else {
-                    lastBuyCapitalLimiter = firstRejectionReason
-                        ?: candidates.first().sizingLimiter.ifBlank { "No buyable flips" }
+                    lastBuyCapitalLimiter = if (quarantinedSlugs.isNotEmpty() && firstRejectionReason == "Quarantined") {
+                        "Quarantined: ${quarantinedSlugs.size}"
+                    } else {
+                        firstRejectionReason
+                            ?: candidates.first().sizingLimiter.ifBlank { "No buyable flips" }
+                    }
+                    if (now - lastStarvationLogAtMs >= 60_000L) {
+                        lastStarvationLogAtMs = now
+                        onDiagnosticLog(
+                            "INFO",
+                            "0/${candidates.size} passing flips buyable (quarantined=${quarantinedSlugs.size}, slots=$activeOrdersCount/$maxOrders, limiter=$lastBuyCapitalLimiter)",
+                        )
+                    }
                 }
             }
             return null
