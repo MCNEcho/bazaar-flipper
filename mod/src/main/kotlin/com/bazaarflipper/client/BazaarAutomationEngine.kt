@@ -157,6 +157,7 @@ class BazaarAutomationEngine(
     private val marketTopPriceProvider: (side: String, itemName: String) -> Double? = { _, _ -> null },
     private val marketQuoteProvider: (itemName: String) -> BazaarQuote? = { null },
     private val heldSellItemProvider: () -> String? = { null },
+    private val heldSellItemsProvider: (() -> List<String>)? = null,
     private val dailyLimitRemainingProvider: () -> Double = { Double.MAX_VALUE },
     private val taxRateProvider: () -> Double = { 0.0125 },
     private val taxTierProvider: () -> BazaarTaxTier = { BazaarTaxTier.NONE },
@@ -4461,19 +4462,84 @@ class BazaarAutomationEngine(
         return true
     }
 
-    private fun hasActionableInventorySell(now: Long): Boolean {
+    private fun currentHeldSellCandidates(): List<String> {
+        val multi = heldSellItemsProvider?.invoke()
+        if (multi != null) {
+            return multi.map { it.trim() }.filter { it.isNotEmpty() }
+        }
+        val single = heldSellItemProvider()?.trim().orEmpty()
+        return if (single.isNotEmpty()) listOf(single) else emptyList()
+    }
+
+    private fun isPendingOrHeldItemSellableNow(
+        itemName: String,
+        quantity: Int,
+        now: Long,
+        staleData: Boolean,
+    ): Boolean {
+        val quote = if (staleData) null else marketQuoteProvider(itemName)
+        if (quote?.sellDepthInvalidatedByGui == true) return false
+        val safeSellPrice = if (staleData) null else computeSafeSellCustomPrice(quote, itemCostBasisProvider(itemName))
+        val topSell = if (staleData) null else marketTopPriceProvider("SELL", itemName)?.takeIf { it > 0.0 }
+        val effectiveTargetSell = safeSellPrice ?: topSell?.let { (it - 0.1).coerceAtLeast(0.1) }
+        if (effectiveTargetSell == null) return true
+        return !isBelowStopLossFloor(itemName, effectiveTargetSell) ||
+            isTimedStopLossEscapeAllowed(itemName, effectiveTargetSell, quantity.coerceAtLeast(1), now)
+    }
+
+    private fun hasDeferredDepthInventorySell(now: Long): Boolean {
         val srvLimit = serverOrderLimit
         if (srvLimit != null && activeOrdersCount >= srvLimit) return false
+        val staleData = marketDataStaleProvider()
+        if (staleData) return false
         if (pendingSellItems.any {
-                canSellItem(it.itemName) && !isStopLossHeld(it.itemName, now) && !isConfirmSellSuppressed(it.itemName, now)
+                canSellItem(it.itemName) &&
+                    !isStopLossHeld(it.itemName, now) &&
+                    !isConfirmSellSuppressed(it.itemName, now) &&
+                    marketQuoteProvider(it.itemName)?.sellDepthInvalidatedByGui == true
             }
         ) {
             return true
         }
-        val held = heldSellItemProvider()?.trim().orEmpty()
-        if (held.isNotEmpty()) {
+        for (held in currentHeldSellCandidates()) {
             val slug = GuiBazaarMarketSource.normalizeItemId(held)
-            if (slug !in activeSellItemIds && !isStopLossHeld(held, now) && !isConfirmSellSuppressed(held, now)) return true
+            if (slug !in activeSellItemIds &&
+                !isStopLossHeld(held, now) &&
+                !isConfirmSellSuppressed(held, now) &&
+                !isItemBlacklistedProvider(held) &&
+                marketQuoteProvider(held)?.sellDepthInvalidatedByGui == true
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun hasActionableInventorySell(now: Long): Boolean {
+        val srvLimit = serverOrderLimit
+        if (srvLimit != null && activeOrdersCount >= srvLimit) return false
+        val staleData = marketDataStaleProvider()
+        if (pendingSellItems.any {
+                canSellItem(it.itemName) &&
+                    !isStopLossHeld(it.itemName, now) &&
+                    !isConfirmSellSuppressed(it.itemName, now) &&
+                    isPendingOrHeldItemSellableNow(it.itemName, it.quantity, now, staleData)
+            }
+        ) {
+            return true
+        }
+        for (held in currentHeldSellCandidates()) {
+            val slug = GuiBazaarMarketSource.normalizeItemId(held)
+            if (slug !in activeSellItemIds &&
+                !isStopLossHeld(held, now) &&
+                !isConfirmSellSuppressed(held, now) &&
+                !isItemBlacklistedProvider(held)
+            ) {
+                val heldQty = inventoryItemCountProvider?.invoke(held)?.coerceAtLeast(1) ?: 1
+                if (isPendingOrHeldItemSellableNow(held, heldQty, now, staleData)) {
+                    return true
+                }
+            }
         }
         return false
     }
@@ -4601,16 +4667,15 @@ class BazaarAutomationEngine(
             return if (currentScreen != null) AutomationAction.CloseScreen else tickNavigationOpen(now)
         }
 
-        val heldItem = heldSellItemProvider()?.trim().orEmpty()
-        if (heldItem.isNotEmpty()) {
+        for (heldItem in currentHeldSellCandidates()) {
             val heldSlug = GuiBazaarMarketSource.normalizeItemId(heldItem)
             val alreadySelling = heldSlug in activeSellItemIds
             val heldByStopLoss = isStopLossHeld(heldItem, now)
             val suppressedSell = isConfirmSellSuppressed(heldItem, now)
-            if (!alreadySelling && !heldByStopLoss && !suppressedSell) {
+            if (!alreadySelling && !heldByStopLoss && !suppressedSell && !isItemBlacklistedProvider(heldItem)) {
                 val heldQuote = if (staleData) null else marketQuoteProvider(heldItem)
                 if (heldQuote?.sellDepthInvalidatedByGui == true) {
-                    return null
+                    continue
                 }
                 val safeSellPrice = if (staleData) null else computeSafeSellCustomPrice(heldQuote, itemCostBasisProvider(heldItem))
                 val topSell = if (staleData) null else marketTopPriceProvider("SELL", heldItem)?.takeIf { it > 0.0 }
@@ -5000,7 +5065,7 @@ class BazaarAutomationEngine(
                 }
                 val hasOpenBuy = lastManageOrdersActiveOrders.any { it.side.equals("BUY", ignoreCase = true) }
                 val hasCoinsToClaim = currentScreen?.claimAllCoinsHasCoins == true
-                val hasDeferredSellItem = hasActionableInventorySell(now)
+                val hasDeferredSellItem = hasActionableInventorySell(now) || hasDeferredDepthInventorySell(now)
                 val hasRecentPendingPlacement = recentConfirmedPlacements.any { now - it.confirmedAtMs < RECENT_PLACEMENT_GRACE_MS }
                 if (openNonBlacklistedSells.isNotEmpty() || hasOpenBuy || hasCoinsToClaim || hasDeferredSellItem || hasRecentPendingPlacement) {
                     val underwaterCount = if (sellOffIgnoreStopLoss) {
