@@ -256,7 +256,7 @@
   "bazaar_flipper.setting.dataSource.marketSourceMode.name": "Market Data Source",
   "bazaar_flipper.setting.dataSource.marketSourceMode.desc": "Chooses Coflnet, Hybrid (Hypixel + GUI), API only, or GUI only.",
   "bazaar_flipper.setting.dataSource.bazaarApiPollIntervalSec.name": "Hypixel Bazaar Poll (s)",
-  "bazaar_flipper.setting.dataSource.bazaarApiPollIntervalSec.desc": "Seconds between /v2/skyblock/bazaar polls.",
+  "bazaar_flipper.setting.dataSource.bazaarApiPollIntervalSec.desc": "Seconds between /v2/skyblock/bazaar polls (min 10s). Values 10-25s auto-align to Hypixel's ~20s refresh; >25s poll at the exact interval.",
   "bazaar_flipper.setting.dataSource.coflnetPollIntervalSec.name": "Coflnet REST Poll (s)",
   "bazaar_flipper.setting.dataSource.coflnetPollIntervalSec.desc": "Seconds between batched Coflnet REST snapshot polls.",
   "bazaar_flipper.setting.dataSource.staleDataThresholdSec.name": "Stale Data Threshold (s)",

@@ -41,7 +41,7 @@ class MarketIntelligenceUpgradesTest {
         )
         assertEquals(now + 16_000L, aligned)
 
-        // s-maxage takes precedence & enforces 10s minimum floor even when TTL is 0
+        // Smaller of s-maxage / max-age is honored & enforces 10s minimum floor even when TTL is 0
         val floored = HypixelBazaarApiSource.computeNextPollEpochMs(
             nowMs = now,
             lastUpdatedMs = now,
@@ -76,7 +76,7 @@ class MarketIntelligenceUpgradesTest {
         )
         assertEquals(now + 15_000L, firstPoll)
 
-        // Poll 2 (observed 20s cadence, Age=6): aligns to 20 - 6 + 1 = 15s so Poll 3 lands right after refresh
+        // Poll 2 (observed 20s cadence, Age=6, clockAge=7s): max(6,7)=7s -> aligns to 20 - 7 + 1 = 14s (exact lastUpdated+21s)
         val alignedPhase = HypixelBazaarApiSource.computeNextPollEpochMs(
             nowMs = now + 15_000L,
             lastUpdatedMs = now + 8_000L,
@@ -85,9 +85,9 @@ class MarketIntelligenceUpgradesTest {
             ageHeader = "6",
             configuredIntervalMs = 15_000L,
         )
-        assertEquals(now + 15_000L + 15_000L, alignedPhase)
+        assertEquals(now + 15_000L + 14_000L, alignedPhase)
 
-        // Poll 3 (observed 20s cadence, Age=1): steady-state 20s lock (20 - 1 + 1 = 20s)
+        // Poll 3 (observed 20s cadence, Age=1, clockAge=2s): max(1,2)=2s -> aligns to 20 - 2 + 1 = 19s (exact lastUpdated+21s)
         val steadyState = HypixelBazaarApiSource.computeNextPollEpochMs(
             nowMs = now + 30_000L,
             lastUpdatedMs = now + 28_000L,
@@ -96,7 +96,7 @@ class MarketIntelligenceUpgradesTest {
             ageHeader = "1",
             configuredIntervalMs = 15_000L,
         )
-        assertEquals(now + 30_000L + 20_000L, steadyState)
+        assertEquals(now + 30_000L + 19_000L, steadyState)
 
         // Self-healing after a 90s network stall: ignores the 100s gap and returns to 15s instead of ratcheting to 60s
         val postStall = HypixelBazaarApiSource.computeNextPollEpochMs(

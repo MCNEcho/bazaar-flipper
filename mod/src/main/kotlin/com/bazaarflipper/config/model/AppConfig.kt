@@ -401,6 +401,18 @@ data class AppConfig(
             maxSingleItemPursePercent = clampDouble("orders.maxSingleItemPursePercent", orders.maxSingleItemPursePercent, 5.0, 100.0, defaults.orders.maxSingleItemPursePercent),
         )
 
+        val clampedBazaarPollSec = clampInt("dataSource.bazaarApiPollIntervalSec", dataSource.bazaarApiPollIntervalSec, 10, 3_600)
+        val rawStaleThresholdSec = clampInt("dataSource.staleDataThresholdSec", dataSource.staleDataThresholdSec, 15, 3_600)
+        val effectiveStaleThresholdSec = if (rawStaleThresholdSec <= clampedBazaarPollSec) {
+            val raised = (clampedBazaarPollSec + 15).coerceAtMost(3_600)
+            if (raised > rawStaleThresholdSec) {
+                fixes.add("dataSource.staleDataThresholdSec ($rawStaleThresholdSec) was <= bazaarApiPollIntervalSec ($clampedBazaarPollSec); raised to $raised")
+            }
+            raised
+        } else {
+            rawStaleThresholdSec
+        }
+
         val fixedDataSource = dataSource.copy(
             coflnetApiBaseUrl = sanitizeUrl("dataSource.coflnetApiBaseUrl", dataSource.coflnetApiBaseUrl, defaults.dataSource.coflnetApiBaseUrl),
             coflnetSessionToken = dataSource.coflnetSessionToken.trim(),
@@ -408,8 +420,8 @@ data class AppConfig(
             coflnetBatchSize = clampInt("dataSource.coflnetBatchSize", dataSource.coflnetBatchSize, 1, 100),
             apiBaseUrl = sanitizeUrl("dataSource.apiBaseUrl", dataSource.apiBaseUrl, defaults.dataSource.apiBaseUrl),
             apiKey = dataSource.apiKey.trim(),
-            bazaarApiPollIntervalSec = clampInt("dataSource.bazaarApiPollIntervalSec", dataSource.bazaarApiPollIntervalSec, 5, 3_600),
-            staleDataThresholdSec = clampInt("dataSource.staleDataThresholdSec", dataSource.staleDataThresholdSec, 15, 3_600),
+            bazaarApiPollIntervalSec = clampedBazaarPollSec,
+            staleDataThresholdSec = effectiveStaleThresholdSec,
             requestTimeoutSec = clampInt("dataSource.requestTimeoutSec", dataSource.requestTimeoutSec, 3, 120),
             historyRetentionMinutes = clampInt("dataSource.historyRetentionMinutes", dataSource.historyRetentionMinutes, 5, 10_080),
         )
