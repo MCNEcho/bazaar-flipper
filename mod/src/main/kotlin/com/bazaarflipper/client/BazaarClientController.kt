@@ -236,7 +236,7 @@ object BazaarClientController {
         orderCancelMinutesPerMillionProvider = { BazaarFlipperClient.config.orderCancelMinutesPerMillion },
         cancelSuppressSecProvider = { BazaarFlipperClient.config.cancelSuppressSec },
         marketTopPriceProvider = { side, itemName ->
-            val staleThreshold = BazaarFlipperClient.appConfig.dataSource.staleDataThresholdSec
+            val staleThreshold = BazaarFlipperClient.appConfig.dataSource.effectiveStaleDataThresholdSec
             val q = if (::hybridSource.isInitialized) {
                 hybridSource.latestFreshQuote(itemName, staleThresholdSec = staleThreshold)
             } else {
@@ -245,7 +245,7 @@ object BazaarClientController {
             if (q == null) null else if (side.equals("BUY", ignoreCase = true)) q.buyOrderPrice else q.sellOfferPrice
         },
         marketQuoteProvider = { itemName ->
-            val staleThreshold = BazaarFlipperClient.appConfig.dataSource.staleDataThresholdSec
+            val staleThreshold = BazaarFlipperClient.appConfig.dataSource.effectiveStaleDataThresholdSec
             if (::hybridSource.isInitialized) {
                 hybridSource.latestFreshQuote(itemName, staleThresholdSec = staleThreshold)
             } else {
@@ -442,7 +442,7 @@ object BazaarClientController {
                 true
             } else {
                 hybridSource.isMarketDataStale(
-                    staleThresholdSec = BazaarFlipperClient.appConfig.dataSource.staleDataThresholdSec,
+                    staleThresholdSec = BazaarFlipperClient.appConfig.dataSource.effectiveStaleDataThresholdSec,
                 )
             }
         },
@@ -452,7 +452,7 @@ object BazaarClientController {
             } else {
                 hybridSource.latestFreshQuote(
                     itemName = itemName,
-                    staleThresholdSec = BazaarFlipperClient.appConfig.dataSource.staleDataThresholdSec,
+                    staleThresholdSec = BazaarFlipperClient.appConfig.dataSource.effectiveStaleDataThresholdSec,
                 ) != null
             }
         },
@@ -1084,14 +1084,12 @@ object BazaarClientController {
             analysisRef.set(null)
             return
         }
-        val apiTs = snapshot.apiLastUpdatedEpochMs
-        val isFreshApiTick = apiTs > 0L && apiTs > lastProcessedApiUpdatedMs
-        if (isFreshApiTick) {
-            lastProcessedApiUpdatedMs = apiTs
+        val freshnessTs = snapshot.freshnessEpochMs()
+        val isFreshTick = freshnessTs > 0L && freshnessTs > lastProcessedApiUpdatedMs
+        if (isFreshTick) {
+            lastProcessedApiUpdatedMs = freshnessTs
             marketPulseTracker.recordSnapshot(snapshot)
             evaluateBackgroundOutbids(snapshot)
-        } else if (apiTs == 0L) {
-            marketPulseTracker.recordSnapshot(snapshot)
         }
         val effectiveCfg = BazaarFlipperClient.config
         val baseSessionMultipliers = automation.orderTracker.sessionItemScoreMultipliers()

@@ -41,7 +41,7 @@ class MarketIntelligenceUpgradesTest {
         )
         assertEquals(now + 16_000L, aligned)
 
-        // s-maxage takes precedence & enforces 10s minimum floor even when TTL is 0
+        // Smaller of s-maxage / max-age is honored & enforces 10s minimum floor even when TTL is 0
         val floored = HypixelBazaarApiSource.computeNextPollEpochMs(
             nowMs = now,
             lastUpdatedMs = now,
@@ -61,6 +61,75 @@ class MarketIntelligenceUpgradesTest {
             configuredIntervalMs = 15_000L,
         )
         assertEquals(now + 20_000L, backoff)
+
+        // Issue #100: Live Hypixel Cache-Control ("public, max-age=60, s-maxage=300") must not trap
+        // polling at 60s when backend refreshes every ~20s.
+        val hypixelHeader = "public, max-age=60, s-maxage=300"
+        // Poll 1 (no previousLastUpdatedMs yet): falls back to configured 15s instead of clamping to 60s
+        val firstPoll = HypixelBazaarApiSource.computeNextPollEpochMs(
+            nowMs = now,
+            lastUpdatedMs = now - 12_000L,
+            previousLastUpdatedMs = 0L,
+            cacheControlHeader = hypixelHeader,
+            ageHeader = "11",
+            configuredIntervalMs = 15_000L,
+        )
+        assertEquals(now + 15_000L, firstPoll)
+
+        // Poll 2 (observed 20s cadence, Age=6, clockAge=7s): max(6,7)=7s -> aligns to 20 - 7 + 1 = 14s (exact lastUpdated+21s)
+        val alignedPhase = HypixelBazaarApiSource.computeNextPollEpochMs(
+            nowMs = now + 15_000L,
+            lastUpdatedMs = now + 8_000L,
+            previousLastUpdatedMs = now - 12_000L,
+            cacheControlHeader = hypixelHeader,
+            ageHeader = "6",
+            configuredIntervalMs = 15_000L,
+        )
+        assertEquals(now + 15_000L + 14_000L, alignedPhase)
+
+        // Poll 3 (observed 20s cadence, Age=1, clockAge=2s): max(1,2)=2s -> aligns to 20 - 2 + 1 = 19s (exact lastUpdated+21s)
+        val steadyState = HypixelBazaarApiSource.computeNextPollEpochMs(
+            nowMs = now + 30_000L,
+            lastUpdatedMs = now + 28_000L,
+            previousLastUpdatedMs = now + 8_000L,
+            cacheControlHeader = hypixelHeader,
+            ageHeader = "1",
+            configuredIntervalMs = 15_000L,
+        )
+        assertEquals(now + 30_000L + 19_000L, steadyState)
+
+        // Self-healing after a 90s network stall: ignores the 100s gap and returns to 15s instead of ratcheting to 60s
+        val postStall = HypixelBazaarApiSource.computeNextPollEpochMs(
+            nowMs = now + 120_000L,
+            lastUpdatedMs = now + 111_000L,
+            previousLastUpdatedMs = now + 11_000L,
+            cacheControlHeader = hypixelHeader,
+            ageHeader = "9",
+            configuredIntervalMs = 15_000L,
+        )
+        assertEquals(now + 120_000L + 15_000L, postStall)
+
+        // Clock-skew resilience: even if local clock is +5m ahead of Hypixel, Age header keeps 20s cadence accurate
+        val clockSkewed = HypixelBazaarApiSource.computeNextPollEpochMs(
+            nowMs = now + 300_000L,
+            lastUpdatedMs = now + 20_000L,
+            previousLastUpdatedMs = now,
+            cacheControlHeader = hypixelHeader,
+            ageHeader = "4",
+            configuredIntervalMs = 15_000L,
+        )
+        assertEquals(now + 300_000L + 17_000L, clockSkewed)
+
+        // Slower user-configured poll interval (> 25s) is respected instead of speeding up
+        val customSlow = HypixelBazaarApiSource.computeNextPollEpochMs(
+            nowMs = now,
+            lastUpdatedMs = now - 5_000L,
+            previousLastUpdatedMs = now - 25_000L,
+            cacheControlHeader = hypixelHeader,
+            ageHeader = "5",
+            configuredIntervalMs = 45_000L,
+        )
+        assertEquals(now + 45_000L, customSlow)
 
         // parseBazaarResponse populates apiLastUpdatedEpochMs and full OrderBookLevel lists
         val json = """

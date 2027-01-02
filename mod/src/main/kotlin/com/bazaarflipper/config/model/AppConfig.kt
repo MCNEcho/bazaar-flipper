@@ -175,7 +175,22 @@ data class DataSourceConfig(
     val staleDataThresholdSec: Int = 120,
     val requestTimeoutSec: Int = 15,
     val historyRetentionMinutes: Int = 180,
-)
+) {
+    /**
+     * Effective stale-data threshold computed on read without mutating the user's stored
+     * [staleDataThresholdSec]. Ensures slow poll intervals (or aligned ~20-25s polling)
+     * never permanently starve trading due to an outdated default threshold.
+     */
+    val effectiveStaleDataThresholdSec: Int
+        get() {
+            val effectivePollSec = if (bazaarApiPollIntervalSec <= 25) {
+                maxOf(bazaarApiPollIntervalSec, 25)
+            } else {
+                bazaarApiPollIntervalSec
+            }
+            return maxOf(staleDataThresholdSec, effectivePollSec + 45)
+        }
+}
 
 @Serializable
 data class HudElementConfig(
@@ -408,7 +423,7 @@ data class AppConfig(
             coflnetBatchSize = clampInt("dataSource.coflnetBatchSize", dataSource.coflnetBatchSize, 1, 100),
             apiBaseUrl = sanitizeUrl("dataSource.apiBaseUrl", dataSource.apiBaseUrl, defaults.dataSource.apiBaseUrl),
             apiKey = dataSource.apiKey.trim(),
-            bazaarApiPollIntervalSec = clampInt("dataSource.bazaarApiPollIntervalSec", dataSource.bazaarApiPollIntervalSec, 5, 3_600),
+            bazaarApiPollIntervalSec = clampInt("dataSource.bazaarApiPollIntervalSec", dataSource.bazaarApiPollIntervalSec, 10, 3_600),
             staleDataThresholdSec = clampInt("dataSource.staleDataThresholdSec", dataSource.staleDataThresholdSec, 15, 3_600),
             requestTimeoutSec = clampInt("dataSource.requestTimeoutSec", dataSource.requestTimeoutSec, 3, 120),
             historyRetentionMinutes = clampInt("dataSource.historyRetentionMinutes", dataSource.historyRetentionMinutes, 5, 10_080),

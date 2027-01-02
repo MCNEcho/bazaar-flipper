@@ -9,12 +9,15 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
 
@@ -22,6 +25,8 @@ class HypixelBazaarApiSource(
     private val configProvider: () -> ModConfig,
     private val onSnapshot: (MarketSnapshot) -> Unit = {},
     private val onLog: (level: String, message: String) -> Unit = { _, _ -> },
+    private val clockMs: () -> Long = System::currentTimeMillis,
+    private val requestSender: ((HttpRequest) -> CompletableFuture<HttpResponse<String>>)? = null,
 ) : MarketSource {
     companion object {
         const val SOURCE_ID = "hypixel_bazaar_api"
@@ -29,6 +34,13 @@ class HypixelBazaarApiSource(
         private const val REQUEST_TIMEOUT_SECONDS = 15L
         private const val MIN_POLL_INTERVAL_MS = 10_000L
         private const val STALE_REFRESH_BACKOFF_MS = 5_000L
+        private const val ALIGNMENT_BUFFER_MS = 1_000L
+        private const val MAX_CADENCE_OVERSHOOT_MS = 10_000L
+        private const val FAST_ALIGN_MAX_CONFIG_MS = 25_000L
+        private const val ERROR_BACKOFF_BASE_MS = 15_000L
+        private const val ERROR_BACKOFF_MAX_MS = 120_000L
+        private const val RETRY_AFTER_MAX_MS = 300_000L
+        private const val MAX_CONSECUTIVE_LAGGING_BEFORE_RESET = 3
         private val S_MAXAGE_REGEX = Regex("""s-maxage\s*=\s*(\d+)""", RegexOption.IGNORE_CASE)
         private val MAXAGE_REGEX = Regex("""max-age\s*=\s*(\d+)""", RegexOption.IGNORE_CASE)
 
@@ -40,33 +52,100 @@ class HypixelBazaarApiSource(
             ageHeader: String?,
             minIntervalMs: Long = MIN_POLL_INTERVAL_MS,
             configuredIntervalMs: Long = 15_000L,
+            knownCadenceMs: Long = 0L,
+            consecutiveUnchanged: Int = 0,
         ): Long {
             val safeMin = minIntervalMs.coerceAtLeast(MIN_POLL_INTERVAL_MS)
-            val safeMax = max(configuredIntervalMs, 60_000L)
+            val baseIntervalMs = configuredIntervalMs.coerceAtLeast(safeMin)
             val unchanged = previousLastUpdatedMs > 0L && lastUpdatedMs > 0L && lastUpdatedMs <= previousLastUpdatedMs
 
-            val maxAgeSec = cacheControlHeader?.let { cc ->
-                S_MAXAGE_REGEX.find(cc)?.groupValues?.get(1)?.toLongOrNull()
-                    ?: MAXAGE_REGEX.find(cc)?.groupValues?.get(1)?.toLongOrNull()
-            }
-            if (maxAgeSec != null && maxAgeSec > 0L) {
-                val ageSec = ageHeader?.trim()?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
-                val ttlMs = (maxAgeSec - ageSec).coerceAtLeast(0L) * 1_000L + 1_000L
-                val withBackoff = if (unchanged) ttlMs + STALE_REFRESH_BACKOFF_MS else ttlMs
-                return nowMs + withBackoff.coerceIn(safeMin, safeMax)
+            if (baseIntervalMs > FAST_ALIGN_MAX_CONFIG_MS) {
+                val slowDelayMs = if (unchanged) baseIntervalMs + STALE_REFRESH_BACKOFF_MS else baseIntervalMs
+                return nowMs + slowDelayMs
             }
 
-            if (previousLastUpdatedMs > 0L && lastUpdatedMs > previousLastUpdatedMs) {
-                val observedCadenceMs = (lastUpdatedMs - previousLastUpdatedMs).coerceIn(safeMin, safeMax)
-                val target = max(nowMs + safeMin, lastUpdatedMs + observedCadenceMs + 1_000L)
-                return target.coerceAtMost(nowMs + safeMax)
+            val alignmentCapMs = max(baseIntervalMs + MAX_CADENCE_OVERSHOOT_MS, FAST_ALIGN_MAX_CONFIG_MS)
+            val ageSec = ageHeader?.trim()?.toLongOrNull()?.coerceAtLeast(0L)
+            val sMaxAgeSec = cacheControlHeader?.let { S_MAXAGE_REGEX.find(it)?.groupValues?.get(1)?.toLongOrNull() }
+                ?.takeIf { it > 0L }
+            val maxAgeSec = cacheControlHeader?.let { MAXAGE_REGEX.find(it)?.groupValues?.get(1)?.toLongOrNull() }
+                ?.takeIf { it > 0L }
+            val effectiveMaxAgeSec = listOfNotNull(sMaxAgeSec, maxAgeSec).minOrNull()
+            // Reject coarse CDN headers (e.g. Hypixel's max-age=60, s-maxage=300) at ALL Age values
+            // so polling does not jump erratically once Age nears max-age.
+            val cacheTtlMs = effectiveMaxAgeSec
+                ?.takeIf { it <= alignmentCapMs / 1_000L }
+                ?.let { maxAge ->
+                    val ttlMs = (maxAge - (ageSec ?: 0L)).coerceAtLeast(0L) * 1_000L + ALIGNMENT_BUFFER_MS
+                    val withBackoff = if (unchanged) ttlMs + STALE_REFRESH_BACKOFF_MS else ttlMs
+                    withBackoff.coerceIn(safeMin, alignmentCapMs)
+                }
+
+            val freshDeltaMs = if (!unchanged && previousLastUpdatedMs > 0L && lastUpdatedMs > previousLastUpdatedMs) {
+                (lastUpdatedMs - previousLastUpdatedMs).takeIf { it in safeMin..alignmentCapMs }
+            } else {
+                null
+            }
+            val activeCadenceMs = freshDeltaMs ?: knownCadenceMs.takeIf { it in safeMin..alignmentCapMs }
+
+            val cadenceDelayMs = activeCadenceMs?.let { cadenceMs ->
+                val isStrictlyOlder = previousLastUpdatedMs > 0L && lastUpdatedMs > 0L && lastUpdatedMs < previousLastUpdatedMs
+                val headerAgeMs = ageSec?.times(1_000L)
+                val clockAgeMs = if (lastUpdatedMs > 0L && nowMs >= lastUpdatedMs) nowMs - lastUpdatedMs else null
+                val snapshotAgeMs = when {
+                    isStrictlyOlder -> cadenceMs
+                    headerAgeMs != null && headerAgeMs > cadenceMs -> cadenceMs
+                    headerAgeMs != null -> {
+                        if (clockAgeMs != null && clockAgeMs <= cadenceMs) max(headerAgeMs, clockAgeMs) else headerAgeMs
+                    }
+                    clockAgeMs != null && clockAgeMs <= cadenceMs -> clockAgeMs
+                    clockAgeMs != null && clockAgeMs <= cadenceMs * 2L -> cadenceMs
+                    else -> 0L
+                }
+                val baseAlignedMs = (cadenceMs - snapshotAgeMs + ALIGNMENT_BUFFER_MS).coerceIn(safeMin, alignmentCapMs)
+                val isOverdue = isStrictlyOlder || snapshotAgeMs >= cadenceMs
+                if (unchanged && isOverdue) {
+                    val extraBackoffMs = (consecutiveUnchanged - 1).coerceAtLeast(0).toLong() * STALE_REFRESH_BACKOFF_MS
+                    (baseAlignedMs + extraBackoffMs).coerceIn(safeMin, alignmentCapMs)
+                } else {
+                    baseAlignedMs
+                }
             }
 
-            if (unchanged) {
-                return nowMs + (configuredIntervalMs + STALE_REFRESH_BACKOFF_MS).coerceIn(safeMin, safeMax)
+            val chosenDelayMs = when {
+                cacheTtlMs != null && cadenceDelayMs != null -> minOf(cacheTtlMs, cadenceDelayMs)
+                cadenceDelayMs != null -> cadenceDelayMs
+                cacheTtlMs != null -> cacheTtlMs
+                unchanged -> (baseIntervalMs + STALE_REFRESH_BACKOFF_MS).coerceIn(safeMin, alignmentCapMs)
+                else -> baseIntervalMs.coerceIn(safeMin, alignmentCapMs)
             }
+            return nowMs + chosenDelayMs
+        }
 
-            return nowMs + configuredIntervalMs.coerceIn(safeMin, safeMax)
+        fun computeErrorBackoffMs(
+            consecutiveErrors: Int,
+            retryAfterHeader: String? = null,
+            nowMs: Long = System.currentTimeMillis(),
+        ): Long {
+            val shift = (consecutiveErrors.coerceAtLeast(1) - 1).coerceAtMost(4)
+            val expBackoffMs = (ERROR_BACKOFF_BASE_MS shl shift).coerceIn(MIN_POLL_INTERVAL_MS, ERROR_BACKOFF_MAX_MS)
+            val trimmed = retryAfterHeader?.trim()?.takeIf { it.isNotEmpty() }
+            if (trimmed != null) {
+                val seconds = trimmed.toLongOrNull()
+                if (seconds != null) {
+                    val clampedSec = seconds.coerceIn(0L, RETRY_AFTER_MAX_MS / 1_000L)
+                    val headerMs = (clampedSec * 1_000L).coerceIn(MIN_POLL_INTERVAL_MS, RETRY_AFTER_MAX_MS)
+                    return max(headerMs, expBackoffMs)
+                }
+                val parsedEpochMs = runCatching {
+                    ZonedDateTime.parse(trimmed, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+                }.getOrNull()
+                if (parsedEpochMs != null) {
+                    val headerMs = (parsedEpochMs - nowMs).coerceIn(MIN_POLL_INTERVAL_MS, RETRY_AFTER_MAX_MS)
+                    return max(headerMs, expBackoffMs)
+                }
+            }
+            return expBackoffMs
         }
 
         fun parseBazaarResponse(
@@ -79,7 +158,8 @@ class HypixelBazaarApiSource(
                 throw IllegalArgumentException("Hypixel Bazaar API returned success=false: $cause")
             }
 
-            val lastUpdated = root.getLongOrNull("lastUpdated") ?: fallbackEpochMs
+            val apiLastUpdated = root.getLongOrNull("lastUpdated")?.takeIf { it > 0L } ?: 0L
+            val capturedAt = if (apiLastUpdated > 0L) apiLastUpdated else fallbackEpochMs
             val productsObj = root.getAsJsonObject("products")
                 ?: throw IllegalArgumentException("Hypixel Bazaar API response missing 'products' object")
 
@@ -134,7 +214,7 @@ class HypixelBazaarApiSource(
                     sellOrderCount = sellOrderCount,
                     buyOrderQueueUnits = buyOrderQueueUnits,
                     sellOfferQueueUnits = sellOfferQueueUnits,
-                    capturedAtEpochMs = lastUpdated,
+                    capturedAtEpochMs = capturedAt,
                     secondBuyOrderPrice = sellSummarySecond?.pricePerUnit?.takeIf { it > 0.0 },
                     secondSellOfferPrice = buySummarySecond?.pricePerUnit?.takeIf { it > 0.0 },
                     topBuyLevelUnits = sellSummaryTop?.amount?.takeIf { it >= 0L },
@@ -155,9 +235,9 @@ class HypixelBazaarApiSource(
 
             return MarketSnapshot(
                 sourceId = SOURCE_ID,
-                capturedAtEpochMs = lastUpdated,
+                capturedAtEpochMs = capturedAt,
                 quotes = quotes,
-                apiLastUpdatedEpochMs = lastUpdated,
+                apiLastUpdatedEpochMs = apiLastUpdated,
             )
         }
 
@@ -250,7 +330,8 @@ class HypixelBazaarApiSource(
     override val sourceId: String = SOURCE_ID
 
     private val snapshotRef = AtomicReference<MarketSnapshot?>(null)
-    private val refreshInFlight = AtomicBoolean(false)
+    private val schedulerLock = Any()
+    private val stateLock = Any()
 
     @Volatile
     var lastError: String? = null
@@ -264,129 +345,351 @@ class HypixelBazaarApiSource(
     var nextApiPollEpochMs: Long = 0L
         private set
 
-    @Volatile
+    private var lastBaseUrl: String? = null
     private var previousLastUpdatedMs: Long = 0L
+    private var lastObservedCadenceMs: Long = 0L
+    private var consecutiveUnchangedPolls: Int = 0
+    private var consecutiveErrorCount: Int = 0
+    private var consecutiveLaggingResponses: Int = 0
+    private var firstLaggingApiTs: Long = 0L
 
-    private val httpClient: HttpClient = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(10))
-        .build()
+    private val httpClient: HttpClient by lazy {
+        HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .build()
+    }
 
-    private var scheduler: ScheduledExecutorService? = null
     @Volatile
+    private var scheduler: ScheduledExecutorService? = null
     private var nextPollFuture: ScheduledFuture<*>? = null
+    private var inFlight: Boolean = false
+    private var pendingImmediateRefresh: Boolean = false
 
     override fun latestSnapshot(): MarketSnapshot? = snapshotRef.get()
 
-    fun secondsUntilNextApiSync(nowMs: Long = System.currentTimeMillis()): Int {
+    fun secondsUntilNextApiSync(nowMs: Long = clockMs()): Int {
         val target = nextApiPollEpochMs
         if (target <= 0L) return 0
         return (((target - nowMs).coerceAtLeast(0L) + 999L) / 1_000L).toInt()
     }
 
     fun start() {
-        if (scheduler != null) return
         val intervalSec = configProvider().bazaarApiPollIntervalSec.coerceAtLeast(10).toLong()
-        val exec = Executors.newSingleThreadScheduledExecutor { runnable ->
-            Thread(runnable, "bzflip-bazaar-api").apply { isDaemon = true }
+        val started = synchronized(schedulerLock) {
+            if (scheduler != null) return@synchronized false
+            val exec = Executors.newSingleThreadScheduledExecutor { runnable ->
+                Thread(runnable, "bzflip-bazaar-api").apply { isDaemon = true }
+            }
+            scheduler = exec
+            if (inFlight) {
+                pendingImmediateRefresh = true
+            } else {
+                scheduleNextPollLocked(0L)
+            }
+            true
         }
-        scheduler = exec
-        scheduleNextPoll(0L)
-        onLog("INFO", "Started API-aligned Bazaar API poller (base interval=${intervalSec}s)")
+        if (started) {
+            onLog("INFO", "Started API-aligned Bazaar API poller (base interval=${intervalSec}s)")
+        }
     }
 
     fun stop() {
-        nextPollFuture?.cancel(false)
-        nextPollFuture = null
-        scheduler?.shutdownNow()
-        scheduler = null
+        synchronized(schedulerLock) {
+            nextPollFuture?.cancel(false)
+            nextPollFuture = null
+            pendingImmediateRefresh = false
+            scheduler?.shutdownNow()
+            scheduler = null
+            nextApiPollEpochMs = 0L
+        }
     }
 
     override fun requestRefresh() {
-        val exec = scheduler
-        if (exec != null && !exec.isShutdown) {
-            nextPollFuture?.cancel(false)
-            exec.execute { pollInternal() }
-        } else {
+        val runSync = synchronized(schedulerLock) {
+            val exec = scheduler
+            if (inFlight) {
+                pendingImmediateRefresh = true
+                false
+            } else if (exec != null && !exec.isShutdown) {
+                nextPollFuture?.cancel(false)
+                nextPollFuture = null
+                nextApiPollEpochMs = 0L
+                try {
+                    exec.execute { pollInternal() }
+                } catch (_: RejectedExecutionException) {
+                    // Scheduler shut down concurrently
+                }
+                false
+            } else {
+                true
+            }
+        }
+        if (runSync) {
             pollInternal()
         }
     }
 
-    private fun scheduleNextPoll(delayMs: Long) {
+    private fun scheduleNextPollLocked(delayMs: Long) {
         val exec = scheduler ?: return
         if (exec.isShutdown) return
         val safeDelay = delayMs.coerceAtLeast(0L)
+        nextApiPollEpochMs = if (safeDelay > 0L) clockMs() + safeDelay else 0L
         nextPollFuture?.cancel(false)
-        nextPollFuture = exec.schedule({ pollInternal() }, safeDelay, TimeUnit.MILLISECONDS)
+        nextPollFuture = try {
+            exec.schedule({ pollInternal() }, safeDelay, TimeUnit.MILLISECONDS)
+        } catch (_: RejectedExecutionException) {
+            nextApiPollEpochMs = 0L
+            null
+        }
+    }
+
+    private fun finishPoll(nextDelayMs: Long, forceImmediateRefresh: Boolean = false) {
+        val runImmediateSync = synchronized(schedulerLock) {
+            inFlight = false
+            val hadPending = pendingImmediateRefresh
+            pendingImmediateRefresh = false
+            val exec = scheduler
+            if (exec != null && !exec.isShutdown) {
+                if (hadPending || forceImmediateRefresh) {
+                    scheduleNextPollLocked(0L)
+                } else {
+                    scheduleNextPollLocked(nextDelayMs)
+                }
+                false
+            } else {
+                hadPending
+            }
+        }
+        if (runImmediateSync) {
+            pollInternal()
+        }
+    }
+
+    private fun resetCadenceStateLocked(newBaseUrl: String) {
+        lastBaseUrl = newBaseUrl
+        previousLastUpdatedMs = 0L
+        lastObservedCadenceMs = 0L
+        consecutiveUnchangedPolls = 0
+        consecutiveErrorCount = 0
+        consecutiveLaggingResponses = 0
+        firstLaggingApiTs = 0L
+        snapshotRef.set(null)
+    }
+
+    private fun recordErrorBackoff(retryAfterHeader: String? = null, nowMs: Long = clockMs()): Long =
+        synchronized(stateLock) {
+            consecutiveErrorCount += 1
+            computeErrorBackoffMs(consecutiveErrorCount, retryAfterHeader = retryAfterHeader, nowMs = nowMs)
+        }
+
+    private fun handleSyncPollFailure(message: String) {
+        lastError = message
+        onLog("WARN", message)
+        val backoffMs = recordErrorBackoff()
+        finishPoll(backoffMs)
     }
 
     private fun pollInternal() {
-        if (!refreshInFlight.compareAndSet(false, true)) return
-        val cfg = configProvider()
+        synchronized(schedulerLock) {
+            if (inFlight) return
+            inFlight = true
+            pendingImmediateRefresh = false
+        }
+        val cfg = try {
+            configProvider()
+        } catch (ex: Exception) {
+            handleSyncPollFailure("Failed to read Bazaar API config: ${ex.message ?: ex.javaClass.simpleName}")
+            return
+        }
         val configuredIntervalMs = cfg.bazaarApiPollIntervalSec.coerceAtLeast(10).toLong() * 1_000L
         val baseUrl = cfg.apiBaseUrl.trimEnd('/')
-        val uri = try {
-            URI.create("$baseUrl/v2/skyblock/bazaar")
+        val sentApiKey = cfg.apiKey.trim()
+        synchronized(stateLock) {
+            if (lastBaseUrl != null && lastBaseUrl != baseUrl) {
+                resetCadenceStateLocked(baseUrl)
+            } else {
+                lastBaseUrl = baseUrl
+            }
+        }
+
+        val request = try {
+            val uri = URI.create("$baseUrl/v2/skyblock/bazaar")
+            val reqBuilder = HttpRequest.newBuilder(uri)
+                .GET()
+                .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
+                .header("Accept", "application/json")
+            if (sentApiKey.isNotEmpty()) {
+                reqBuilder.header("API-Key", sentApiKey)
+            }
+            reqBuilder.build()
         } catch (ex: Exception) {
-            lastError = "Invalid apiBaseUrl: ${ex.message}"
-            onLog("WARN", lastError!!)
-            refreshInFlight.set(false)
-            scheduleNextPoll(max(15_000L, configuredIntervalMs))
+            handleSyncPollFailure("Invalid Bazaar API request configuration: ${ex.message ?: ex.javaClass.simpleName}")
             return
         }
 
-        val reqBuilder = HttpRequest.newBuilder(uri)
-            .GET()
-            .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
-            .header("Accept", "application/json")
-        if (cfg.apiKey.isNotBlank()) {
-            reqBuilder.header("API-Key", cfg.apiKey.trim())
+        val future = try {
+            requestSender?.invoke(request) ?: httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+        } catch (ex: Exception) {
+            handleSyncPollFailure("Bazaar API request dispatch failed: ${ex.message ?: ex.javaClass.simpleName}")
+            return
         }
 
-        httpClient.sendAsync(reqBuilder.build(), HttpResponse.BodyHandlers.ofString())
-            .whenComplete { response, error ->
-                var nextDelayMs = max(15_000L, configuredIntervalMs)
-                try {
-                    if (error != null) {
-                        lastError = error.message ?: error.javaClass.simpleName
-                        onLog("WARN", "Bazaar API poll failed: $lastError")
-                        return@whenComplete
+        future.whenComplete { response, error ->
+            var nextDelayMs = max(ERROR_BACKOFF_BASE_MS, configuredIntervalMs)
+            var forceImmediateRefresh = false
+            try {
+                val latestCfg = runCatching { configProvider() }.getOrNull()
+                val currentBaseUrl = latestCfg?.apiBaseUrl?.trimEnd('/') ?: baseUrl
+                val currentApiKey = latestCfg?.apiKey?.trim() ?: sentApiKey
+                val urlChangedInFlight = currentBaseUrl != baseUrl
+                val keyChangedInFlight = currentApiKey != sentApiKey
+                if (urlChangedInFlight || keyChangedInFlight) {
+                    if (urlChangedInFlight) {
+                        synchronized(stateLock) {
+                            resetCadenceStateLocked(currentBaseUrl)
+                        }
                     }
-                    if (response.statusCode() !in 200..299) {
-                        lastError = "HTTP ${response.statusCode()}"
-                        onLog("WARN", "Bazaar API poll returned $lastError")
-                        return@whenComplete
-                    }
-                    val nowMs = System.currentTimeMillis()
-                    val parsed = parseBazaarResponse(response.body(), fallbackEpochMs = nowMs)
-                    val cacheControl = response.headers().firstValue("cache-control").orElse(null)
-                    val ageHeader = response.headers().firstValue("age").orElse(null)
-                    val nextEpoch = computeNextPollEpochMs(
-                        nowMs = nowMs,
-                        lastUpdatedMs = parsed.apiLastUpdatedEpochMs,
-                        previousLastUpdatedMs = previousLastUpdatedMs,
-                        cacheControlHeader = cacheControl,
-                        ageHeader = ageHeader,
-                        minIntervalMs = MIN_POLL_INTERVAL_MS,
-                        configuredIntervalMs = configuredIntervalMs,
+                    forceImmediateRefresh = true
+                    onLog(
+                        "DEBUG",
+                        "Bazaar API discarded in-flight response after config change (urlChanged=$urlChangedInFlight, keyChanged=$keyChangedInFlight)",
                     )
-                    if (parsed.apiLastUpdatedEpochMs > previousLastUpdatedMs) {
-                        previousLastUpdatedMs = parsed.apiLastUpdatedEpochMs
-                    }
-                    nextApiPollEpochMs = nextEpoch
-                    nextDelayMs = (nextEpoch - nowMs).coerceAtLeast(MIN_POLL_INTERVAL_MS)
-                    val snapshot = parsed.copy(nextRecommendedPollEpochMs = nextEpoch)
-                    snapshotRef.set(snapshot)
-                    lastSuccessEpochMs = nowMs
-                    lastError = null
-                    onLog("DEBUG", "Bazaar API synced ${snapshot.quotes.size} products (nextSync=${nextDelayMs / 1_000L}s)")
-                    onSnapshot(snapshot)
-                } catch (ex: Exception) {
-                    lastError = ex.message ?: ex.javaClass.simpleName
-                    onLog("WARN", "Bazaar API parse failed: $lastError")
-                } finally {
-                    refreshInFlight.set(false)
-                    scheduleNextPoll(nextDelayMs)
+                    return@whenComplete
                 }
+
+                if (error != null) {
+                    lastError = error.message ?: error.javaClass.simpleName
+                    nextDelayMs = recordErrorBackoff()
+                    onLog("WARN", "Bazaar API poll failed: $lastError (retry=${nextDelayMs / 1_000L}s)")
+                    return@whenComplete
+                }
+                if (response.statusCode() !in 200..299) {
+                    val retryAfter = response.headers().firstValue("retry-after").orElse(null)
+                    lastError = "HTTP ${response.statusCode()}"
+                    nextDelayMs = recordErrorBackoff(retryAfterHeader = retryAfter)
+                    onLog("WARN", "Bazaar API poll returned $lastError (retry=${nextDelayMs / 1_000L}s)")
+                    return@whenComplete
+                }
+                val nowMs = clockMs()
+                val parsed = parseBazaarResponse(response.body(), fallbackEpochMs = nowMs)
+                val cacheControl = response.headers().firstValue("cache-control").orElse(null)
+                val ageHeader = response.headers().firstValue("age").orElse(null)
+                val alignmentCapMs = max(configuredIntervalMs + MAX_CADENCE_OVERSHOOT_MS, FAST_ALIGN_MAX_CONFIG_MS)
+
+                var isLaggingEdge = false
+                var timelineReset = false
+                var updatedTag = "fresh"
+                var nextEpoch = nowMs + configuredIntervalMs
+
+                synchronized(stateLock) {
+                    consecutiveErrorCount = 0
+                    val incomingApiTs = parsed.apiLastUpdatedEpochMs
+                    val prevApiTs = previousLastUpdatedMs
+                    val olderThanPrev = incomingApiTs > 0L && prevApiTs > 0L && incomingApiTs < prevApiTs
+
+                    if (olderThanPrev) {
+                        if (consecutiveLaggingResponses == 0) {
+                            firstLaggingApiTs = incomingApiTs
+                        }
+                        consecutiveLaggingResponses += 1
+                        if (consecutiveLaggingResponses >= MAX_CONSECUTIVE_LAGGING_BEFORE_RESET &&
+                            incomingApiTs >= firstLaggingApiTs
+                        ) {
+                            // Server moved to a consistent earlier timeline (e.g. recovered from a future-clock spike)
+                            previousLastUpdatedMs = incomingApiTs
+                            lastObservedCadenceMs = 0L
+                            consecutiveUnchangedPolls = 0
+                            consecutiveLaggingResponses = 0
+                            firstLaggingApiTs = 0L
+                            timelineReset = true
+                            isLaggingEdge = false
+                            nextEpoch = computeNextPollEpochMs(
+                                nowMs = nowMs,
+                                lastUpdatedMs = incomingApiTs,
+                                previousLastUpdatedMs = 0L,
+                                cacheControlHeader = cacheControl,
+                                ageHeader = ageHeader,
+                                minIntervalMs = MIN_POLL_INTERVAL_MS,
+                                configuredIntervalMs = configuredIntervalMs,
+                                knownCadenceMs = 0L,
+                                consecutiveUnchanged = 0,
+                            )
+                            updatedTag = "timeline-reset"
+                        } else {
+                            isLaggingEdge = true
+                            val nextConsecutiveUnchanged = consecutiveUnchangedPolls + 1
+                            nextEpoch = computeNextPollEpochMs(
+                                nowMs = nowMs,
+                                lastUpdatedMs = incomingApiTs,
+                                previousLastUpdatedMs = prevApiTs,
+                                cacheControlHeader = cacheControl,
+                                ageHeader = ageHeader,
+                                minIntervalMs = MIN_POLL_INTERVAL_MS,
+                                configuredIntervalMs = configuredIntervalMs,
+                                knownCadenceMs = lastObservedCadenceMs,
+                                consecutiveUnchanged = nextConsecutiveUnchanged,
+                            )
+                            consecutiveUnchangedPolls = nextConsecutiveUnchanged
+                            updatedTag = "stale-edge"
+                        }
+                    } else {
+                        consecutiveLaggingResponses = 0
+                        firstLaggingApiTs = 0L
+                        val unchanged = incomingApiTs > 0L && prevApiTs > 0L && incomingApiTs == prevApiTs
+                        val nextConsecutiveUnchanged = if (unchanged) consecutiveUnchangedPolls + 1 else 0
+                        nextEpoch = computeNextPollEpochMs(
+                            nowMs = nowMs,
+                            lastUpdatedMs = incomingApiTs,
+                            previousLastUpdatedMs = prevApiTs,
+                            cacheControlHeader = cacheControl,
+                            ageHeader = ageHeader,
+                            minIntervalMs = MIN_POLL_INTERVAL_MS,
+                            configuredIntervalMs = configuredIntervalMs,
+                            knownCadenceMs = lastObservedCadenceMs,
+                            consecutiveUnchanged = nextConsecutiveUnchanged,
+                        )
+                        consecutiveUnchangedPolls = nextConsecutiveUnchanged
+                        if (incomingApiTs > 0L && incomingApiTs > prevApiTs) {
+                            if (prevApiTs > 0L) {
+                                val deltaMs = incomingApiTs - prevApiTs
+                                if (deltaMs in MIN_POLL_INTERVAL_MS..alignmentCapMs) {
+                                    lastObservedCadenceMs = deltaMs
+                                }
+                            }
+                            previousLastUpdatedMs = incomingApiTs
+                        }
+                        updatedTag = if (unchanged) "unchanged" else "fresh"
+                    }
+                }
+
+                nextDelayMs = (nextEpoch - nowMs).coerceAtLeast(MIN_POLL_INTERVAL_MS)
+                lastSuccessEpochMs = nowMs
+                lastError = null
+                if (isLaggingEdge) {
+                    onLog(
+                        "DEBUG",
+                        "Bazaar API ignored older CDN edge response (incoming=${parsed.apiLastUpdatedEpochMs}, nextSync=${nextDelayMs / 1_000L}s, $updatedTag)",
+                    )
+                    return@whenComplete
+                }
+                if (timelineReset) {
+                    onLog(
+                        "WARN",
+                        "Bazaar API accepted earlier server timeline after $MAX_CONSECUTIVE_LAGGING_BEFORE_RESET consecutive responses (reset to ${parsed.apiLastUpdatedEpochMs})",
+                    )
+                }
+
+                val snapshot = parsed.copy(nextRecommendedPollEpochMs = nextEpoch)
+                snapshotRef.set(snapshot)
+                onLog("DEBUG", "Bazaar API synced ${snapshot.quotes.size} products (nextSync=${nextDelayMs / 1_000L}s, $updatedTag)")
+                onSnapshot(snapshot)
+            } catch (ex: Exception) {
+                lastError = ex.message ?: ex.javaClass.simpleName
+                nextDelayMs = recordErrorBackoff()
+                onLog("WARN", "Bazaar API parse failed: $lastError (retry=${nextDelayMs / 1_000L}s)")
+            } finally {
+                finishPoll(nextDelayMs, forceImmediateRefresh = forceImmediateRefresh)
             }
+        }
     }
 }

@@ -1138,7 +1138,7 @@ object SettingRegistry {
             id = "dataSource.bazaarApiPollIntervalSec",
             category = SettingCategory.DATA,
             group = "polling",
-            type = SettingType.IntRange(5, 3_600, 5),
+            type = SettingType.IntRange(10, 3_600, 5),
             defaultValue = defaults.dataSource.bazaarApiPollIntervalSec,
             keywords = listOf("poll", "interval", "bazaar", "refresh"),
             advancedOnly = true,
