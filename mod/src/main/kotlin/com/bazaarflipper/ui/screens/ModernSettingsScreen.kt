@@ -17,6 +17,7 @@ import com.bazaarflipper.config.definitions.SettingType
 import com.bazaarflipper.config.model.AppConfig
 import com.bazaarflipper.config.model.FilterPreset
 import com.bazaarflipper.config.model.TableColumnConfig
+import com.bazaarflipper.config.model.ThemeImageFit
 import com.bazaarflipper.config.model.UiDensity
 import com.bazaarflipper.engine.FlipAnalysis
 import com.bazaarflipper.engine.FlipCandidate
@@ -28,7 +29,12 @@ import com.bazaarflipper.ui.FlipHudOverlay
 import com.bazaarflipper.ui.compat.CornerStyle
 import com.bazaarflipper.ui.compat.McGuiCompat
 import com.bazaarflipper.ui.compat.McScreenAdapter
+import com.bazaarflipper.ui.theme.ClientFontCatalog
+import com.bazaarflipper.ui.theme.ClientFontManager
 import com.bazaarflipper.ui.theme.ColorMath
+import com.bazaarflipper.ui.theme.FlashbangEffect
+import com.bazaarflipper.ui.theme.ImagePaletteExtractor
+import com.bazaarflipper.ui.theme.ThemeImageManager
 import com.bazaarflipper.ui.theme.ThemeManager
 import com.bazaarflipper.ui.theme.ThemePalette
 import com.bazaarflipper.ui.widgets.ActionButtonWidget
@@ -166,6 +172,12 @@ class ModernSettingsScreen(
             override val height: Int,
         ) : ListRow
 
+        data class ButtonBarRow(
+            val buttons: List<ActionButtonWidget>,
+            override var y: Int,
+            override val height: Int,
+        ) : ListRow
+
         data class DisabledFlipsInputRow(
             val input: ValidatedTextWidget,
             val disableButton: ActionButtonWidget,
@@ -256,6 +268,8 @@ class ModernSettingsScreen(
     private var reopeningViaChildScreen: Boolean = false
     private var closeHandled: Boolean = false
     private var aboutCopyNotice: String = ""
+    private var themeImageStatusText: String = ""
+    private var themeImageStatusIsError: Boolean = false
     private var lastFrameNanos: Long = System.nanoTime()
 
     private var layout: SettingsLayout = SettingsLayout.compute(640, 480, detailsPanelRequested)
@@ -885,7 +899,15 @@ class ModernSettingsScreen(
                 labelOf = { id -> themeManager.byId(id)?.name ?: id },
                 narrationLabel = tr("bazaar_flipper.theme_editor.themes"),
             ) { id ->
-                session.apply { it.copy(appearance = it.appearance.copy(themeId = id)) }
+                val linkedImg = themeManager.byId(id)?.backgroundImage.orEmpty()
+                val curApp = session.currentConfig.appearance
+                if (FlashbangEffect.shouldTrigger(id, curApp.flashbangPrankEnabled, curApp.reduceMotion)) {
+                    FlashbangEffect.trigger()
+                }
+                session.apply { cfg ->
+                    val nextImg = if (linkedImg.isNotBlank()) linkedImg else cfg.appearance.themeImageFile
+                    cfg.copy(appearance = cfg.appearance.copy(themeId = id, themeImageFile = nextImg))
+                }
                 syncChromeEnabled()
                 rebuildRows()
             }
@@ -940,6 +962,125 @@ class ModernSettingsScreen(
             cursorY += headerH
 
             if (collapsed) continue
+
+            if (!searching && activeCategory == SettingCategory.APPEARANCE && groupKey == "font") {
+                val fPad = 8
+                val gap = 4
+                val availW = (c.width - fPad * 2 - gap).coerceAtLeast(120)
+                val openW = (availW * 0.56).toInt().coerceAtLeast(64)
+                val refreshW = (availW - openW).coerceAtLeast(52)
+                val rowY = listTop + cursorY
+                val openFontsBtn = ActionButtonWidget(
+                    x = c.x + fPad,
+                    y = rowY + 4,
+                    width = openW,
+                    height = 18,
+                    label = tr("bazaar_flipper.appearance.open_fonts_folder"),
+                    variant = ButtonVariant.SECONDARY,
+                ) {
+                    val dir = ClientFontManager.ensureFontsDir(configDir)
+                    try {
+                        McGuiCompat.openPath(dir)
+                    } catch (_: Exception) {
+                        // Ignore on headless environments
+                    }
+                }
+                val refreshFontsBtn = ActionButtonWidget(
+                    x = c.x + fPad + openW + gap,
+                    y = rowY + 4,
+                    width = refreshW,
+                    height = 18,
+                    label = tr("bazaar_flipper.appearance.refresh_fonts"),
+                    variant = ButtonVariant.SECONDARY,
+                ) {
+                    ClientFontManager.invalidate()
+                    rebuildRows()
+                }
+                listRows.add(ListRow.ButtonBarRow(listOf(openFontsBtn, refreshFontsBtn), rowY, 26))
+                rowRelativeY.add(cursorY)
+                cursorY += 26
+
+                val customFonts = ClientFontCatalog.listFontFiles(ClientFontManager.fontsDir(configDir))
+                val fontErr = ClientFontManager.lastError()
+                val fontInfo = when {
+                    !fontErr.isNullOrBlank() -> fontErr to true
+                    customFonts.isEmpty() -> tr("bazaar_flipper.appearance.font_empty_hint") to false
+                    else -> null
+                }
+                if (fontInfo != null) {
+                    listRows.add(ListRow.InfoLineRow(fontInfo.first, listTop + cursorY, 16, isWarning = fontInfo.second))
+                    rowRelativeY.add(cursorY)
+                    cursorY += 16
+                }
+            }
+
+            if (!searching && activeCategory == SettingCategory.APPEARANCE && groupKey == "theme_image") {
+                val imgPad = 8
+                val gap = 4
+                val availW = (c.width - imgPad * 2 - gap * 2).coerceAtLeast(150)
+                val openW = (availW * 0.36).toInt().coerceAtLeast(54)
+                val refreshW = (availW * 0.24).toInt().coerceAtLeast(42)
+                val matchW = (availW - openW - refreshW).coerceAtLeast(54)
+                val rowY = listTop + cursorY
+                val selectedImg = session.currentConfig.appearance.themeImageFile
+                val openBtn = ActionButtonWidget(
+                    x = c.x + imgPad,
+                    y = rowY + 4,
+                    width = openW,
+                    height = 18,
+                    label = tr("bazaar_flipper.appearance.open_images_folder"),
+                    variant = ButtonVariant.SECONDARY,
+                ) {
+                    val dir = ThemeImageManager.ensureImagesDir(configDir)
+                    try {
+                        McGuiCompat.openPath(dir)
+                    } catch (_: Exception) {
+                        // Ignore OS desktop-open errors on headless environments
+                    }
+                }
+                val refreshBtn = ActionButtonWidget(
+                    x = c.x + imgPad + openW + gap,
+                    y = rowY + 4,
+                    width = refreshW,
+                    height = 18,
+                    label = tr("bazaar_flipper.appearance.refresh_images"),
+                    variant = ButtonVariant.SECONDARY,
+                ) {
+                    ThemeImageManager.invalidate()
+                    themeImageStatusText = ""
+                    themeImageStatusIsError = false
+                    rebuildRows()
+                }
+                val autoMatchBtn = ActionButtonWidget(
+                    x = c.x + imgPad + openW + refreshW + gap * 2,
+                    y = rowY + 4,
+                    width = matchW,
+                    height = 18,
+                    label = tr("bazaar_flipper.appearance.auto_match_colors"),
+                    variant = ButtonVariant.PRIMARY,
+                    enabled = selectedImg.isNotBlank(),
+                    disabledReason = tr("bazaar_flipper.setting.reason.no_theme_image"),
+                ) {
+                    autoMatchThemeFromSelectedImage()
+                }
+                listRows.add(ListRow.ButtonBarRow(listOf(openBtn, refreshBtn, autoMatchBtn), rowY, 26))
+                rowRelativeY.add(cursorY)
+                cursorY += 26
+
+                val availableImages = ThemeImageManager.listAvailableImages(configDir)
+                val loadErr = ThemeImageManager.lastError()
+                val infoMsg = when {
+                    themeImageStatusText.isNotBlank() -> themeImageStatusText to themeImageStatusIsError
+                    !loadErr.isNullOrBlank() && selectedImg.isNotBlank() -> loadErr to true
+                    availableImages.isEmpty() -> tr("bazaar_flipper.appearance.image_empty_hint") to false
+                    else -> null
+                }
+                if (infoMsg != null) {
+                    listRows.add(ListRow.InfoLineRow(infoMsg.first, listTop + cursorY, 16, isWarning = infoMsg.second))
+                    rowRelativeY.add(cursorY)
+                    cursorY += 16
+                }
+            }
 
             for (spec in items) {
                 if (!searching && activeCategory == SettingCategory.APPEARANCE && spec.id == "appearance.themeId") {
@@ -1280,6 +1421,12 @@ class ModernSettingsScreen(
                     row.pauseBtn.y = newY + 3
                     row.sellOffBtn.y = newY + 3
                 }
+                is ListRow.ButtonBarRow -> {
+                    row.y = newY
+                    for (btn in row.buttons) {
+                        btn.y = newY + 4
+                    }
+                }
                 is ListRow.DisabledFlipsInputRow -> {
                     row.y = newY
                     row.input.y = newY + 4
@@ -1440,6 +1587,64 @@ class ModernSettingsScreen(
             is SettingType.EnumChoice<*> -> createEnumWidget(spec, type, x, y, width, name, desc, enabled, disabledReason) to null
             is SettingType.StringText -> {
                 val strSpec = spec as SettingSpec<String>
+                if (spec.id == "appearance.fontId") {
+                    val fontsDir = ClientFontManager.fontsDir(configDir)
+                    val discovered = ClientFontCatalog.allOptionIds(fontsDir)
+                    val current = ClientFontCatalog.sanitizeFontId(strSpec.getter(cfg))
+                    val options = buildList {
+                        addAll(discovered)
+                        if (current !in discovered) add(current)
+                    }
+                    return DropdownWidget(
+                        x = x,
+                        y = y,
+                        width = width,
+                        height = 18,
+                        options = options,
+                        selected = current,
+                        labelOf = ClientFontCatalog::displayLabel,
+                        narrationLabel = name,
+                        tooltip = desc,
+                        enabled = enabled,
+                        disabledReason = disabledReason,
+                    ) { next ->
+                        session.setValue(strSpec, next)
+                        ClientFontManager.invalidate()
+                        syncChromeEnabled()
+                        rebuildRows()
+                    } to null
+                }
+                if (spec.id == "appearance.themeImageFile") {
+                    val discovered = ThemeImageManager.listAvailableImages(configDir)
+                    val current = strSpec.getter(cfg)
+                    val options = buildList {
+                        add("")
+                        if (current.isNotBlank() && current !in discovered) {
+                            add(current)
+                        }
+                        addAll(discovered)
+                    }
+                    return DropdownWidget(
+                        x = x,
+                        y = y,
+                        width = width,
+                        height = 18,
+                        options = options,
+                        selected = current,
+                        labelOf = { file -> if (file.isBlank()) tr("bazaar_flipper.appearance.image_none") else file },
+                        narrationLabel = name,
+                        tooltip = desc,
+                        enabled = enabled,
+                        disabledReason = disabledReason,
+                    ) { next ->
+                        session.setValue(strSpec, next)
+                        ThemeImageManager.invalidate()
+                        themeImageStatusText = ""
+                        themeImageStatusIsError = false
+                        syncChromeEnabled()
+                        rebuildRows()
+                    } to null
+                }
                 val validator: (String) -> String? = if (type.isUrl) {
                     { raw ->
                         val trimmed = raw.trim()
@@ -1727,6 +1932,40 @@ class ModernSettingsScreen(
         }
     }
 
+    private fun autoMatchThemeFromSelectedImage() {
+        val fileName = session.currentConfig.appearance.themeImageFile
+        if (fileName.isBlank()) return
+        val sampled = ThemeImageManager.decodeSampledArgb(fileName, configDir)
+        if (sampled == null) {
+            themeImageStatusText = ThemeImageManager.lastError() ?: tr("bazaar_flipper.appearance.image_match_failed")
+            themeImageStatusIsError = true
+            rebuildRows()
+            return
+        }
+        val (pixels, w, h) = sampled
+        val baseName = fileName.substringBeforeLast('.')
+            .replace('_', ' ')
+            .replace('-', ' ')
+            .trim()
+            .ifEmpty { "Image Theme" }
+        val extracted = ImagePaletteExtractor.extractThemeFromArgbPixels(
+            themeName = baseName,
+            imageFileName = fileName,
+            pixels = pixels,
+            width = w,
+            height = h,
+        )
+        val saved = themeManager.saveCustom(extracted)
+        ThemeEditorScreen.saveCustomThemes(configDir.resolve("custom_themes.json"), themeManager.customThemesList())
+        session.apply { cfg ->
+            cfg.copy(appearance = cfg.appearance.copy(themeId = saved.id, themeImageFile = fileName))
+        }
+        themeImageStatusText = "${tr("bazaar_flipper.appearance.image_matched")}: ${saved.name}"
+        themeImageStatusIsError = false
+        syncChromeEnabled()
+        rebuildRows()
+    }
+
     private fun openThemeEditor() {
         val editor = ThemeEditorScreen(
             parent = this,
@@ -1906,33 +2145,60 @@ class ModernSettingsScreen(
 
         val p = palette()
         val cs = cornerStyle()
-        val ctx = WidgetRenderContext(
+        val appearance = session.currentConfig.appearance
+
+        // Soft dimmed scrim outside centered modal card
+        graphics.fill(0, 0, width, height, ColorMath.multiplyAlpha(p.background, 0.55))
+        val screenImageActive = ThemeImageManager.renderScreenPanelBackground(
+            graphics = graphics,
+            x = layout.panel.x,
+            y = layout.panel.y,
+            width = layout.panel.width,
+            height = layout.panel.height,
+            palette = p,
+            cornerStyle = cs,
+            appearance = appearance,
+        )
+        McGuiCompat.drawRoundedOutline(graphics, layout.panel.x, layout.panel.y, layout.panel.width, layout.panel.height, p.border, cs)
+
+        val activeUiFont = McGuiCompat.activeFont(font)
+        val panelPalette = if (screenImageActive) {
+            p.copy(surface = ThemeImageManager.screenSubSurface(p, true, appearance))
+        } else {
+            p
+        }
+        val panelCtx = WidgetRenderContext(
+            palette = panelPalette,
+            cornerStyle = cs,
+            reducedMotion = reducedMotion(),
+            deltaSeconds = deltaSec,
+            font = activeUiFont,
+        )
+        val overlayCtx = WidgetRenderContext(
             palette = p,
             cornerStyle = cs,
             reducedMotion = reducedMotion(),
             deltaSeconds = deltaSec,
-            font = font,
+            font = activeUiFont,
         )
 
-        // Soft dimmed scrim outside centered modal card
-        graphics.fill(0, 0, width, height, ColorMath.multiplyAlpha(p.background, 0.55))
-        McGuiCompat.drawRoundedRect(graphics, layout.panel.x, layout.panel.y, layout.panel.width, layout.panel.height, p.background, cs)
-        McGuiCompat.drawRoundedOutline(graphics, layout.panel.x, layout.panel.y, layout.panel.width, layout.panel.height, p.border, cs)
-
-        renderHeader(graphics, ctx, mouseX, mouseY)
-        renderSidebar(graphics, p, cs, mouseX, mouseY)
-        val expandedDropdown = renderCenterPanel(graphics, ctx, mouseX, mouseY)
+        renderHeader(graphics, panelCtx, mouseX, mouseY)
+        renderSidebar(graphics, panelPalette, cs, mouseX, mouseY)
+        val expandedDropdown = renderCenterPanel(graphics, panelCtx, mouseX, mouseY)
         if (layout.showDetailsPanel) {
-            renderDetailsPanel(graphics, ctx, mouseX, mouseY)
+            renderDetailsPanel(graphics, panelCtx, mouseX, mouseY)
         }
-        renderFooter(graphics, ctx, mouseX, mouseY)
+        renderFooter(graphics, panelCtx, mouseX, mouseY)
 
         // Floating dropdown overlay renders strictly on top of sibling rows & scissor clip.
-        expandedDropdown?.renderOverlay(graphics, ctx, mouseX, mouseY)
+        expandedDropdown?.renderOverlay(graphics, overlayCtx, mouseX, mouseY)
 
         if (activeModal != ConfirmModalKind.NONE) {
-            renderConfirmModal(graphics, ctx, mouseX, mouseY)
+            renderConfirmModal(graphics, overlayCtx, mouseX, mouseY)
         }
+
+        // Flashbang 2s white-out prank overlay renders above everything
+        FlashbangEffect.renderOverlay(graphics, width, height)
     }
 
     private fun renderHeader(graphics: GuiGraphicsExtractor, ctx: WidgetRenderContext, mouseX: Int, mouseY: Int) {
@@ -2087,6 +2353,11 @@ class ModernSettingsScreen(
                         row.startStopBtn.render(graphics, ctx, mouseX, effMouseY)
                         row.pauseBtn.render(graphics, ctx, mouseX, effMouseY)
                         row.sellOffBtn.render(graphics, ctx, mouseX, effMouseY)
+                    }
+                    is ListRow.ButtonBarRow -> {
+                        for (btn in row.buttons) {
+                            btn.render(graphics, ctx, mouseX, effMouseY)
+                        }
                     }
                     is ListRow.DisabledFlipsInputRow -> {
                         row.input.render(graphics, ctx, mouseX, effMouseY)
@@ -2930,6 +3201,11 @@ class ModernSettingsScreen(
                         if (row.pauseBtn.mouseClicked(mouseX, mouseY, button)) return true
                         if (row.sellOffBtn.mouseClicked(mouseX, mouseY, button)) return true
                     }
+                    is ListRow.ButtonBarRow -> {
+                        for (btn in row.buttons) {
+                            if (btn.mouseClicked(mouseX, mouseY, button)) return true
+                        }
+                    }
                     is ListRow.DisabledFlipsInputRow -> {
                         if (row.input.mouseClicked(mouseX, mouseY, button)) {
                             McGuiCompat.onTextInputFocusChange(this, searchBox.focused || row.input.focused)
@@ -3028,6 +3304,10 @@ class ModernSettingsScreen(
     }
 
     override fun onKeyPressed(scancode: Int, keycode: Int, modifiers: Int): Boolean {
+        if (scancode == InputConstants.KEY_ESCAPE && FlashbangEffect.isActive()) {
+            FlashbangEffect.dismiss()
+            return true
+        }
         if (activeModal != ConfirmModalKind.NONE) {
             if (scancode == InputConstants.KEY_ESCAPE) {
                 closeModal()
@@ -3116,6 +3396,7 @@ class ModernSettingsScreen(
         is BazaarTaxTier -> value.displayName
         is FlipSpeed -> value.displayName
         is FlipStyle -> value.displayName
+        is ThemeImageFit -> value.displayName
         else -> value.toString().replace('_', ' ').lowercase(Locale.ROOT).split(' ').joinToString(" ") { word ->
             word.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
         }

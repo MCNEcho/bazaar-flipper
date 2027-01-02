@@ -1,10 +1,13 @@
 package com.bazaarflipper.ui.screens
 
+import com.bazaarflipper.BazaarFlipperClient
 import com.bazaarflipper.ui.compat.CornerStyle
 import com.bazaarflipper.ui.compat.McGuiCompat
 import com.bazaarflipper.ui.compat.McScreenAdapter
 import com.bazaarflipper.ui.theme.ColorMath
 import com.bazaarflipper.ui.theme.ContrastChecker
+import com.bazaarflipper.ui.theme.FlashbangEffect
+import com.bazaarflipper.ui.theme.ThemeImageManager
 import com.bazaarflipper.ui.theme.ThemeManager
 import com.bazaarflipper.ui.theme.ThemePalette
 import com.bazaarflipper.ui.widgets.ActionButtonWidget
@@ -369,17 +372,26 @@ class ThemeEditorScreen(
             cornerStyle = cornerStyle,
             reducedMotion = reducedMotion,
             deltaSeconds = deltaSec,
-            font = font,
+            font = McGuiCompat.activeFont(font),
         )
 
         val pad = if (panelRect.width < 420) 4 else 6
         // Soft dimmed backdrop outside centered modal card
         graphics.fill(0, 0, width, height, ColorMath.multiplyAlpha(p.background, 0.55))
-        McGuiCompat.drawRoundedRect(graphics, panelRect.x, panelRect.y, panelRect.width, panelRect.height, p.background, cornerStyle)
+        val imageActive = ThemeImageManager.renderScreenPanelBackground(
+            graphics = graphics,
+            x = panelRect.x,
+            y = panelRect.y,
+            width = panelRect.width,
+            height = panelRect.height,
+            palette = p,
+            cornerStyle = cornerStyle,
+        )
+        val subSurface = ThemeImageManager.screenSubSurface(p, imageActive)
         McGuiCompat.drawRoundedOutline(graphics, panelRect.x, panelRect.y, panelRect.width, panelRect.height, p.border, cornerStyle)
 
         // Header bar
-        McGuiCompat.drawRoundedRect(graphics, panelRect.x + pad, panelRect.y + pad, panelRect.width - pad * 2, 26, p.surface, cornerStyle)
+        McGuiCompat.drawRoundedRect(graphics, panelRect.x + pad, panelRect.y + pad, panelRect.width - pad * 2, 26, subSurface, cornerStyle)
         McGuiCompat.drawRoundedOutline(graphics, panelRect.x + pad, panelRect.y + pad, panelRect.width - pad * 2, 26, p.border, cornerStyle)
         val headerTitle = McGuiCompat.ellipsize(
             font,
@@ -397,7 +409,7 @@ class ThemeEditorScreen(
         )
 
         // Left: Themes list
-        McGuiCompat.drawRoundedRect(graphics, leftRect.x, leftRect.y, leftRect.width, leftRect.height, p.surface, cornerStyle)
+        McGuiCompat.drawRoundedRect(graphics, leftRect.x, leftRect.y, leftRect.width, leftRect.height, subSurface, cornerStyle)
         McGuiCompat.drawRoundedOutline(graphics, leftRect.x, leftRect.y, leftRect.width, leftRect.height, p.border, cornerStyle)
         McGuiCompat.text(graphics, font, tr("bazaar_flipper.theme_editor.themes"), leftRect.x + 6, leftRect.y + 5, p.mutedText)
 
@@ -538,6 +550,8 @@ class ThemeEditorScreen(
         for (w in buttons) {
             w.render(graphics, ctx, mouseX, mouseY)
         }
+
+        FlashbangEffect.renderOverlay(graphics, width, height)
     }
 
     override fun onMouseClicked(mouseX: Double, mouseY: Double, button: Int, doubleClick: Boolean): Boolean {
@@ -556,6 +570,10 @@ class ThemeEditorScreen(
             val themes = themeManager.allThemes()
             if (idx in themes.indices) {
                 selectedThemeId = themes[idx].id
+                val app = BazaarFlipperClient.appConfig.appearance
+                if (FlashbangEffect.shouldTrigger(selectedThemeId, app.flashbangPrankEnabled, reducedMotion)) {
+                    FlashbangEffect.trigger()
+                }
                 onThemeSelected(selectedThemeId)
                 McGuiCompat.playClickSound()
                 rebuildUi()

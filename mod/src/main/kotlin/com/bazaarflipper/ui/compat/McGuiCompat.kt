@@ -1,5 +1,6 @@
 package com.bazaarflipper.ui.compat
 
+import com.bazaarflipper.ui.theme.ClientFontManager
 import com.mojang.blaze3d.Blaze3D
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
@@ -7,6 +8,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.FormattedText
+import net.minecraft.network.chat.Style
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.item.ItemStack
 import java.net.URI
@@ -125,6 +127,18 @@ object McGuiCompat {
         graphics.fillGradient(x1, y1, x2, y2, colorFrom, colorTo)
     }
 
+    fun activeFont(baseFont: Font): Font = ClientFontManager.resolveFont(baseFont)
+
+    fun textWidth(font: Font, text: String): Int {
+        val resolved = ClientFontManager.resolveFont(font)
+        val builtInDesc = ClientFontManager.activeBuiltInFontDescription()
+        return if (builtInDesc != null) {
+            resolved.width(Component.literal(text).withStyle(Style.EMPTY.withFont(builtInDesc)))
+        } else {
+            resolved.width(text)
+        }
+    }
+
     fun text(
         graphics: GuiGraphicsExtractor,
         font: Font,
@@ -134,7 +148,14 @@ object McGuiCompat {
         color: Int,
         shadow: Boolean = true,
     ) {
-        graphics.text(font, text, x, y, color, shadow)
+        val resolved = ClientFontManager.resolveFont(font)
+        val builtInDesc = ClientFontManager.activeBuiltInFontDescription()
+        if (builtInDesc != null) {
+            val comp = Component.literal(text).withStyle(Style.EMPTY.withFont(builtInDesc))
+            graphics.text(resolved, comp, x, y, color, shadow)
+        } else {
+            graphics.text(resolved, text, x, y, color, shadow)
+        }
     }
 
     fun centeredText(
@@ -146,20 +167,37 @@ object McGuiCompat {
         color: Int,
         shadow: Boolean = true,
     ) {
-        if (shadow) {
-            graphics.centeredText(font, text, centerX, y, color)
+        val resolved = ClientFontManager.resolveFont(font)
+        val builtInDesc = ClientFontManager.activeBuiltInFontDescription()
+        if (builtInDesc != null) {
+            val comp = Component.literal(text).withStyle(Style.EMPTY.withFont(builtInDesc))
+            val drawX = centerX - resolved.width(comp) / 2
+            graphics.text(resolved, comp, drawX, y, color, shadow)
+        } else if (shadow) {
+            graphics.centeredText(resolved, text, centerX, y, color)
         } else {
-            graphics.text(font, text, centerX - font.width(text) / 2, y, color, false)
+            graphics.text(resolved, text, centerX - resolved.width(text) / 2, y, color, false)
         }
     }
 
     fun ellipsize(font: Font, text: String, maxWidth: Int): String {
         if (maxWidth <= 0) return ""
-        if (font.width(text) <= maxWidth) return text
+        val resolved = ClientFontManager.resolveFont(font)
+        val builtInDesc = ClientFontManager.activeBuiltInFontDescription()
+        if (builtInDesc != null) {
+            val style = Style.EMPTY.withFont(builtInDesc)
+            if (resolved.width(Component.literal(text).withStyle(style)) <= maxWidth) return text
+            val ellipsis = "…"
+            val ellipsisW = resolved.width(Component.literal(ellipsis).withStyle(style))
+            if (maxWidth <= ellipsisW) return ellipsis
+            val trimmed = resolved.substrByWidth(Component.literal(text).withStyle(style), maxWidth - ellipsisW).string
+            return trimmed + ellipsis
+        }
+        if (resolved.width(text) <= maxWidth) return text
         val ellipsis = "…"
-        val ellipsisW = font.width(ellipsis)
+        val ellipsisW = resolved.width(ellipsis)
         if (maxWidth <= ellipsisW) return ellipsis
-        return font.plainSubstrByWidth(text, maxWidth - ellipsisW) + ellipsis
+        return resolved.plainSubstrByWidth(text, maxWidth - ellipsisW) + ellipsis
     }
 
     fun startTextInput(owner: Any, client: Minecraft = Minecraft.getInstance()) {
@@ -182,7 +220,16 @@ object McGuiCompat {
         y: Int,
         lineWidth: Int,
         color: Int,
-    ): Int = graphics.textWithWordWrap(font, FormattedText.of(text), x, y, lineWidth, color)
+    ): Int {
+        val resolved = ClientFontManager.resolveFont(font)
+        val builtInDesc = ClientFontManager.activeBuiltInFontDescription()
+        val formatted: FormattedText = if (builtInDesc != null) {
+            Component.literal(text).withStyle(Style.EMPTY.withFont(builtInDesc))
+        } else {
+            FormattedText.of(text)
+        }
+        return graphics.textWithWordWrap(resolved, formatted, x, y, lineWidth, color)
+    }
 
     fun item(graphics: GuiGraphicsExtractor, stack: ItemStack, x: Int, y: Int) {
         graphics.item(stack, x, y)
