@@ -1,6 +1,28 @@
 {
   "releases": [
     {
+      "version": "0.4.1",
+      "date": "2027-01-02",
+      "title": "3x Fresher Hypixel Bazaar API Polling & Poller Hardening (Beta)",
+      "sections": [
+        {
+          "heading": "Bug Fixes",
+          "items": [
+            "Fixed Hypixel Bazaar API poller getting stuck at 60s (#100): ignores inflated CDN s-maxage=300/max-age=60 headers and phase-locks to Hypixel's real ~20s refresh cadence for 3x fresher prices.",
+            "Fixed unchanged-poll cadence retention and Age edge cases (#102): retains learned ~20s cadence across late ticks and manual refreshes (10s quick retry when overdue) and handles Age > cadence and Age: 0 cleanly.",
+            "Hardened Bazaar API poller lifecycle (#103): prevents malformed API keys from deadlocking the poller, synchronizes scheduler/in-flight refresh state, discards stale in-flight responses on URL/key changes, adds HTTP 429/5xx Retry-After + exponential backoff, and keeps the HUD sync countdown accurate on errors and stop().",
+            "Guarded against lagging CDN edges and URL switches (#104): ignores isolated older edge responses while recovering after 3 consistent older ticks, isolates missing-lastUpdated snapshots from cadence tracking, and resets state on apiBaseUrl changes."
+          ]
+        },
+        {
+          "heading": "Improvements",
+          "items": [
+            "Aligned Hypixel Bazaar Poll minimum to 10s with updated setting description and computed effectiveStaleDataThresholdSec (+45s margin) on read without mutating stored stale threshold (#105)."
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.4.0",
       "date": "2027-01-02",
       "title": "No-Render AFK, Large Purse, Limbo Recovery, Responsive HUD & Engine Hardening",
