@@ -129,7 +129,7 @@ class LimboAndAnomalyDetector {
         val validPurse = livePurse != null && livePurse.isFinite() && livePurse >= 0.0
         val hasSkyblockUi = hasSidebarObjective || validPurse
 
-        if (watchingPostTeleportSidebar && (hasSkyblockUi || nowMs > postTeleportWatchUntilMs)) {
+        if (watchingPostTeleportSidebar && nowMs > postTeleportWatchUntilMs) {
             watchingPostTeleportSidebar = false
             postTeleportWatchUntilMs = 0L
             sidebarMissingSinceMs = 0L
@@ -195,10 +195,10 @@ class LimboAndAnomalyDetector {
             if ((dimChanged || distance >= TELEPORT_DISTANCE_THRESHOLD) &&
                 nowMs - lastExpectedWarpAtMs > EXPECTED_WARP_GRACE_MS
             ) {
-                if (!hasSkyblockUi && sawSkyblockSidebar) {
+                if (sawSkyblockSidebar) {
                     watchingPostTeleportSidebar = true
                     postTeleportWatchUntilMs = nowMs + POST_TELEPORT_LIMBO_WATCH_MS
-                    if (sidebarMissingSinceMs == 0L) {
+                    if (!hasSkyblockUi && sidebarMissingSinceMs == 0L) {
                         sidebarMissingSinceMs = nowMs
                     }
                 }

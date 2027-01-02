@@ -449,6 +449,78 @@ class V034LimboAndAnomalyAlertsTest {
         assertEquals(1, limboEvents.size)
         assertTrue(limboEvents.single() is AnomalyEvent.SilentLimboDetected)
 
+        // 2b. Delayed sidebar removal (sidebar still present on teleport tick, removed 1 tick later) also catches silent Limbo!
+        val delayedDetector = LimboAndAnomalyDetector()
+        nowMs = 250_000L
+        assertTrue(
+            delayedDetector.observeTick(
+                nowMs = nowMs,
+                isActivelyFlipping = true,
+                x = 0.0,
+                y = 70.0,
+                z = 0.0,
+                dimensionKey = "overworld",
+                hasSidebarObjective = true,
+                livePurse = 50_000_000.0,
+                isBazaarContainerOpen = false,
+                bazaarScreenTitle = null,
+                isAnyScreenOpen = false,
+            ).isEmpty(),
+        )
+        nowMs += 50L
+        // Teleport packet arrives BEFORE scoreboard clear packet (hasSidebarObjective is STILL true on this tick).
+        val tpOnly = delayedDetector.observeTick(
+            nowMs = nowMs,
+            isActivelyFlipping = true,
+            x = -23.0,
+            y = 31.0,
+            z = 21.0,
+            dimensionKey = "the_end",
+            hasSidebarObjective = true,
+            livePurse = 50_000_000.0,
+            isBazaarContainerOpen = false,
+            bazaarScreenTitle = null,
+            isAnyScreenOpen = false,
+        )
+        assertTrue(tpOnly.single() is AnomalyEvent.UnexpectedTeleport)
+        delayedDetector.resetForPauseOrResume(clearPostTeleportWatch = false)
+
+        // Next tick (while paused): scoreboard is now cleared -> starts 4s silent Limbo timer.
+        nowMs += 50L
+        assertTrue(
+            delayedDetector.observeTick(
+                nowMs = nowMs,
+                isActivelyFlipping = false,
+                awaitingTransferStatus = false,
+                x = -23.0,
+                y = 31.0,
+                z = 21.0,
+                dimensionKey = "the_end",
+                hasSidebarObjective = false,
+                livePurse = null,
+                isBazaarContainerOpen = false,
+                bazaarScreenTitle = null,
+                isAnyScreenOpen = false,
+            ).isEmpty(),
+        )
+        nowMs += LimboAndAnomalyDetector.SILENT_LIMBO_CONFIRM_MS
+        val delayedLimbo = delayedDetector.observeTick(
+            nowMs = nowMs,
+            isActivelyFlipping = false,
+            awaitingTransferStatus = false,
+            x = -23.0,
+            y = 31.0,
+            z = 21.0,
+            dimensionKey = "the_end",
+            hasSidebarObjective = false,
+            livePurse = null,
+            isBazaarContainerOpen = false,
+            bazaarScreenTitle = null,
+            isAnyScreenOpen = false,
+        )
+        assertEquals(1, delayedLimbo.size)
+        assertTrue(delayedLimbo.single() is AnomalyEvent.SilentLimboDetected)
+
         // 3. P1-3: Limbo line arriving during WAITING_HOME upgrades retry to /prototype -> /play skyblock.
         nowMs = 300_000L
         val mgr = AutoRecoveryManager(clockMs = { nowMs }, jitterRandom = Random(5L))
