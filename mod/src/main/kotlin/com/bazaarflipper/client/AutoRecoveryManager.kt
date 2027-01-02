@@ -5,6 +5,7 @@ import java.util.Random
 enum class AutoRecoveryState {
     IDLE,
     WAITING_DELAY,
+    WAITING_PROTOTYPE,
     WAITING_SKYBLOCK,
     WAITING_HOME,
     LAG_HOP_DELAY,
@@ -25,8 +26,9 @@ sealed interface RecoveryAction {
 /**
  * Enabled by default (schema v16+): state machine that recovers unattended `AUTO_FLIP` / `SELL_THEM_OFF`
  * sessions after Hypixel SkyBlock hub kicks, scheduled reboots, Limbo spawns, or laggy Bazaar lobbies:
- *   - Reboot/kick/Limbo: wait 30–120s (65s+ for scheduled reboots), run `/play sb` -> `/warp home`, verify purse, resume.
- *   - Laggy Bazaar lobby: wait 2s, run `/warp home` -> `/hub`, verify purse, resume (escalating to `/play sb` if kicked mid-hop).
+ *   - Limbo: wait 30–120s, run `/prototype` -> `/play skyblock` -> `/warp home`, verify purse, resume.
+ *   - Reboot/kick: wait 30–120s (65s+ for scheduled reboots), run `/play sb` -> `/warp home`, verify purse, resume.
+ *   - Laggy Bazaar lobby: wait 2s, run `/warp home` -> `/hub`, verify purse, resume (escalating to full recovery if kicked mid-hop).
  */
 class AutoRecoveryManager(
     private val clockMs: () -> Long = System::currentTimeMillis,
@@ -42,6 +44,7 @@ class AutoRecoveryManager(
         private set
 
     private var activeFlowIsLagHop: Boolean = false
+    private var activeFlowIsLimbo: Boolean = false
     private var triggerReason: String = ""
     private var nextStepAtMs: Long = 0L
     private var stepStartedAtMs: Long = 0L
@@ -53,6 +56,7 @@ class AutoRecoveryManager(
         const val MIN_DELAY_SEC = 30
         const val MAX_DELAY_SEC = 120
         const val SCHEDULED_REBOOT_MIN_DELAY_SEC = 65
+        const val PROTOTYPE_SETTLE_MS = 6_000L
         const val COMMAND_SETTLE_MS = 10_000L
         const val LAG_HOP_INITIAL_DELAY_MS = 2_000L
         const val LAG_HOP_RETRY_DELAY_MS = 10_000L
@@ -68,6 +72,15 @@ class AutoRecoveryManager(
             "game update",
         )
 
+        private val LIMBO_PATTERNS = listOf(
+            "you were spawned in limbo",
+            "routed to limbo",
+            "sent to limbo",
+            "you are afk. move around a bit",
+            "silent limbo",
+            "limbo detected",
+        )
+
         // Explicit allowlist of involuntary kick / reboot / Limbo safety pauses.
         // Intentionally excludes manual warps ("warping...", "sending to server", "sending you to")
         // so typing /hub or /warp yourself pauses safely without dragging you back to /warp home.
@@ -78,6 +91,9 @@ class AutoRecoveryManager(
             "scheduled reboot",
             "server will restart",
             "you were spawned in limbo",
+            "routed to limbo",
+            "sent to limbo",
+            "you are afk. move around a bit",
             "an exception occurred in your connection",
             "a kick occurred in your connection",
             "you were kicked while joining",
@@ -94,6 +110,11 @@ class AutoRecoveryManager(
             return RECOVERABLE_PATTERNS.any { lower.contains(it) }
         }
 
+        fun isLimboReason(reason: String): Boolean {
+            val lower = reason.lowercase(java.util.Locale.ROOT)
+            return LIMBO_PATTERNS.any { lower.contains(it) }
+        }
+
         fun isPreRebootWarning(reason: String): Boolean {
             val lower = reason.lowercase(java.util.Locale.ROOT)
             return PRE_REBOOT_WARNING_PATTERNS.any { lower.contains(it) }
@@ -102,6 +123,7 @@ class AutoRecoveryManager(
 
     fun isActive(): Boolean =
         state == AutoRecoveryState.WAITING_DELAY ||
+            state == AutoRecoveryState.WAITING_PROTOTYPE ||
             state == AutoRecoveryState.WAITING_SKYBLOCK ||
             state == AutoRecoveryState.WAITING_HOME ||
             state == AutoRecoveryState.LAG_HOP_DELAY ||
@@ -111,10 +133,12 @@ class AutoRecoveryManager(
 
     /**
      * Suppresses warp/transfer safety-pattern false triggers ONLY during active recovery or
-     * lag-hop transitions so our own `/play sb`, `/warp home`, and `/hub` commands don't re-pause us.
+     * lag-hop transitions so our own `/prototype`, `/play skyblock`, `/play sb`, `/warp home`,
+     * and `/hub` commands don't re-pause us.
      */
     fun isSuppressingSafetyPauses(): Boolean =
-        state == AutoRecoveryState.WAITING_SKYBLOCK ||
+        state == AutoRecoveryState.WAITING_PROTOTYPE ||
+            state == AutoRecoveryState.WAITING_SKYBLOCK ||
             state == AutoRecoveryState.WAITING_HOME ||
             state == AutoRecoveryState.LAG_HOP_HOME ||
             state == AutoRecoveryState.LAG_HOP_HUB ||
@@ -133,16 +157,63 @@ class AutoRecoveryManager(
         nowMs: Long = clockMs(),
     ): RecoveryAction {
         if (!enabled || !isRecoverableSafetyPause(reason)) return RecoveryAction.None
-        // Allow a real kick/Limbo/reboot occurring mid-lag-hop to escalate into full `/play sb` recovery;
-        // ignore duplicate triggers when full recovery is already active.
-        if (isActive() && !activeFlowIsLagHop) return RecoveryAction.None
+        val limboTrigger = isLimboReason(reason)
+        // Allow a real kick/Limbo/reboot occurring mid-lag-hop to escalate into full recovery;
+        // if full recovery is already waiting and the player lands in Limbo, upgrade the pending
+        // recovery to use `/prototype` -> `/play skyblock` without burning an extra retry.
+        if (isActive() && !activeFlowIsLagHop) {
+            if (state == AutoRecoveryState.WAITING_DELAY && limboTrigger && !activeFlowIsLimbo) {
+                activeFlowIsLimbo = true
+                triggerReason = reason
+            }
+            return RecoveryAction.None
+        }
         val safeMax = maxRetries.coerceIn(1, 10)
         if (attemptsUsed >= safeMax) {
             state = AutoRecoveryState.EXHAUSTED
             activeFlowIsLagHop = false
+            activeFlowIsLimbo = false
             return RecoveryAction.GiveUp("Auto-recovery retry cap reached ($attemptsUsed/$safeMax); staying paused ($reason)")
         }
         activeFlowIsLagHop = false
+        activeFlowIsLimbo = limboTrigger
+        triggerReason = reason
+        return scheduleNextAttempt(
+            delaySec = delaySec,
+            maxRetries = safeMax,
+            nowMs = nowMs,
+            isInitialAttemptForTrigger = true,
+        )
+    }
+
+    /**
+     * Schedules Limbo recovery (`/prototype` -> `/play skyblock` -> `/warp home` -> verify purse)
+     * when Limbo is detected silently via missing SkyBlock scoreboard rather than chat.
+     */
+    fun onSilentLimboDetected(
+        reason: String,
+        enabled: Boolean,
+        delaySec: Int,
+        maxRetries: Int,
+        nowMs: Long = clockMs(),
+    ): RecoveryAction {
+        if (!enabled) return RecoveryAction.None
+        if (isActive() && !activeFlowIsLagHop) {
+            if (state == AutoRecoveryState.WAITING_DELAY && !activeFlowIsLimbo) {
+                activeFlowIsLimbo = true
+                triggerReason = reason
+            }
+            return RecoveryAction.None
+        }
+        val safeMax = maxRetries.coerceIn(1, 10)
+        if (attemptsUsed >= safeMax) {
+            state = AutoRecoveryState.EXHAUSTED
+            activeFlowIsLagHop = false
+            activeFlowIsLimbo = false
+            return RecoveryAction.GiveUp("Auto-recovery retry cap reached ($attemptsUsed/$safeMax); staying paused ($reason)")
+        }
+        activeFlowIsLagHop = false
+        activeFlowIsLimbo = true
         triggerReason = reason
         return scheduleNextAttempt(
             delaySec = delaySec,
@@ -176,6 +247,7 @@ class AutoRecoveryManager(
             )
         }
         activeFlowIsLagHop = true
+        activeFlowIsLimbo = false
         triggerReason = reason
         return scheduleNextLagHop(maxRetries = safeMax, nowMs = nowMs, isFirstHop = lagHopAttemptsUsed == 0)
     }
@@ -228,11 +300,28 @@ class AutoRecoveryManager(
             }
             AutoRecoveryState.WAITING_DELAY -> {
                 if (!hasPlayer || nowMs < nextStepAtMs) return RecoveryAction.None
+                if (activeFlowIsLimbo) {
+                    state = AutoRecoveryState.WAITING_PROTOTYPE
+                    stepStartedAtMs = nowMs
+                    return RecoveryAction.SendCommand(
+                        command = "prototype",
+                        reason = "Limbo recovery ($attemptsUsed/$safeMax): leaving Limbo via /prototype",
+                    )
+                }
                 state = AutoRecoveryState.WAITING_SKYBLOCK
                 stepStartedAtMs = nowMs
                 return RecoveryAction.SendCommand(
                     command = "play sb",
                     reason = "Auto-recovery ($attemptsUsed/$safeMax): rejoining SkyBlock",
+                )
+            }
+            AutoRecoveryState.WAITING_PROTOTYPE -> {
+                if (!hasPlayer || nowMs - stepStartedAtMs < PROTOTYPE_SETTLE_MS) return RecoveryAction.None
+                state = AutoRecoveryState.WAITING_SKYBLOCK
+                stepStartedAtMs = nowMs
+                return RecoveryAction.SendCommand(
+                    command = "play skyblock",
+                    reason = "Limbo recovery ($attemptsUsed/$safeMax): rejoining SkyBlock via /play skyblock",
                 )
             }
             AutoRecoveryState.WAITING_SKYBLOCK -> {
@@ -259,13 +348,19 @@ class AutoRecoveryManager(
                     }
                     if (nowMs - purseReadableSinceMs >= PURSE_STABLE_MS) {
                         val wasLagHop = activeFlowIsLagHop
+                        val wasLimbo = activeFlowIsLimbo
                         state = AutoRecoveryState.IDLE
                         activeFlowIsLagHop = false
+                        activeFlowIsLimbo = false
                         purseReadableSinceMs = 0L
                         val summary = if (wasLagHop) {
                             lagHopRecoveredAtMs = nowMs
                             if (attemptsUsed > 0) recoveredAtMs = nowMs
                             "Lag lobby-hop succeeded (/warp home -> /hub, attempt $lagHopAttemptsUsed/$safeMax); resuming flipping"
+                        } else if (wasLimbo) {
+                            recoveredAtMs = nowMs
+                            if (lagHopAttemptsUsed > 0) lagHopRecoveredAtMs = nowMs
+                            "Limbo recovery succeeded (/prototype -> /play skyblock -> /warp home, attempt $attemptsUsed/$safeMax); resuming flipping"
                         } else {
                             recoveredAtMs = nowMs
                             if (lagHopAttemptsUsed > 0) lagHopRecoveredAtMs = nowMs
@@ -281,6 +376,7 @@ class AutoRecoveryManager(
                         if (lagHopAttemptsUsed >= safeMax) {
                             state = AutoRecoveryState.EXHAUSTED
                             activeFlowIsLagHop = false
+                            activeFlowIsLimbo = false
                             return RecoveryAction.GiveUp(
                                 "Lag lobby-hop failed to verify scoreboard purse after $lagHopAttemptsUsed/$safeMax attempts; staying paused",
                             )
@@ -289,6 +385,7 @@ class AutoRecoveryManager(
                     }
                     if (attemptsUsed >= safeMax) {
                         state = AutoRecoveryState.EXHAUSTED
+                        activeFlowIsLimbo = false
                         return RecoveryAction.GiveUp(
                             "Auto-recovery failed to verify scoreboard purse after $attemptsUsed/$safeMax attempts; staying paused",
                         )
@@ -308,6 +405,7 @@ class AutoRecoveryManager(
     fun reset(clearAttempts: Boolean = true) {
         state = AutoRecoveryState.IDLE
         activeFlowIsLagHop = false
+        activeFlowIsLimbo = false
         triggerReason = ""
         nextStepAtMs = 0L
         stepStartedAtMs = 0L

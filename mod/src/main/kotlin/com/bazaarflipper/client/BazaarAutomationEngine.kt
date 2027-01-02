@@ -67,6 +67,9 @@ object ServerSafetyDetector {
         "scheduled reboot",
         "server will restart",
         "you were spawned in limbo",
+        "routed to limbo",
+        "sent to limbo",
+        "you are afk. move around a bit",
         "an exception occurred in your connection",
     )
 
