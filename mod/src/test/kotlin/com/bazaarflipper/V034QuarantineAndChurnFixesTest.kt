@@ -161,6 +161,30 @@ class V034QuarantineAndChurnFixesTest {
         assertFalse(engine.orderTracker.isQuarantined("Heavy Pearl", nowMs))
         assertTrue(engine.orderTracker.isQuarantined("Cane Knot", nowMs))
         assertEquals(1, engine.lastUsableCandidateCount)
+
+        // Unaffordable quarantined candidate MUST NOT have its quarantine wiped by starvation relief!
+        var brokeNowMs = 500_000L
+        val brokeEngine = BazaarAutomationEngine(
+            clockMs = { brokeNowMs },
+            actionDelayMsProvider = { 0L },
+            stuckTimeoutMs = 600_000L,
+            thinkPauseEnabledProvider = { false },
+            livePurseProvider = { 10_000.0 }, // far below candA's 360k unit price!
+            maxOrderBudgetProvider = { 25_000_000.0 },
+            maxActiveOrdersProvider = { 11 },
+            itemQuoteFreshProvider = { true },
+            freeInventorySlotsProvider = { 30 },
+        )
+        repeat(3) {
+            brokeEngine.orderTracker.recordCancelled("BUY", "Heavy Pearl", 30L, brokeNowMs, CancelDecision.OUTBID, 0, 10)
+        }
+        brokeEngine.startAutoFlipPortfolio { listOf(candA) }
+        brokeNowMs += 200_000L // past 120s min starvation release age
+        brokeEngine.tick(emptyManageOrders(3), false)
+        assertTrue(
+            brokeEngine.orderTracker.isQuarantined("Heavy Pearl", brokeNowMs),
+            "Starvation relief must NOT wipe quarantine for an unaffordable item",
+        )
     }
 
     @Test

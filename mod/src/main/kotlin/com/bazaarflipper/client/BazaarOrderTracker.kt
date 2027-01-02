@@ -607,8 +607,18 @@ class BazaarOrderTracker(
             }
         }
         val chosen = bestSlug ?: return null
-        val displayName = itemStats[chosen]?.displayName?.ifBlank { chosen } ?: chosen
-        unquarantineItem(chosen, nowMs)
+        val stats = itemStats[chosen] ?: return null
+        val displayName = stats.displayName.ifBlank { chosen }
+        // Release the active quarantine lockout while preserving `quarantineStrikes` so a repeat
+        // slot-hog still escalates (10m -> 20m -> 40m) if it immediately fails again.
+        stats.quarantinedUntilMs = 0L
+        stats.quarantinedAtMs = 0L
+        stats.quarantineReason = ""
+        stats.consecutiveZeroFillBuyOutbids = 0
+        stats.lowFillSellOutbids = 0
+        val buyKey = "BUY:$chosen"
+        entrySuppressedUntilMs.remove(buyKey)
+        suppressedUntilMs.remove(buyKey)
         return displayName
     }
 

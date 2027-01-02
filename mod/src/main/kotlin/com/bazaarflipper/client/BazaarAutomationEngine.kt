@@ -4763,6 +4763,7 @@ class BazaarAutomationEngine(
         livePurse: Double?,
         reservedBuySlots: Int,
         now: Long,
+        ignoreQuarantine: Boolean = false,
     ): String? {
         if (!itemQuoteFreshProvider(candidate.displayName)) return "Stale item quote"
         if (!baselineReadyProvider(candidate)) return "Waiting for 7d baseline"
@@ -4773,8 +4774,10 @@ class BazaarAutomationEngine(
         if (candidate.itemId in excludedIds || slug in excludedIds) {
             return "Max orders/item (${maxActiveOrdersPerItemProvider().coerceIn(1, 5)})"
         }
-        if (orderTracker.isQuarantined(candidate.displayName, now)) return "Quarantined"
-        if (orderTracker.isSuppressed("BUY", candidate.displayName, now)) return "Cancel cooldown"
+        if (!ignoreQuarantine) {
+            if (orderTracker.isQuarantined(candidate.displayName, now)) return "Quarantined"
+            if (orderTracker.isSuppressed("BUY", candidate.displayName, now)) return "Cancel cooldown"
+        }
         val candMaxQtyLimit = maxOrderQtyForItem(candidate.displayName, candidate.itemId)
         val safeInvCap = ItemStackLimits.maxSafeBuyUnitsForFreeSlots(
             freeSlots = freeInventorySlotsProvider(),
@@ -4887,6 +4890,7 @@ class BazaarAutomationEngine(
         var firstRejectionReason: String? = null
         var usableCount = 0
         val quarantinedSlugs = LinkedHashSet<String>()
+        val releasableQuarantinedSlugs = LinkedHashSet<String>()
         var next: FlipCandidate? = null
         for (candidate in candidates) {
             val reason = candidateRejectionReason(
@@ -4907,7 +4911,28 @@ class BazaarAutomationEngine(
                 if (next == null) next = candidate
             } else {
                 if (reason == "Quarantined") {
-                    quarantinedSlugs.add(GuiBazaarMarketSource.normalizeItemId(candidate.displayName))
+                    val slug = GuiBazaarMarketSource.normalizeItemId(candidate.displayName)
+                    quarantinedSlugs.add(slug)
+                    // Only consider releasing a quarantined candidate if it passes every non-quarantine check
+                    // (inventory slots, spendable purse, budget, exposure, daily limit) so starvation relief
+                    // never wipes quarantines for unaffordable or inventory-blocked items!
+                    val nonQuarantineReason = candidateRejectionReason(
+                        candidate = candidate,
+                        excludedIds = excludedIds,
+                        effectiveBudget = effectiveBudget,
+                        configuredMaxOrderBudget = configuredMaxOrderBudget,
+                        availablePurse = availablePurse,
+                        remainingDaily = remainingDaily,
+                        exposureCapital = exposureCapital,
+                        maxPrice = maxPrice,
+                        livePurse = livePurse,
+                        reservedBuySlots = reservedBuySlots,
+                        now = now,
+                        ignoreQuarantine = true,
+                    )
+                    if (nonQuarantineReason == null) {
+                        releasableQuarantinedSlugs.add(slug)
+                    }
                 }
                 if (firstRejectionReason == null) {
                     firstRejectionReason = reason
@@ -4915,9 +4940,9 @@ class BazaarAutomationEngine(
             }
         }
         // Starvation relief valve: if slots are idle and 0 candidates are usable ONLY because
-        // passing flips are quarantined, release the earliest-expiring eligible quarantine so slots backfill.
-        if (next == null && quarantinedSlugs.isNotEmpty() && activeOrdersCount < maxOrders) {
-            val releasedName = orderTracker.releaseEarliestQuarantineForStarvation(quarantinedSlugs, now)
+        // otherwise-buyable passing flips are quarantined, release the earliest-expiring eligible quarantine.
+        if (next == null && releasableQuarantinedSlugs.isNotEmpty() && activeOrdersCount < maxOrders) {
+            val releasedName = orderTracker.releaseEarliestQuarantineForStarvation(releasableQuarantinedSlugs, now)
             if (releasedName != null) {
                 val releasedSlug = GuiBazaarMarketSource.normalizeItemId(releasedName)
                 quarantinedSlugs.remove(releasedSlug)
