@@ -194,7 +194,7 @@ object BazaarClientController {
     private var cachedFreeSlots: Int = UnstackableItems.MAIN_INVENTORY_SIZE
 
     @Volatile
-    private var cachedHeldSellItem: String? = null
+    private var cachedHeldSellItems: List<String> = emptyList()
 
     private var savedPauseOnLostFocus: Boolean? = null
     private var lastFeedFingerprint: ScreenFingerprint? = null
@@ -245,7 +245,8 @@ object BazaarClientController {
                 null
             }
         },
-        heldSellItemProvider = { cachedHeldSellItem },
+        heldSellItemProvider = { cachedHeldSellItems.firstOrNull() },
+        heldSellItemsProvider = { cachedHeldSellItems },
         dailyLimitRemainingProvider = {
             profitLedger.dailyLimitRemainingCoins(BazaarFlipperClient.config.dailyBazaarLimitCoins)
         },
@@ -647,6 +648,15 @@ object BazaarClientController {
         }
     }
 
+    private fun noRenderStatusFeedback(enabled: Boolean): String {
+        val activeNow = NoRenderStateMachine.isClientRunningForNoRender(automation.mode, automation.isPaused())
+        return when {
+            !enabled -> "[BazaarFlipper] No-Render AFK mode disabled."
+            activeNow -> "[BazaarFlipper] No-Render AFK mode enabled."
+            else -> "[BazaarFlipper] No-Render AFK mode armed (will activate while flipping is running)."
+        }
+    }
+
     fun toggleNoRenderFromAnyScreen(client: Minecraft): Boolean {
         val cfg = BazaarFlipperClient.config
         val enabled = NoRenderController.toggleManual(
@@ -656,9 +666,7 @@ object BazaarClientController {
             autoEnableSetting = cfg.autoNoRenderWhileFlipping,
             fpsCap = cfg.noRenderFpsCap,
         )
-        client.player?.sendSystemMessage(
-            Component.literal("[BazaarFlipper] No-Render AFK mode ${if (enabled) "enabled" else "disabled"}."),
-        )
+        client.player?.sendSystemMessage(Component.literal(noRenderStatusFeedback(enabled)))
         return enabled
     }
 
@@ -673,9 +681,7 @@ object BazaarClientController {
             autoEnableSetting = cfg.autoNoRenderWhileFlipping,
             fpsCap = cfg.noRenderFpsCap,
         )
-        client?.player?.sendSystemMessage(
-            Component.literal("[BazaarFlipper] No-Render AFK mode ${if (next) "enabled" else "disabled"}."),
-        )
+        client?.player?.sendSystemMessage(Component.literal(noRenderStatusFeedback(next)))
         return next
     }
 
@@ -915,7 +921,7 @@ object BazaarClientController {
         saveLedgerQuietly()
         cachedLivePurse = null
         cachedFreeSlots = 0
-        cachedHeldSellItem = null
+        cachedHeldSellItems = emptyList()
         lastFeedFingerprint = null
         lastIngestedFingerprint = null
         settleTicks = 0
@@ -1222,14 +1228,14 @@ object BazaarClientController {
                         autoEnableSetting = cfg.autoNoRenderWhileFlipping,
                         fpsCap = cfg.noRenderFpsCap,
                     )
-                    ctx.source.sendFeedback(Component.literal("[BazaarFlipper] No-Render AFK mode ${if (enabled) "enabled" else "disabled"}."))
+                    ctx.source.sendFeedback(Component.literal(noRenderStatusFeedback(enabled)))
                     Command.SINGLE_SUCCESS
                 }
                 .then(
                     ClientCommands.literal("on")
                         .executes { ctx ->
                             val cfg = BazaarFlipperClient.config
-                            NoRenderController.setManual(
+                            val enabled = NoRenderController.setManual(
                                 enabled = true,
                                 client = runCatching { Minecraft.getInstance() }.getOrNull(),
                                 automationMode = automation.mode,
@@ -1237,7 +1243,7 @@ object BazaarClientController {
                                 autoEnableSetting = cfg.autoNoRenderWhileFlipping,
                                 fpsCap = cfg.noRenderFpsCap,
                             )
-                            ctx.source.sendFeedback(Component.literal("[BazaarFlipper] No-Render AFK mode enabled."))
+                            ctx.source.sendFeedback(Component.literal(noRenderStatusFeedback(enabled)))
                             Command.SINGLE_SUCCESS
                         }
                 )
@@ -1253,7 +1259,7 @@ object BazaarClientController {
                                 autoEnableSetting = cfg.autoNoRenderWhileFlipping,
                                 fpsCap = cfg.noRenderFpsCap,
                             )
-                            ctx.source.sendFeedback(Component.literal("[BazaarFlipper] No-Render AFK mode disabled."))
+                            ctx.source.sendFeedback(Component.literal(noRenderStatusFeedback(false)))
                             Command.SINGLE_SUCCESS
                         }
                 )
@@ -1605,6 +1611,14 @@ object BazaarClientController {
         )
         val identifiers = listOfNotNull(client?.user?.name)
         val hosts = listOfNotNull(client?.currentServer?.ip)
+        val analysis = latestAnalysis()
+        val quarantined = automation.orderTracker.activeQuarantinedItems().map { q ->
+            "${q.displayName} (${q.remainingSeconds}s left, ${q.reason})"
+        }
+        val rejectionCounts = analysis?.primaryRemovalCounts
+            ?.entries
+            ?.associate { (k, v) -> k.name to v }
+            .orEmpty()
         val input = SupportBundleInput(
             modConfigDir = configPath.parent,
             appConfig = liveCfg,
@@ -1613,7 +1627,11 @@ object BazaarClientController {
             loaderVersion = loaderVer,
             javaVersion = System.getProperty("java.version") ?: "25",
             bazaarQuoteCount = bazaarCount(),
-            passingFlipCount = latestAnalysis()?.knownPassedCount ?: 0,
+            passingFlipCount = analysis?.knownPassedCount ?: 0,
+            usableFlipCount = automation.lastUsableCandidateCount,
+            buyCapitalLimiter = automation.lastBuyCapitalLimiter,
+            quarantinedItems = quarantined,
+            filterRejectionCounts = rejectionCounts,
             activeOrdersCount = automation.activeOrdersCount,
             freeInventorySlots = freeInventorySlots(),
             noRenderActive = NoRenderController.isRequested(),
@@ -1699,6 +1717,10 @@ object BazaarClientController {
         val cfg = BazaarFlipperClient.config
         autoRecovery.reset(clearAttempts = true)
         anomalyDetector.reset()
+        val clearedQuarantines = automation.orderTracker.clearAllQuarantines(now)
+        if (clearedQuarantines > 0) {
+            ModTelemetry.info("auto", "Cleared $clearedQuarantines active quarantine(s) on fresh Auto-Flip start")
+        }
         autoRecoveryOffHintSent = false
         transferPauseStartedAtMs = 0L
         profitLedger.onAutoFlipStarted()
@@ -2514,7 +2536,7 @@ object BazaarClientController {
 
         cachedLivePurse = ScoreboardPurseReader.readLivePurse(client)
         cachedFreeSlots = ScoreboardPurseReader.countFreeMainInventorySlots(client)
-        cachedHeldSellItem = findHeldFlipItemName(player.inventory)
+        cachedHeldSellItems = findHeldFlipItemNames(player.inventory)
 
         val liveCfg = BazaarFlipperClient.config
         val nowMs = System.currentTimeMillis()
@@ -2906,7 +2928,7 @@ object BazaarClientController {
         return bl.any { GuiBazaarMarketSource.normalizeItemId(it) == slug || it.equals(itemName, ignoreCase = true) }
     }
 
-    private fun findHeldFlipItemName(inv: Inventory): String? {
+    private fun findHeldFlipItemNames(inv: Inventory): List<String> {
         val activeSells = automation.activeSellItemIds()
         val heldIds = profitLedger.heldItemNames()
             .map { GuiBazaarMarketSource.normalizeItemId(it) to it }
@@ -2916,17 +2938,26 @@ object BazaarClientController {
                     !isItemBlacklisted(name)
             }
             .toMap()
-        if (heldIds.isEmpty()) return null
+        if (heldIds.isEmpty()) return emptyList()
+        val found = ArrayList<String>(heldIds.size)
+        val seenSlugs = HashSet<String>(heldIds.size)
         for (i in 0 until Inventory.INVENTORY_SIZE) {
             val stack = inv.getItem(i)
             if (stack.isEmpty) continue
             val cleanName = TextSanitizer.vanillaChatText(stack.hoverName.string)
             val slug = GuiBazaarMarketSource.normalizeItemId(cleanName)
-            heldIds[slug]?.let { return it }
+            val matched = heldIds[slug]
+            if (matched != null && seenSlugs.add(slug)) {
+                found.add(matched)
+            }
         }
         // Essence lives in the virtual Essence pouch rather than player inventory slots.
-        heldIds.entries.firstOrNull { (slug, name) -> EssenceItems.isEssenceItem(name, slug) }?.let { return it.value }
-        return null
+        for ((slug, name) in heldIds) {
+            if (EssenceItems.isEssenceItem(name, slug) && seenSlugs.add(slug)) {
+                found.add(name)
+            }
+        }
+        return found
     }
 
     private fun countInventoryItems(client: Minecraft, itemName: String): Int {

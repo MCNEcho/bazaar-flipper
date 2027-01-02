@@ -48,6 +48,9 @@ class NoRenderStateMachine {
     var screenSuspended: Boolean = false
         private set
 
+    var clientRunning: Boolean = false
+        private set
+
     var savedOptions: SavedVideoOptions? = null
         private set
 
@@ -58,9 +61,9 @@ class NoRenderStateMachine {
     val isRequested: Boolean
         get() = manualEnabled || autoEnabled
 
-    /** True when 3D world rendering and particles should currently be suppressed. */
+    /** True when 3D world rendering and particles should currently be suppressed (only while actively running). */
     val isRenderingSuppressed: Boolean
-        get() = isRequested && !screenSuspended
+        get() = isRequested && clientRunning && !screenSuspended
 
     /** Toggles manual No-Render mode. Turning off suppresses auto-re-engage for the current run. */
     fun toggleManual(): Boolean = setManual(!isRequested)
@@ -77,8 +80,8 @@ class NoRenderStateMachine {
     }
 
     /**
-     * Synchronizes auto-enable state, interactive-screen suspension, and temporary video options.
-     * Call once per client tick on the render thread.
+     * Synchronizes auto-enable state, active running guard, interactive-screen suspension, and
+     * temporary video options. Call once per client tick on the render thread.
      */
     fun sync(
         automationMode: AutomationMode,
@@ -87,8 +90,10 @@ class NoRenderStateMachine {
         suspendForScreen: Boolean,
         hasLevel: Boolean,
         adapter: VideoOptionsAdapter?,
+        automationPaused: Boolean = false,
     ) {
-        val isAutoEligible = automationMode == AutomationMode.AUTO_FLIP || automationMode == AutomationMode.SELL_THEM_OFF
+        val isAutoEligible = isAutoEligibleMode(automationMode)
+        clientRunning = isAutoEligible && !automationPaused
         if (!isAutoEligible) {
             autoEnabled = false
             autoSuppressedForRun = false
@@ -140,6 +145,7 @@ class NoRenderStateMachine {
         autoEnabled = false
         autoSuppressedForRun = false
         screenSuspended = false
+        clientRunning = false
         temporarilySwappedForSave = false
         restoreIfApplied(adapter)
     }
@@ -172,6 +178,12 @@ class NoRenderStateMachine {
         const val MIN_RENDER_DISTANCE = 2
         const val MIN_SIMULATION_DISTANCE = 5
         const val MIN_ENTITY_DISTANCE_SCALING = 0.5
+
+        fun isAutoEligibleMode(mode: AutomationMode): Boolean =
+            mode == AutomationMode.AUTO_FLIP || mode == AutomationMode.SELL_THEM_OFF
+
+        fun isClientRunningForNoRender(mode: AutomationMode, paused: Boolean): Boolean =
+            isAutoEligibleMode(mode) && !paused
 
         fun normalizeFpsCap(rawFps: Int): Int =
             ((rawFps.coerceIn(10, 30) / 10) * 10).coerceIn(10, 30)
@@ -278,6 +290,7 @@ object NoRenderController {
                 suspendForScreen = suspend,
                 hasLevel = hasLevel,
                 adapter = MinecraftVideoOptionsAdapter(client.options),
+                automationPaused = automationPaused,
             )
         }.onFailure { ex ->
             ModTelemetry.warn("norender", "Failed to sync No-Render options: ${ex.message}")
@@ -292,7 +305,7 @@ object NoRenderController {
                 if (renderingSuppressedVolatile) {
                     "No-Render active (manual=${stateMachine.manualEnabled}, auto=${stateMachine.autoEnabled}, fpsCap=${NoRenderStateMachine.normalizeFpsCap(fpsCap)})"
                 } else {
-                    "No-Render inactive (requested=${stateMachine.isRequested}, suspended=${stateMachine.screenSuspended})"
+                    "No-Render inactive (requested=${stateMachine.isRequested}, running=${stateMachine.clientRunning}, suspended=${stateMachine.screenSuspended})"
                 },
             )
         }

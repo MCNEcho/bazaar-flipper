@@ -16,6 +16,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
+import kotlin.math.roundToInt
 
 class HudEditorScreen(
     parent: Screen?,
@@ -74,6 +75,8 @@ class HudEditorScreen(
         addBtn(58, tr("bazaar_flipper.hud_editor.reset_all"), ButtonVariant.DANGER) {
             val defaults = HudLayoutConfig()
             draft = draft.copy(
+                refScreenWidth = 0,
+                refScreenHeight = 0,
                 snapEnabled = defaults.snapEnabled,
                 showGrid = defaults.showGrid,
                 topFlips = defaults.topFlips,
@@ -107,7 +110,47 @@ class HudEditorScreen(
     }
 
     private fun currentBoxes(p: ThemePalette) =
-        FlipHudOverlay.computeBoxes(width, height, font, draft, p, includeHidden = true, samplePreview = true)
+        FlipHudOverlay.computeBoxes(
+            screenW = width,
+            screenH = height,
+            font = font,
+            layout = draft,
+            palette = p,
+            includeHidden = true,
+            samplePreview = true,
+            allowDeOverlap = draggingId == null,
+        )
+
+    /**
+     * Converts all 4 boxes from their currently drawn positions into local nearest-anchor offsets
+     * for the current editor viewport `(width, height)` before applying a drag or nudge. Prevents
+     * legacy cross-screen offsets (like bundle #1's `-1799, -884`) from keeping proportional
+     * inference active and making the dragged box jump on drop.
+     */
+    private fun normalizeAllBoxesToViewport(boxes: List<com.bazaarflipper.ui.HudBoxRenderData>) {
+        if (draft.refScreenWidth == width && draft.refScreenHeight == height) return
+        var normalized = draft.copy(refScreenWidth = width, refScreenHeight = height)
+        for (b in boxes) {
+            val anchor = HudLayoutMath.nearestAnchor(b.rect.x, b.rect.y, b.rect.width, b.rect.height, width, height)
+            val (ox, oy) = HudLayoutMath.offsetFromPosition(
+                anchor = anchor,
+                x = b.rect.x,
+                y = b.rect.y,
+                boxW = b.rect.width,
+                boxH = b.rect.height,
+                screenW = width,
+                screenH = height,
+            )
+            val storedX = HudLayoutMath.unscaleOffset(ox, b.autoScale)
+            val storedY = HudLayoutMath.unscaleOffset(oy, b.autoScale)
+            normalized = FlipHudOverlay.withElementConfig(
+                normalized,
+                b.id,
+                b.config.copy(anchor = anchor, offsetX = storedX, offsetY = storedY),
+            )
+        }
+        draft = normalized
+    }
 
     override fun renderContent(
         graphics: GuiGraphicsExtractor,
@@ -153,7 +196,9 @@ class HudEditorScreen(
         }
 
         // Bottom hint strip
-        val hintText = McGuiCompat.ellipsize(font, "${selectedId.label} • ${tr("bazaar_flipper.hud_editor.hint")}", width - 16)
+        val autoScale = boxes.firstOrNull()?.autoScale ?: 1.0
+        val autoTag = if (autoScale < 0.99) " • Auto-fit ${(autoScale * 100.0).roundToInt()}%" else ""
+        val hintText = McGuiCompat.ellipsize(font, "${selectedId.label}$autoTag • ${tr("bazaar_flipper.hud_editor.hint")}", width - 16)
         McGuiCompat.centeredText(graphics, font, hintText, width / 2, height - 14, p.primaryText, shadow = false)
     }
 
@@ -180,6 +225,7 @@ class HudEditorScreen(
         val dragId = draggingId ?: return false
         val p = paletteProvider()
         val boxes = currentBoxes(p)
+        normalizeAllBoxesToViewport(boxes)
         val target = boxes.firstOrNull { it.id == dragId } ?: return false
         val siblings = boxes.filter { it.id != dragId }.map { it.rect }
         val shiftHeld = isShiftHeld()
@@ -195,8 +241,7 @@ class HudEditorScreen(
         )
         guideX = snapped.guideX
         guideY = snapped.guideY
-        val (offX, offY) = HudLayoutMath.offsetFromPosition(
-            anchor = target.config.anchor,
+        val newAnchor = HudLayoutMath.nearestAnchor(
             x = snapped.x,
             y = snapped.y,
             boxW = target.rect.width,
@@ -204,7 +249,23 @@ class HudEditorScreen(
             screenW = width,
             screenH = height,
         )
-        draft = FlipHudOverlay.withElementConfig(draft, dragId, target.config.copy(offsetX = offX, offsetY = offY))
+        val (offX, offY) = HudLayoutMath.offsetFromPosition(
+            anchor = newAnchor,
+            x = snapped.x,
+            y = snapped.y,
+            boxW = target.rect.width,
+            boxH = target.rect.height,
+            screenW = width,
+            screenH = height,
+        )
+        val storedOffX = HudLayoutMath.unscaleOffset(offX, target.autoScale)
+        val storedOffY = HudLayoutMath.unscaleOffset(offY, target.autoScale)
+        val curCfg = FlipHudOverlay.elementConfig(draft, dragId)
+        draft = FlipHudOverlay.withElementConfig(
+            draft.copy(refScreenWidth = width, refScreenHeight = height),
+            dragId,
+            curCfg.copy(anchor = newAnchor, offsetX = storedOffX, offsetY = storedOffY),
+        )
         return true
     }
 
@@ -245,7 +306,9 @@ class HudEditorScreen(
 
     private fun nudgeSelected(dx: Int, dy: Int) {
         val p = paletteProvider()
-        val box = currentBoxes(p).firstOrNull { it.id == selectedId } ?: return
+        val boxes = currentBoxes(p)
+        normalizeAllBoxesToViewport(boxes)
+        val box = boxes.firstOrNull { it.id == selectedId } ?: return
         val (nx, ny) = HudLayoutMath.clampOnScreen(
             x = box.rect.x + dx,
             y = box.rect.y + dy,
@@ -254,8 +317,7 @@ class HudEditorScreen(
             screenW = width,
             screenH = height,
         )
-        val (offX, offY) = HudLayoutMath.offsetFromPosition(
-            anchor = box.config.anchor,
+        val newAnchor = HudLayoutMath.nearestAnchor(
             x = nx,
             y = ny,
             boxW = box.rect.width,
@@ -263,7 +325,23 @@ class HudEditorScreen(
             screenW = width,
             screenH = height,
         )
-        draft = FlipHudOverlay.withElementConfig(draft, selectedId, box.config.copy(offsetX = offX, offsetY = offY))
+        val (offX, offY) = HudLayoutMath.offsetFromPosition(
+            anchor = newAnchor,
+            x = nx,
+            y = ny,
+            boxW = box.rect.width,
+            boxH = box.rect.height,
+            screenW = width,
+            screenH = height,
+        )
+        val storedOffX = HudLayoutMath.unscaleOffset(offX, box.autoScale)
+        val storedOffY = HudLayoutMath.unscaleOffset(offY, box.autoScale)
+        val curCfg = FlipHudOverlay.elementConfig(draft, selectedId)
+        draft = FlipHudOverlay.withElementConfig(
+            draft.copy(refScreenWidth = width, refScreenHeight = height),
+            selectedId,
+            curCfg.copy(anchor = newAnchor, offsetX = storedOffX, offsetY = storedOffY),
+        )
     }
 
     private fun isShiftHeld(): Boolean =

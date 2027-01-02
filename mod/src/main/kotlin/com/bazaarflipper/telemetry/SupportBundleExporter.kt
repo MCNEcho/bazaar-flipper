@@ -32,6 +32,10 @@ data class SupportBundleInput(
     val osSummary: String = "${System.getProperty("os.name") ?: "unknown"} (${System.getProperty("os.arch") ?: "unknown"})",
     val bazaarQuoteCount: Int = 0,
     val passingFlipCount: Int = 0,
+    val usableFlipCount: Int? = null,
+    val buyCapitalLimiter: String = "",
+    val quarantinedItems: List<String> = emptyList(),
+    val filterRejectionCounts: Map<String, Int> = emptyMap(),
     val activeOrdersCount: Int = 0,
     val freeInventorySlots: Int = 36,
     val noRenderActive: Boolean = false,
@@ -255,6 +259,10 @@ object SupportBundleExporter {
             appendLine("no_render_active: ${input.noRenderActive}")
             appendLine("bazaar_quotes: ${input.bazaarQuoteCount}")
             appendLine("passing_flips: ${input.passingFlipCount}")
+            input.usableFlipCount?.let { appendLine("usable_flips: $it") }
+            if (input.buyCapitalLimiter.isNotBlank()) {
+                appendLine("buy_capital_limiter: ${input.buyCapitalLimiter}")
+            }
             appendLine("active_orders: ${input.activeOrdersCount}")
             appendLine("free_inventory_slots: ${input.freeInventorySlots}")
             appendLine("coflnet_token: ${if (cfg.dataSource.coflnetSessionToken.isNotBlank()) "configured" else "none"}")
@@ -266,6 +274,24 @@ object SupportBundleExporter {
             appendLine("bundle_files:")
             for ((name, status) in fileStatuses) {
                 appendLine("  $name: $status")
+            }
+            appendLine()
+            appendLine("quarantined_items (${input.quarantinedItems.size}):")
+            if (input.quarantinedItems.isEmpty()) {
+                appendLine("  (none)")
+            } else {
+                for (q in input.quarantinedItems) {
+                    appendLine("  $q")
+                }
+            }
+            if (input.filterRejectionCounts.isNotEmpty()) {
+                appendLine()
+                appendLine("filter_rejections:")
+                for ((reason, count) in input.filterRejectionCounts.entries.sortedByDescending { it.value }) {
+                    if (count > 0) {
+                        appendLine("  $reason: $count")
+                    }
+                }
             }
             appendLine()
             appendLine("recent_key_events (up to $MAX_RECENT_KEY_EVENTS):")
