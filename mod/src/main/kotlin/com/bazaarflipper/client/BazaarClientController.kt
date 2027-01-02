@@ -898,6 +898,8 @@ object BazaarClientController {
     fun onDisconnect() {
         riskAgreementGate.onUserDeclined()
         fancyMenuWarningGate.onUserCancelled()
+        pendingOpenRiskAgreement = false
+        pendingOpenFancyMenuWarning = false
         pendingCloseScreenForLagHop = false
         autoRecoveryOffHintSent = false
         restorePauseOnLostFocus(runCatching { Minecraft.getInstance() }.getOrNull())

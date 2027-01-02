@@ -32,6 +32,7 @@ class FancyMenuWarningScreen(
 
     private var dontShowAgain: Boolean = false
     private var resolved: Boolean = false
+    private val openedAtMs: Long = System.currentTimeMillis()
     private var lastFrameNanos: Long = System.nanoTime()
 
     private var cardX: Int = 0
@@ -276,7 +277,9 @@ class FancyMenuWarningScreen(
             return true
         }
         if (scancode == InputConstants.KEY_RETURN || scancode == InputConstants.KEY_NUMPADENTER) {
-            handleContinue()
+            if (System.currentTimeMillis() - openedAtMs >= 500L) {
+                handleContinue()
+            }
             return true
         }
         return false
