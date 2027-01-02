@@ -193,7 +193,7 @@ object BazaarClientController {
     private var cachedFreeSlots: Int = UnstackableItems.MAIN_INVENTORY_SIZE
 
     @Volatile
-    private var cachedHeldSellItem: String? = null
+    private var cachedHeldSellItems: List<String> = emptyList()
 
     private var savedPauseOnLostFocus: Boolean? = null
     private var lastFeedFingerprint: ScreenFingerprint? = null
@@ -244,7 +244,8 @@ object BazaarClientController {
                 null
             }
         },
-        heldSellItemProvider = { cachedHeldSellItem },
+        heldSellItemProvider = { cachedHeldSellItems.firstOrNull() },
+        heldSellItemsProvider = { cachedHeldSellItems },
         dailyLimitRemainingProvider = {
             profitLedger.dailyLimitRemainingCoins(BazaarFlipperClient.config.dailyBazaarLimitCoins)
         },
@@ -890,7 +891,7 @@ object BazaarClientController {
         saveLedgerQuietly()
         cachedLivePurse = null
         cachedFreeSlots = 0
-        cachedHeldSellItem = null
+        cachedHeldSellItems = emptyList()
         lastFeedFingerprint = null
         lastIngestedFingerprint = null
         settleTicks = 0
@@ -2505,7 +2506,7 @@ object BazaarClientController {
 
         cachedLivePurse = ScoreboardPurseReader.readLivePurse(client)
         cachedFreeSlots = ScoreboardPurseReader.countFreeMainInventorySlots(client)
-        cachedHeldSellItem = findHeldFlipItemName(player.inventory)
+        cachedHeldSellItems = findHeldFlipItemNames(player.inventory)
 
         if (pendingCloseScreenForLagHop) {
             pendingCloseScreenForLagHop = false
@@ -2757,7 +2758,7 @@ object BazaarClientController {
         return bl.any { GuiBazaarMarketSource.normalizeItemId(it) == slug || it.equals(itemName, ignoreCase = true) }
     }
 
-    private fun findHeldFlipItemName(inv: Inventory): String? {
+    private fun findHeldFlipItemNames(inv: Inventory): List<String> {
         val activeSells = automation.activeSellItemIds()
         val heldIds = profitLedger.heldItemNames()
             .map { GuiBazaarMarketSource.normalizeItemId(it) to it }
@@ -2767,17 +2768,26 @@ object BazaarClientController {
                     !isItemBlacklisted(name)
             }
             .toMap()
-        if (heldIds.isEmpty()) return null
+        if (heldIds.isEmpty()) return emptyList()
+        val found = ArrayList<String>(heldIds.size)
+        val seenSlugs = HashSet<String>(heldIds.size)
         for (i in 0 until Inventory.INVENTORY_SIZE) {
             val stack = inv.getItem(i)
             if (stack.isEmpty) continue
             val cleanName = TextSanitizer.vanillaChatText(stack.hoverName.string)
             val slug = GuiBazaarMarketSource.normalizeItemId(cleanName)
-            heldIds[slug]?.let { return it }
+            val matched = heldIds[slug]
+            if (matched != null && seenSlugs.add(slug)) {
+                found.add(matched)
+            }
         }
         // Essence lives in the virtual Essence pouch rather than player inventory slots.
-        heldIds.entries.firstOrNull { (slug, name) -> EssenceItems.isEssenceItem(name, slug) }?.let { return it.value }
-        return null
+        for ((slug, name) in heldIds) {
+            if (EssenceItems.isEssenceItem(name, slug) && seenSlugs.add(slug)) {
+                found.add(name)
+            }
+        }
+        return found
     }
 
     private fun countInventoryItems(client: Minecraft, itemName: String): Int {
