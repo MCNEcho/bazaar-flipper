@@ -1,0 +1,79 @@
+{
+  "releases": [
+    {
+      "version": "0.4.0",
+      "date": "2027-01-02",
+      "title": "No-Render AFK, Large Purse, Limbo Recovery, Responsive HUD & Engine Hardening",
+      "sections": [
+        {
+          "heading": "New Features",
+          "items": [
+            "No-Render / Low-Power AFK mode (#59): suppresses 3D world and particle rendering, lowers FPS/render distance, protects options.txt on save, and displays a clean dark status screen (/bzflip norender, keybind, Settings toggle, or Auto No-Render While Flipping).",
+            "Large Purse preset & HUD Capital Utilization (#54): new Whale/Large Purse preset (250M max/order + Dynamic Slot Scaling with automatic restore when switching away), Max Order Budget promoted to Simple Mode, and live Deployed / Cap lines on the HUD.",
+            "One-Click Redacted Support Bundle (.zip) export (#68): export summary, redacted config, debug log tail, order journal, and profit ledger from Settings -> About or /bzflip support (never includes secrets.json).",
+            "Hide HUD When Idle ON by default & persistent HUD trackers (#52, #72): HUD panels stay hidden while idle and remain crisp on top of No-Render and open Bazaar menus while flipping, with a live session Runtime timer and Reset Profit Tracker button + /bzflip profit reset (/bzflip stats reset, /bzflip resetprofit).",
+            "Responsive HUD Auto-Resize, Running-Only No-Render & 8 New Built-In Themes (#76): HUD panels automatically scale cleanly when shrinking the Minecraft window, No-Render only engages while actively flipping, and 8 new WCAG AA themes (16 total) + scrollable theme dropdowns were added.",
+            "Limbo /prototype -> /play skyblock Recovery & Safety Anomaly Alerts (#80): detects both chat and silent Limbo spawns, recovers via /prototype -> /play skyblock -> /warp home, and logs/alerts on unexpected Bazaar menu closures or unexpected player teleports without a server reboot.",
+            "Pre-Start Fancy Bazaar Menu / Skyblocker Compatibility Alert (#91): warns users before flipping to disable incompatible fancy Bazaar menus (e.g., Skyblocker: /skyblocker -> Config -> search 'bz' -> disable Fancy Menu).",
+            "In-Client Changelog (#70): view release notes anytime in Settings -> About -> What's New or via /bzflip changelog."
+          ]
+        },
+        {
+          "heading": "Bug Fixes",
+          "items": [
+            "6-row Manage Orders overflow fix (#66): prevents duplicate BUY orders (e.g., Summoning Eye on Tier II) and false PRUNED_MISSING events when 6-row Manage Orders overflows row 4.",
+            "Slow-cancel 5.5s hold & AlreadyCancelled handling (#62): stops premature double-cancel clicks during slow Hypixel settlements and preserves late daily-volume refunds.",
+            "Frozen pre-reboot lobby recovery (#61): hands off screen=NONE stuck timeouts cleanly to Auto-Recovery so flipping resumes after lobby reboots.",
+            "Fixed P0 sell-depth livelock (#90): minor landing-page ticks (e.g. Bazaar -> Oddities) no longer block SELL listing or Manage Orders cancels, and held inventory items are scanned across all slots without head-of-line blocking.",
+            "Fixed quarantine starvation, slow-SELL cancel churn & price rejections (#83–#87): minor fast BUY undercuts no longer trigger 25m–100m quarantines, idle slots backfill via a starvation relief valve, slow SELL offers resist tiny 0.1-coin churn, and '[Bazaar] This price doesn't work.' rolls back immediately.",
+            "Large-purse & deadlock hardening (#78): lowered max physical order size to 16 stacks so cancel-relists always keep 20 free slots, added exponential SELL-rollback backoff, Tax-Tier mismatch warning, and tuned LARGE_PURSE thresholds (500k/h, 1.0% margin, 150k auto-scale floor)."
+          ]
+        },
+        {
+          "heading": "Improvements",
+          "items": [
+            "Auto-Recovery enabled by default (#61) with automatic /warp home -> /hub lag lobby-hop when Hypixel reports a laggy Bazaar lobby.",
+            "Live non-blocking slot headroom status/warning line under Quick Start when Dynamic Slot Scaling is off (#62).",
+            "Cleaner chat (#82): removed routine [BazaarFlipper] outbid/toggle/progress chat spam while preserving debug.log telemetry, /bzflip command replies, and critical safety ALERTs."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.3.3",
+      "date": "2026-12-31",
+      "title": "Finish Selling, Disclaimer Agreement & Engine Reliability",
+      "sections": [
+        {
+          "heading": "New Features",
+          "items": [
+            "Finish Selling mode (#57): unlists open BUY orders and manages/claims remaining SELL offers until all coins return to your purse.",
+            "First-run Disclaimer & Risk Agreement modal (#56) with persistent acceptance status in Settings -> About."
+          ]
+        },
+        {
+          "heading": "Bug Fixes",
+          "items": [
+            "Fixed SELL escrow accounting so instant-sell / partial fills never misstate cost basis (#49).",
+            "Fixed stale Manage Orders refresh bounces and improved outbid cancel reliability (#48, #50)."
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.3.2",
+      "date": "2026-12-30",
+      "title": "Unattended Ops, Auto-Recovery & Analytics",
+      "sections": [
+        {
+          "heading": "New Features",
+          "items": [
+            "Hub-kick / Limbo Auto-Recovery with randomized delay and purse verification before resuming.",
+            "Discord Webhook alerts and hourly session profit summaries stored safely in secrets.json.",
+            "Multi-day P&L analytics, CSV export, profit sparkline HUD, and auto-churn quarantine controls."
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -211,15 +211,22 @@ class V030Phase3UnattendedOpsRecoveryAndWebhooksTest {
             mgr.onSafetyPause("Daily Bazaar limit reached", enabled = true, delaySec = 45, maxRetries = 2, nowMs = nowMs),
         )
 
-        // Recoverable Limbo kick -> schedules attempt 1/2.
+        // Recoverable Limbo kick -> schedules attempt 1/2 using /prototype -> /play skyblock -> /warp home.
         val scheduled = mgr.onSafetyPause("Server safety auto-pause (you were spawned in limbo)", enabled = true, delaySec = 45, maxRetries = 2, nowMs = nowMs)
         assertTrue(scheduled is RecoveryAction.Scheduled && scheduled.attempt == 1 && scheduled.waitSeconds in 30..60)
         assertFalse(mgr.isSuppressingSafetyPauses())
 
-        // After wait -> sends `/play sb` and enables safety-pattern suppression.
+        // After wait -> sends `/prototype` first and enables safety-pattern suppression.
         nowMs += (scheduled as RecoveryAction.Scheduled).waitSeconds.toLong() * 1_000L
-        val playSb = mgr.tick(livePurse = null, hasPlayer = true, delaySec = 45, maxRetries = 2, nowMs = nowMs)
-        assertTrue(playSb is RecoveryAction.SendCommand && playSb.command == "play sb")
+        val proto = mgr.tick(livePurse = null, hasPlayer = true, delaySec = 45, maxRetries = 2, nowMs = nowMs)
+        assertTrue(proto is RecoveryAction.SendCommand && proto.command == "prototype")
+        assertEquals(AutoRecoveryState.WAITING_PROTOTYPE, mgr.state)
+        assertTrue(mgr.isSuppressingSafetyPauses())
+
+        // After prototype settle -> sends `/play skyblock`.
+        nowMs += AutoRecoveryManager.PROTOTYPE_SETTLE_MS
+        val playSkyblock = mgr.tick(livePurse = null, hasPlayer = true, delaySec = 45, maxRetries = 2, nowMs = nowMs)
+        assertTrue(playSkyblock is RecoveryAction.SendCommand && playSkyblock.command == "play skyblock")
         assertTrue(mgr.isSuppressingSafetyPauses())
 
         // After 10s settle -> sends `/warp home`.
@@ -238,11 +245,13 @@ class V030Phase3UnattendedOpsRecoveryAndWebhooksTest {
         assertEquals(AutoRecoveryState.IDLE, mgr.state)
         assertFalse(mgr.isSuppressingSafetyPauses())
 
-        // Second kick within 5m uses attempt 2/2; if purse fails to appear past timeout -> GiveUp (retry cap)!
+        // Second kick (non-Limbo hub evacuation) within 5m uses attempt 2/2 with `/play sb` -> `/warp home`;
+        // if purse fails to appear past timeout -> GiveUp (retry cap)!
         val retry2 = mgr.onSafetyPause("Server safety auto-pause (evacuating to hub)", enabled = true, delaySec = 30, maxRetries = 2, nowMs = nowMs)
         assertTrue(retry2 is RecoveryAction.Scheduled && retry2.attempt == 2)
         nowMs += (retry2 as RecoveryAction.Scheduled).waitSeconds.toLong() * 1_000L
-        assertTrue(mgr.tick(null, true, 30, 2, nowMs) is RecoveryAction.SendCommand)
+        val playSb = mgr.tick(null, true, 30, 2, nowMs)
+        assertTrue(playSb is RecoveryAction.SendCommand && playSb.command == "play sb")
         nowMs += AutoRecoveryManager.COMMAND_SETTLE_MS
         assertTrue(mgr.tick(null, true, 30, 2, nowMs) is RecoveryAction.SendCommand)
         nowMs += AutoRecoveryManager.COMMAND_SETTLE_MS
@@ -324,7 +333,8 @@ class V030Phase3UnattendedOpsRecoveryAndWebhooksTest {
         assertEquals(0, loaded.orders.sessionAutoUnwindMinutes)
         assertEquals(0.0, loaded.orders.sessionProfitTargetCoins, 1e-6)
         assertEquals(0.0, loaded.orders.sessionDailyLimitStopPercent, 1e-6)
-        assertFalse(loaded.orders.autoRecoveryEnabled)
+        // Schema v15->v16 (#61) enables Auto-Recovery by default when migrating from <= v15.
+        assertTrue(loaded.orders.autoRecoveryEnabled)
         assertEquals(45, loaded.orders.autoRecoveryDelaySec)
         assertEquals(3, loaded.orders.autoRecoveryMaxRetries)
         assertFalse(loaded.orders.discordWebhookAlertsEnabled)

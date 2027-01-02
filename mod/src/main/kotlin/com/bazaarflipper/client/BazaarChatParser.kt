@@ -40,6 +40,8 @@ sealed interface BazaarChatEvent {
 
     data class SellCancelled(val quantity: Int, val itemName: String) : BazaarChatEvent
 
+    data class AlreadyCancelled(val rawMessage: String) : BazaarChatEvent
+
     data class InstantSold(
         val quantity: Int,
         val itemName: String,
@@ -52,9 +54,13 @@ sealed interface BazaarChatEvent {
 
     data class MaxOrdersReached(val limit: Int) : BazaarChatEvent
 
+    data class ServerTooLaggy(val rawMessage: String) : BazaarChatEvent
+
     data class OrderCooldown(val waitMs: Long) : BazaarChatEvent
 
     data class NotEnoughCoins(val rawMessage: String) : BazaarChatEvent
+
+    data class PriceRejected(val rawMessage: String) : BazaarChatEvent
 
     data object DailyLimitReached : BazaarChatEvent
 
@@ -120,6 +126,16 @@ object BazaarChatParser {
         RegexOption.IGNORE_CASE,
     )
 
+    private val CANCELLING_PROGRESS_REGEX = Regex(
+        """^\[Bazaar\]\s+Cancelling orders?\.\.\.$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val ALREADY_CANCELLED_REGEX = Regex(
+        """^\[Bazaar\]\s+Apparently,\s+this order is already cancelled!.*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val NOTHING_TO_CLAIM_REGEX = Regex(
         """^\[Bazaar\]\s+Somehow,\s+there was nothing to claim!$""",
         RegexOption.IGNORE_CASE,
@@ -132,6 +148,16 @@ object BazaarChatParser {
 
     private val MAX_ORDERS_REACHED_REGEX = Regex(
         """^\[Bazaar\]\s+You reached your maximum of\s+(\d+)\s+Bazaar orders!$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val SERVER_TOO_LAGGY_REGEX = Regex(
+        """^\[Bazaar\]\s+This server is too laggy to use the Bazaar.*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val PRICE_REJECTED_REGEX = Regex(
+        """^\[Bazaar\]\s+This price doesn.t work\.?$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -169,6 +195,15 @@ object BazaarChatParser {
         return CLAIMING_PROGRESS_REGEX.matches(normalized)
     }
 
+    /** Returns true if this line is Hypixel's `[Bazaar] Cancelling order...` in-flight acknowledgement. */
+    fun isCancellingProgress(rawMessage: String): Boolean {
+        val clean = TextSanitizer.vanillaChatText(rawMessage).trim()
+        if (!clean.startsWith("[Bazaar]", ignoreCase = true)) return false
+        val withoutRepeat = REPEAT_SUFFIX_REGEX.replace(clean, "").trim()
+        val normalized = TRAILING_BRACKET_TAG_REGEX.replace(withoutRepeat, "").trim()
+        return CANCELLING_PROGRESS_REGEX.matches(normalized)
+    }
+
     /**
      * Parses a `[Bazaar]` chat line into a typed [BazaarChatEvent], or returns null for non-`[Bazaar]` lines.
      */
@@ -187,6 +222,15 @@ object BazaarChatParser {
         MAX_ORDERS_REACHED_REGEX.matchEntire(normalized)?.let { m ->
             val limit = m.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return BazaarChatEvent.Unrecognized(normalized)
             return BazaarChatEvent.MaxOrdersReached(limit)
+        }
+        if (SERVER_TOO_LAGGY_REGEX.matches(normalized)) {
+            return BazaarChatEvent.ServerTooLaggy(normalized)
+        }
+        if (PRICE_REJECTED_REGEX.matches(normalized)) {
+            return BazaarChatEvent.PriceRejected(normalized)
+        }
+        if (ALREADY_CANCELLED_REGEX.matches(normalized)) {
+            return BazaarChatEvent.AlreadyCancelled(normalized)
         }
         if (IGNORED_PROGRESS_AND_INSTANT_REGEX.matches(normalized)) {
             return BazaarChatEvent.Ignored

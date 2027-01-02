@@ -56,6 +56,7 @@ data class SessionItemStats(
     var consecutiveZeroFillBuyOutbids: Int = 0,
     var lowFillSellOutbids: Int = 0,
     var quarantinedUntilMs: Long = 0L,
+    var quarantinedAtMs: Long = 0L,
     var quarantineReason: String = "",
     var quarantineStrikes: Int = 0,
     var lastOutcomeAtMs: Long = 0L,
@@ -94,7 +95,11 @@ class BazaarOrderTracker(
         const val SESSION_FEEDBACK_DECAY_MS = 25L * 60_000L
         const val FAST_SELL_REBUY_WINDOW_MS = 5L * 60_000L
         const val FAST_SELL_THRESHOLD_MS = 180_000L
-        const val SLOT_HOG_QUARANTINE_SEC = 25L * 60L
+        const val SLOT_HOG_QUARANTINE_SEC = 10L * 60L
+        const val ZERO_FILL_BUY_QUARANTINE_STRIKES = 3
+        const val MIN_BUY_STRIKE_AGE_MS = 3L * 60_000L
+        const val MIN_BUY_STRIKE_MOVE_PCT = 0.5
+        const val MIN_STARVATION_RELEASE_AGE_SEC = 120L
         const val MAX_ESCALATED_QUARANTINE_MULTIPLIER = 4L
         const val MAX_ESCALATED_RELIST_COOLDOWN_SEC = 600L
         const val MAX_PENNY_WAR_SELL_COOLDOWN_SEC = 1_200L
@@ -227,17 +232,21 @@ class BazaarOrderTracker(
         graceMs: Long = DEFAULT_GHOST_PRUNE_GRACE_MS,
         confirmWindowMs: Long = DEFAULT_GHOST_PRUNE_CONFIRM_MS,
         containerId: Int = -1,
+        skipKeys: Set<String> = emptySet(),
     ): Int {
         val safeGrace = graceMs.coerceAtLeast(0L)
         val safeConfirm = confirmWindowMs.coerceAtLeast(0L)
         for (liveKey in liveKeys) {
             missingObservations.remove(liveKey)
         }
+        for (skipKey in skipKeys) {
+            missingObservations.remove(skipKey)
+        }
         val iter = trackedOrders.entries.iterator()
         var removed = 0
         while (iter.hasNext()) {
             val (key, record) = iter.next()
-            if (key !in liveKeys && nowMs - record.lastPlacedAtEpochMs >= safeGrace) {
+            if (key !in liveKeys && key !in skipKeys && nowMs - record.lastPlacedAtEpochMs >= safeGrace) {
                 val prev = missingObservations[key]
                 if (prev == null || nowMs - prev.firstMissingMs > GHOST_PRUNE_STALE_MARKER_MS) {
                     missingObservations[key] = MissingObservation(nowMs, containerId)
@@ -333,9 +342,12 @@ class BazaarOrderTracker(
         decision: CancelDecision? = null,
         filledQuantity: Int = 0,
         orderedQuantity: Int = 0,
+        outbidMovePercent: Double? = null,
+        orderAgeMs: Long? = null,
     ): String? {
         val key = keyFor(side, itemName)
-        trackedOrders.remove(key)
+        val priorTracked = trackedOrders.remove(key)
+        val effectiveAgeMs = orderAgeMs ?: priorTracked?.let { (nowMs - it.placedAtEpochMs).coerceAtLeast(0L) }
         val baseSuppress = cancelSuppressSec.coerceAtLeast(0L)
         suppressedUntilMs[key] = nowMs + baseSuppress * 1_000L
         val slug = GuiBazaarMarketSource.normalizeItemId(itemName)
@@ -359,11 +371,21 @@ class BazaarOrderTracker(
                     val isBuy = side.equals("BUY", ignoreCase = true)
                     val wasAlreadyQuarantined = stats.quarantinedUntilMs > nowMs
                     if (isBuy && orderedQuantity > 0 && filledQuantity <= 0) {
-                        stats.consecutiveZeroFillBuyOutbids++
-                        if (stats.consecutiveZeroFillBuyOutbids >= 2) {
+                        // Minor fast BUY undercuts (e.g. 0.2-0.4 coins within <3m) are normal Bazaar competition
+                        // and must NOT count as quarantine strikes unless the order rested >=3m or moved >=0.5%.
+                        val minorFastUndercut = effectiveAgeMs != null &&
+                            effectiveAgeMs < MIN_BUY_STRIKE_AGE_MS &&
+                            outbidMovePercent != null &&
+                            outbidMovePercent.isFinite() &&
+                            outbidMovePercent < MIN_BUY_STRIKE_MOVE_PCT
+                        if (!minorFastUndercut) {
+                            stats.consecutiveZeroFillBuyOutbids++
+                        }
+                        if (stats.consecutiveZeroFillBuyOutbids >= ZERO_FILL_BUY_QUARANTINE_STRIKES) {
                             val buyKey = keyFor("BUY", itemName)
                             if (!wasAlreadyQuarantined) {
                                 stats.quarantineStrikes++
+                                stats.quarantinedAtMs = nowMs
                             }
                             val durationMult = (1L shl (stats.quarantineStrikes - 1).coerceIn(0, 2))
                                 .coerceAtMost(MAX_ESCALATED_QUARANTINE_MULTIPLIER)
@@ -385,6 +407,7 @@ class BazaarOrderTracker(
                                 val buyKey = keyFor("BUY", itemName)
                                 if (!wasAlreadyQuarantined) {
                                     stats.quarantineStrikes++
+                                    stats.quarantinedAtMs = nowMs
                                 }
                                 val durationMult = (1L shl (stats.quarantineStrikes - 1).coerceIn(0, 2))
                                     .coerceAtMost(MAX_ESCALATED_QUARANTINE_MULTIPLIER)
@@ -505,6 +528,7 @@ class BazaarOrderTracker(
             return false
         }
         stats.quarantinedUntilMs = 0L
+        stats.quarantinedAtMs = 0L
         stats.quarantineReason = ""
         stats.quarantineStrikes = 0
         stats.consecutiveZeroFillBuyOutbids = 0
@@ -518,6 +542,84 @@ class BazaarOrderTracker(
         suppressedUntilMs.remove(buyKey)
         suppressedUntilMs.remove(sellKey)
         return true
+    }
+
+    @Synchronized
+    fun isQuarantined(itemNameOrSlug: String, nowMs: Long = clockMs()): Boolean {
+        val slug = GuiBazaarMarketSource.normalizeItemId(itemNameOrSlug)
+        if (slug.isEmpty()) return false
+        val stats = itemStats[slug] ?: return false
+        return stats.quarantinedUntilMs > nowMs
+    }
+
+    /**
+     * Clears all active quarantines and entry suppressions on a fresh user-initiated flipping start
+     * so restarting automation (`G` / `/bzflip auto start`) never inherits stale 20–40m lockouts.
+     */
+    @Synchronized
+    fun clearAllQuarantines(nowMs: Long = clockMs()): Int {
+        var cleared = 0
+        for ((slug, stats) in itemStats) {
+            val wasActive = stats.quarantinedUntilMs > nowMs
+            if (wasActive || stats.quarantinedUntilMs > 0L || stats.quarantineStrikes > 0 ||
+                stats.consecutiveZeroFillBuyOutbids > 0 || stats.lowFillSellOutbids > 0
+            ) {
+                if (wasActive) cleared++
+                stats.quarantinedUntilMs = 0L
+                stats.quarantinedAtMs = 0L
+                stats.quarantineReason = ""
+                stats.quarantineStrikes = 0
+                stats.consecutiveZeroFillBuyOutbids = 0
+                stats.lowFillSellOutbids = 0
+                entrySuppressedUntilMs.remove("BUY:$slug")
+                entrySuppressedUntilMs.remove("SELL:$slug")
+                suppressedUntilMs.remove("BUY:$slug")
+                suppressedUntilMs.remove("SELL:$slug")
+            }
+        }
+        return cleared
+    }
+
+    /**
+     * Starvation relief valve: when active slots sit idle because all remaining passing candidates are
+     * quarantined, releases the earliest-expiring quarantined item in [candidateSlugs] once it has
+     * served at least [minElapsedSec] seconds in quarantine.
+     */
+    @Synchronized
+    fun releaseEarliestQuarantineForStarvation(
+        candidateSlugs: Set<String>,
+        nowMs: Long = clockMs(),
+        minElapsedSec: Long = MIN_STARVATION_RELEASE_AGE_SEC,
+    ): String? {
+        if (candidateSlugs.isEmpty() || itemStats.isEmpty()) return null
+        val minElapsedMs = minElapsedSec.coerceAtLeast(0L) * 1_000L
+        var bestSlug: String? = null
+        var bestUntilMs = Long.MAX_VALUE
+        for (rawSlug in candidateSlugs) {
+            val slug = GuiBazaarMarketSource.normalizeItemId(rawSlug)
+            val stats = itemStats[slug] ?: continue
+            if (stats.quarantinedUntilMs <= nowMs) continue
+            val elapsedMs = if (stats.quarantinedAtMs > 0L) (nowMs - stats.quarantinedAtMs).coerceAtLeast(0L) else minElapsedMs
+            if (elapsedMs < minElapsedMs) continue
+            if (stats.quarantinedUntilMs < bestUntilMs) {
+                bestUntilMs = stats.quarantinedUntilMs
+                bestSlug = slug
+            }
+        }
+        val chosen = bestSlug ?: return null
+        val stats = itemStats[chosen] ?: return null
+        val displayName = stats.displayName.ifBlank { chosen }
+        // Release the active quarantine lockout while preserving `quarantineStrikes` so a repeat
+        // slot-hog still escalates (10m -> 20m -> 40m) if it immediately fails again.
+        stats.quarantinedUntilMs = 0L
+        stats.quarantinedAtMs = 0L
+        stats.quarantineReason = ""
+        stats.consecutiveZeroFillBuyOutbids = 0
+        stats.lowFillSellOutbids = 0
+        val buyKey = "BUY:$chosen"
+        entrySuppressedUntilMs.remove(buyKey)
+        suppressedUntilMs.remove(buyKey)
+        return displayName
     }
 
     @Synchronized
@@ -754,8 +856,26 @@ class BazaarOrderTracker(
                     )
 
                 if (!isThinSellBait && !isThinBuyBait) {
+                    // Slow-selling SELL anti-churn guard: on low-volume items (<60/h), a tiny <0.25% undercut
+                    // with 1-2 items ahead produces huge queueWaitMinutes and causes constant 45s cancel/relist churn.
+                    // Require a scaled rest period (2-6m) and deeper queue before cancelling tiny undercuts on slow SELLs.
+                    val isSlowSellTinyUndercut = !isBuy &&
+                        relMovePct < 0.25 &&
+                        sideHourlyVolume != null &&
+                        sideHourlyVolume.isFinite() &&
+                        sideHourlyVolume > 0.0 &&
+                        sideHourlyVolume < 60.0
+                    val slowSellMinRestMs = if (isSlowSellTinyUndercut) {
+                        val expectedRestMin = (120.0 / sideHourlyVolume).coerceIn(2.0, 6.0)
+                        maxOf(outbidCooldownMs, (expectedRestMin * 60_000.0).toLong())
+                    } else {
+                        outbidCooldownMs
+                    }
                     val materialOutbid = when {
                         relMovePct >= 0.5 && outbidStatus.outbidByCoins >= 0.25 -> true
+                        isSlowSellTinyUndercut ->
+                            ageMs >= slowSellMinRestMs && queueWaitMinutes != null &&
+                                ((queueWaitMinutes >= 10.0 && outbidStatus.ordersAhead >= 2) || queueWaitMinutes >= 25.0)
                         queueWaitMinutes != null ->
                             (queueWaitMinutes >= 5.0 && outbidStatus.ordersAhead >= 2) || queueWaitMinutes >= 15.0
                         else -> outbidStatus.ordersAhead >= 2 && outbidStatus.itemsAhead >= 10L

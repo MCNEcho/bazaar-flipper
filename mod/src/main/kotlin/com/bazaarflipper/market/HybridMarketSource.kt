@@ -146,6 +146,24 @@ class HybridMarketSource(
             winner.sellOfferPrice > 0.0 &&
             fallback.sellOfferPrice > 0.0 &&
             kotlin.math.abs(winner.sellOfferPrice - fallback.sellOfferPrice) > 0.05
+        // Only flag depth-invalidation (which defers SELL listing / thin-bait cancel until the next API poll)
+        // when the GUI move is sharp enough (>= 8%) relative to API level 1 OR level 2 to actually risk thin
+        // level-1 bait (matching BazaarOrderTracker.isThinSellBait / isThinBuyBait). Normal 0.1-coin–5% ticks
+        // from landing pages like 'Bazaar -> Oddities' must NEVER lock out SELL listing or Manage Orders cancels,
+        // while pre-existing API thin-bait (where level 1 is already >= 8% away from level 2) remains protected.
+        val buyRef = fallback.secondBuyOrderPrice
+            ?.takeIf { it.isFinite() && it > 0.0 }
+            ?.let { minOf(it, fallback.buyOrderPrice) }
+            ?: fallback.buyOrderPrice
+        val buySharpJump = buyMoved &&
+            winner.buyOrderPrice > buyRef * 1.08 &&
+            (winner.buyOrderPrice - buyRef) >= 2.0
+        val sellRef = maxOf(
+            fallback.sellOfferPrice,
+            fallback.secondSellOfferPrice?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0,
+        )
+        val sellSharpDrop = sellMoved &&
+            winner.sellOfferPrice < sellRef * 0.92
         return winner.copy(
             displayName = winner.displayName.ifBlank { fallback.displayName },
             buyVolumePerHour = winner.buyVolumePerHour ?: fallback.buyVolumePerHour,
@@ -170,8 +188,8 @@ class HybridMarketSource(
             buyMovingWeek = winner.buyMovingWeek ?: fallback.buyMovingWeek,
             sellMovingWeek = winner.sellMovingWeek ?: fallback.sellMovingWeek,
             rawProductId = winner.rawProductId ?: fallback.rawProductId,
-            buyDepthInvalidatedByGui = buyMoved,
-            sellDepthInvalidatedByGui = sellMoved,
+            buyDepthInvalidatedByGui = buySharpJump,
+            sellDepthInvalidatedByGui = sellSharpDrop,
         )
     }
 }

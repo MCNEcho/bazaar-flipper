@@ -2,7 +2,10 @@ package com.bazaarflipper.ui.screens
 
 import com.bazaarflipper.BazaarFlipperClient
 import com.bazaarflipper.client.BazaarClientController
+import com.bazaarflipper.client.DynamicSlotScaler
+import com.bazaarflipper.client.NoRenderController
 import com.bazaarflipper.config.BazaarTaxTier
+import com.bazaarflipper.config.ChangelogCatalog
 import com.bazaarflipper.config.FlipSortBy
 import com.bazaarflipper.config.FlipSpeed
 import com.bazaarflipper.config.FlipStyle
@@ -74,12 +77,53 @@ class ModernSettingsScreen(
         var lastScrollOffset: Int = 0
         private val collapsedGroups = LinkedHashSet<String>()
         private var detailsPanelRequested: Boolean = true
+
+        /**
+         * Returns a non-blocking SELL headroom hint when Dynamic Slot Scaling is off and
+         * `maxActiveOrders` leaves fewer than `DynamicSlotScaler.reservedSellHeadroom(tier)` free
+         * Bazaar slots for SELL offers/claims; returns null when headroom is healthy or scaling is on.
+         */
+        fun sellHeadroomWarning(cfg: AppConfig): String? {
+            if (cfg.orders.dynamicSlotScalingEnabled) return null
+            val tier = cfg.general.bazaarFlipperUpgrade
+            val tierMax = tier.maxBazaarOrderSlots
+            val headroom = DynamicSlotScaler.reservedSellHeadroom(tier)
+            val safeCeiling = (tierMax - headroom).coerceAtLeast(1)
+            val effectiveConfigured = cfg.orders.maxActiveOrders.coerceIn(1, tierMax)
+            if (effectiveConfigured <= safeCeiling) return null
+            val remainingSellSlots = (tierMax - effectiveConfigured).coerceAtLeast(0)
+            return if (remainingSellSlots == 0) {
+                "Tip: Use <=$safeCeiling orders or Dynamic Slot Scaling ($effectiveConfigured/$tierMax leaves 0 SELL slots)."
+            } else {
+                "Tip: Use <=$safeCeiling orders or Dynamic Slot Scaling ($effectiveConfigured/$tierMax leaves $remainingSellSlots SELL slot(s))."
+            }
+        }
+
+        /**
+         * Live single-line slot headroom status rendered under Quick Start in `SettingCategory.GENERAL`.
+         * Kept persistently in the row list so crossing the warning threshold updates text/color in place
+         * without rebuilding widgets or dropping slider/dropdown focus.
+         */
+        fun slotHeadroomStatusLine(cfg: AppConfig): Pair<String, Boolean> {
+            sellHeadroomWarning(cfg)?.let { return it to true }
+            val tier = cfg.general.bazaarFlipperUpgrade
+            val tierMax = tier.maxBazaarOrderSlots
+            val headroom = DynamicSlotScaler.reservedSellHeadroom(tier)
+            val safeCeiling = (tierMax - headroom).coerceAtLeast(1)
+            if (cfg.orders.dynamicSlotScalingEnabled) {
+                return "Slots: Dynamic scaling active (up to $safeCeiling/$tierMax order cap, $headroom SELL slots reserved)." to false
+            }
+            val effectiveConfigured = cfg.orders.maxActiveOrders.coerceIn(1, tierMax)
+            val remainingSellSlots = (tierMax - effectiveConfigured).coerceAtLeast(0)
+            return "Slots: $effectiveConfigured/$tierMax max orders ($remainingSellSlots SELL slot(s) free)." to false
+        }
     }
 
     private enum class ConfirmModalKind {
         NONE,
         RESET_CATEGORY,
         RESET_ALL,
+        RESET_PROFIT,
         UNSAVED_CHANGES,
     }
 
@@ -111,6 +155,7 @@ class ModernSettingsScreen(
             val button: ActionButtonWidget,
             override var y: Int,
             override val height: Int,
+            val dynamicTag: String? = null,
         ) : ListRow
 
         data class QuickControlsRow(
@@ -161,9 +206,11 @@ class ModernSettingsScreen(
         ) : ListRow
 
         data class InfoLineRow(
-            val text: String,
+            var text: String,
             override var y: Int,
             override val height: Int,
+            var isWarning: Boolean = false,
+            val dynamicTag: String? = null,
         ) : ListRow
     }
 
@@ -206,6 +253,8 @@ class ModernSettingsScreen(
     private val liveFlipClicks = ArrayList<ClickRect>()
     private val activeColumnRects = ArrayList<ColumnRect>()
     private var activeModal: ConfirmModalKind = ConfirmModalKind.NONE
+    private var reopeningViaChildScreen: Boolean = false
+    private var closeHandled: Boolean = false
     private var aboutCopyNotice: String = ""
     private var lastFrameNanos: Long = System.nanoTime()
 
@@ -235,6 +284,8 @@ class ModernSettingsScreen(
     private lateinit var resetAllButton: ActionButtonWidget
     private lateinit var cancelButton: ActionButtonWidget
     private lateinit var doneButton: ActionButtonWidget
+    private lateinit var exportSupportBundleButton: ActionButtonWidget
+    private lateinit var openChangelogButton: ActionButtonWidget
     private lateinit var openConfigFolderButton: ActionButtonWidget
     private lateinit var copyDebugInfoButton: ActionButtonWidget
     private lateinit var viewRiskAgreementButton: ActionButtonWidget
@@ -277,6 +328,7 @@ class ModernSettingsScreen(
 
     override fun init() {
         super.init()
+        reopeningViaChildScreen = false
         if (activeCategory !in visibleCategories()) {
             activeCategory = SettingCategory.GENERAL
         }
@@ -471,48 +523,75 @@ class ModernSettingsScreen(
 
     private fun buildAboutWidgets() {
         val c = layout.center
-        val btnW = ((c.width - 24) / 2).coerceIn(90, 150)
-        val btnY = (c.y + 162).coerceAtMost(c.bottom - 68)
-        openConfigFolderButton = ActionButtonWidget(
+        val row1W = ((c.width - 22) / 2).coerceIn(88, 160)
+        val row2W = ((c.width - 26) / 3).coerceIn(58, 110)
+        // Compact 2-row action grid (2 primary actions on row 1, 3 utility actions on row 2) so About text never overlaps.
+        val btnY = (c.bottom - 58).coerceAtLeast(c.y + 116)
+        val hasUnreadChangelog = ChangelogCatalog.hasUnreadUpdate(BazaarFlipperClient.appConfig, BazaarFlipperClient.modVersion)
+        exportSupportBundleButton = ActionButtonWidget(
             x = c.x + 8,
             y = btnY,
-            width = btnW,
-            height = 20,
-            label = tr("bazaar_flipper.about.open_config_folder"),
-            variant = ButtonVariant.SECONDARY,
+            width = row1W,
+            height = 18,
+            label = tr("bazaar_flipper.about.export_support_bundle"),
+            variant = ButtonVariant.PRIMARY,
+            tooltip = "Exports a single redacted .zip with config, debug log tail, order journal, profit ledger, and summary (never includes secrets.json)",
         ) {
-            McGuiCompat.openPath(configDir)
+            val outcome = BazaarClientController.exportSupportBundle(
+                draftConfigForRedaction = session.currentConfig,
+                openFolder = true,
+            )
+            aboutCopyNotice = outcome.fold(
+                onSuccess = { res ->
+                    "${tr("bazaar_flipper.about.bundle_exported")} ${res.bundlePath.fileName}"
+                },
+                onFailure = { ex ->
+                    "${tr("bazaar_flipper.about.bundle_failed")}: ${ex.message ?: "unknown error"}"
+                },
+            )
         }
-        viewRiskAgreementButton = ActionButtonWidget(
-            x = c.x + 8,
-            y = btnY + 26,
-            width = (btnW * 2 + 6).coerceAtMost(c.width - 16),
-            height = 20,
-            label = tr("bazaar_flipper.about.view_risk_agreement"),
-            variant = ButtonVariant.SECONDARY,
+        openChangelogButton = ActionButtonWidget(
+            x = c.x + 14 + row1W,
+            y = btnY,
+            width = row1W,
+            height = 18,
+            label = if (hasUnreadChangelog) tr("bazaar_flipper.about.whats_new_unread") else tr("bazaar_flipper.about.whats_new"),
+            variant = if (hasUnreadChangelog) ButtonVariant.PRIMARY else ButtonVariant.SECONDARY,
+            tooltip = "View release notes for Bazaar Flipper v${BazaarFlipperClient.modVersion} and prior versions (/bzflip changelog)",
         ) {
-            val liveCfg = BazaarFlipperClient.appConfig
+            reopeningViaChildScreen = true
             minecraft.gui.setScreen(
-                RiskAgreementScreen(
+                ChangelogScreen(
                     parent = this,
-                    alreadyAccepted = RiskAgreement.isAccepted(liveCfg),
-                    statusText = RiskAgreement.formatAcceptedStatus(liveCfg),
-                    pendingActionLabel = null,
+                    currentVersion = BazaarFlipperClient.modVersion,
                     paletteProvider = ::palette,
                     cornerStyle = cornerStyle(),
                     reducedMotion = reducedMotion(),
-                    onAccept = { BazaarClientController.acceptRiskAgreementNow() },
-                    onDecline = { BazaarClientController.declineRiskAgreementNow() },
+                    onMarkSeen = {
+                        BazaarClientController.markChangelogSeenNow()
+                    },
                 ),
             )
         }
+        openConfigFolderButton = ActionButtonWidget(
+            x = c.x + 8,
+            y = btnY + 22,
+            width = row2W,
+            height = 18,
+            label = tr("bazaar_flipper.about.open_config_folder"),
+            variant = ButtonVariant.SECONDARY,
+            tooltip = "Open the bazaar_flipper config and logs folder",
+        ) {
+            McGuiCompat.openPath(configDir)
+        }
         copyDebugInfoButton = ActionButtonWidget(
-            x = c.x + 14 + btnW,
-            y = btnY,
-            width = btnW,
-            height = 20,
+            x = c.x + 13 + row2W,
+            y = btnY + 22,
+            width = row2W,
+            height = 18,
             label = tr("bazaar_flipper.about.copy_debug_info"),
-            variant = ButtonVariant.PRIMARY,
+            variant = ButtonVariant.SECONDARY,
+            tooltip = "Copy redacted version and runtime diagnostics to your clipboard",
         ) {
             val cfg = session.currentConfig
             val mcVer = FabricLoader.getInstance().getModContainer("minecraft")
@@ -548,6 +627,54 @@ class ModernSettingsScreen(
             McGuiCompat.setClipboard(info)
             aboutCopyNotice = tr("bazaar_flipper.about.debug_copied")
         }
+        viewRiskAgreementButton = ActionButtonWidget(
+            x = c.x + 18 + row2W * 2,
+            y = btnY + 22,
+            width = row2W,
+            height = 18,
+            label = tr("bazaar_flipper.about.view_risk_agreement"),
+            variant = ButtonVariant.SECONDARY,
+            tooltip = "Review the Disclaimer & Risk Agreement acceptance status",
+        ) {
+            val liveCfg = BazaarFlipperClient.appConfig
+            reopeningViaChildScreen = true
+            minecraft.gui.setScreen(
+                RiskAgreementScreen(
+                    parent = this,
+                    alreadyAccepted = RiskAgreement.isAccepted(liveCfg),
+                    statusText = RiskAgreement.formatAcceptedStatus(liveCfg),
+                    pendingActionLabel = null,
+                    paletteProvider = ::palette,
+                    cornerStyle = cornerStyle(),
+                    reducedMotion = reducedMotion(),
+                    onAccept = { BazaarClientController.acceptRiskAgreementNow() },
+                    onDecline = { BazaarClientController.declineRiskAgreementNow() },
+                ),
+            )
+        }
+    }
+
+    private fun formatResetProfitButtonLabel(): String {
+        val profitSnap = BazaarClientController.profitLedger.snapshot(session.currentConfig.orders.dailyBazaarLimitCoins)
+        return "${tr("bazaar_flipper.settings.reset_profit")} (${BazaarClientController.formatSignedCompact(profitSnap.sessionRealizedProfit)} · ${FlipHudOverlay.formatDuration(profitSnap.activeRunSeconds)})"
+    }
+
+    private fun addResetProfitActionRow(c: LayoutRect, listTop: Int, cursorY: Int): Int {
+        val resetLabel = formatResetProfitButtonLabel()
+        val resetProfitBtn = ActionButtonWidget(
+            x = c.x + 8,
+            y = listTop + cursorY + 4,
+            width = (c.width - 20).coerceIn(140, 240),
+            height = 18,
+            label = resetLabel,
+            variant = ButtonVariant.SECONDARY,
+            tooltip = "Resets session profit, HUD sparkline, and runtime timer while keeping open positions & daily limit (/bzflip profit reset)",
+        ) {
+            openModal(ConfirmModalKind.RESET_PROFIT)
+        }
+        listRows.add(ListRow.ExtraActionRow(resetLabel, resetProfitBtn, listTop + cursorY, 26, dynamicTag = "reset_profit"))
+        rowRelativeY.add(cursorY)
+        return cursorY + 26
     }
 
     private fun rebuildRows() {
@@ -612,10 +739,12 @@ class ModernSettingsScreen(
                     rebuildRows()
                 } else {
                     // Save dirty edits & mark quickSetupShown before closing screen & launching /bz so settings are never lost!
+                    val needsCommit = session.isDirty || !session.currentConfig.general.quickSetupShown
                     val committed = session.commit().let { cfg ->
                         if (cfg.general.quickSetupShown) cfg else cfg.copy(general = cfg.general.copy(quickSetupShown = true))
                     }
-                    if (session.isDirty || !session.currentConfig.general.quickSetupShown) {
+                    closeHandled = true
+                    if (needsCommit) {
                         onCommit(committed)
                     }
                     onClose()
@@ -645,14 +774,12 @@ class ModernSettingsScreen(
                 variant = ButtonVariant.SECONDARY,
                 tooltip = "Unlist all BUY orders and keep relisting & claiming open SELL offers until all coins return to your purse",
             ) {
-                if (session.isDirty || !session.currentConfig.general.quickSetupShown) {
-                    val committed = if (!session.currentConfig.general.quickSetupShown) {
-                        session.commit().let { cfg ->
-                            cfg.copy(general = cfg.general.copy(quickSetupShown = true))
-                        }
-                    } else {
-                        session.commit()
-                    }
+                val needsCommit = session.isDirty || !session.currentConfig.general.quickSetupShown
+                val committed = session.commit().let { cfg ->
+                    if (cfg.general.quickSetupShown) cfg else cfg.copy(general = cfg.general.copy(quickSetupShown = true))
+                }
+                closeHandled = true
+                if (needsCommit) {
                     onCommit(committed)
                 }
                 onClose()
@@ -661,6 +788,50 @@ class ModernSettingsScreen(
             listRows.add(ListRow.QuickControlsRow(startBtn, pauseBtn, sellOffBtn, listTop + cursorY, 24))
             rowRelativeY.add(cursorY)
             cursorY += 26
+
+            val noRenderActive = NoRenderController.isRequested()
+            val noRenderRunning = com.bazaarflipper.client.NoRenderStateMachine.isClientRunningForNoRender(
+                BazaarClientController.automation.mode,
+                BazaarClientController.isPaused(),
+            )
+            val noRenderLabel = when {
+                !noRenderActive -> "No-Render AFK: OFF"
+                noRenderRunning -> "No-Render AFK: ON"
+                else -> "No-Render AFK: ON (Idle)"
+            }
+            val noRenderBtn = ActionButtonWidget(
+                x = c.x + 8,
+                y = listTop + cursorY + 4,
+                width = (c.width - 20).coerceIn(120, 210),
+                height = 18,
+                label = noRenderLabel,
+                variant = if (noRenderActive) ButtonVariant.PRIMARY else ButtonVariant.SECONDARY,
+                tooltip = "Toggle Low-Power No-Render mode (only activates while flipping is running; suppresses 3D world & particles to save GPU/CPU/RAM; also /bzflip norender)",
+            ) {
+                BazaarClientController.setNoRenderFromUi(!NoRenderController.isRequested())
+                rebuildRows()
+            }
+            listRows.add(ListRow.ExtraActionRow("No-Render AFK Mode", noRenderBtn, listTop + cursorY, 26))
+            rowRelativeY.add(cursorY)
+            cursorY += 26
+
+            cursorY = addResetProfitActionRow(c, listTop, cursorY)
+        }
+
+        // Persistent 1-line slot headroom status/warning under Quick Start (updates in-place with zero focus loss)
+        if (!searching && activeCategory == SettingCategory.GENERAL) {
+            val (statusText, isWarn) = slotHeadroomStatusLine(session.currentConfig)
+            listRows.add(
+                ListRow.InfoLineRow(
+                    text = statusText,
+                    y = listTop + cursorY,
+                    height = 18,
+                    isWarning = isWarn,
+                    dynamicTag = "sell_headroom",
+                ),
+            )
+            rowRelativeY.add(cursorY)
+            cursorY += 20
         }
 
         // Finding #5: Surface a clear hint in Simple Mode when hidden Developer Mode filter overrides are active
@@ -694,6 +865,8 @@ class ModernSettingsScreen(
             listRows.add(ListRow.ExtraActionRow(tr("bazaar_flipper.settings.edit_hud_layout"), hudBtn, listTop + cursorY, 26))
             rowRelativeY.add(cursorY)
             cursorY += 26
+
+            cursorY = addResetProfitActionRow(c, listTop, cursorY)
         }
 
         // Quick Theme selector + Theme Editor button at top of Appearance category
@@ -1210,6 +1383,7 @@ class ModernSettingsScreen(
                 ) { next ->
                     session.setValue(intSpec, next.roundToInt().coerceIn(type.min, type.max))
                     refreshPreviewAnalysis()
+                    updateDynamicSlotHeadroomRow()
                     syncChromeEnabled()
                 } to null
             }
@@ -1439,6 +1613,15 @@ class ModernSettingsScreen(
         syncChromeEnabled()
     }
 
+    private fun updateDynamicSlotHeadroomRow() {
+        val row = listRows.firstOrNull {
+            it is ListRow.InfoLineRow && it.dynamicTag == "sell_headroom"
+        } as? ListRow.InfoLineRow ?: return
+        val (statusText, isWarn) = slotHeadroomStatusLine(session.currentConfig)
+        row.text = statusText
+        row.isWarning = isWarn
+    }
+
     private fun countHiddenDeveloperOverrides(cfg: AppConfig): Int {
         val presetManagedIds = setOf(
             "general.flipStyle",
@@ -1556,6 +1739,7 @@ class ModernSettingsScreen(
                 session.apply { it.copy(appearance = it.appearance.copy(themeId = themeId)) }
             },
         )
+        reopeningViaChildScreen = true
         minecraft.gui.setScreen(editor)
     }
 
@@ -1571,6 +1755,7 @@ class ModernSettingsScreen(
                 FlipHudOverlay.resetCircuitBreaker()
             },
         )
+        reopeningViaChildScreen = true
         minecraft.gui.setScreen(editor)
     }
 
@@ -1624,12 +1809,27 @@ class ModernSettingsScreen(
                     },
                 )
             }
+            ConfirmModalKind.RESET_PROFIT -> {
+                modalButtons.add(
+                    ActionButtonWidget(mx + mw - 166, by, 76, 18, tr("bazaar_flipper.settings.confirm"), ButtonVariant.DANGER) {
+                        BazaarClientController.resetSessionProfitFromUi()
+                        closeModal()
+                        rebuildRows()
+                    },
+                )
+                modalButtons.add(
+                    ActionButtonWidget(mx + mw - 84, by, 76, 18, tr("bazaar_flipper.settings.cancel"), ButtonVariant.SECONDARY) {
+                        closeModal()
+                    },
+                )
+            }
             ConfirmModalKind.UNSAVED_CHANGES -> {
                 val bw = ((mw - 24) / 3).coerceAtLeast(62)
                 modalButtons.add(
                     ActionButtonWidget(mx + 8, by, bw, 18, tr("bazaar_flipper.settings.discard"), ButtonVariant.DANGER) {
                         session.revert()
                         onRevert(session.initialConfig)
+                        closeHandled = true
                         closeModal()
                         onClose()
                     },
@@ -1665,6 +1865,7 @@ class ModernSettingsScreen(
         } else {
             raw.copy(general = raw.general.copy(quickSetupShown = true))
         }
+        closeHandled = true
         onCommit(finalConfig)
         onClose()
     }
@@ -1673,6 +1874,20 @@ class ModernSettingsScreen(
         lastCategoryId = activeCategory.id
         lastScrollOffset = scrollOffset
         super.onClose()
+    }
+
+    override fun onChildScreenForceClosed() {
+        reopeningViaChildScreen = false
+        if (!closeHandled && session.revertIfUncommitted()) {
+            onRevert(session.initialConfig)
+        }
+    }
+
+    override fun removed() {
+        if (!reopeningViaChildScreen && !closeHandled && session.revertIfUncommitted()) {
+            onRevert(session.initialConfig)
+        }
+        super.removed()
     }
 
     override fun renderContent(
@@ -1779,7 +1994,12 @@ class ModernSettingsScreen(
                     McGuiCompat.drawRoundedRect(graphics, s.x + 3, ry + 1, s.width - 6, catRowH - 2, ColorMath.multiplyAlpha(p.raisedSurface, 0.55), cs)
                 }
             }
-            val rawLabel = if (layout.compactSidebar) tr(cat.shortTitleKey) else tr(cat.titleKey)
+            val baseLabel = if (layout.compactSidebar) tr(cat.shortTitleKey) else tr(cat.titleKey)
+            val rawLabel = if (cat == SettingCategory.ABOUT && ChangelogCatalog.hasUnreadUpdate(BazaarFlipperClient.appConfig, BazaarFlipperClient.modVersion)) {
+                "$baseLabel •"
+            } else {
+                baseLabel
+            }
             val label = McGuiCompat.ellipsize(font, rawLabel, s.width - 22)
             val textCol = if (isActive) p.primaryText else p.mutedText
             McGuiCompat.text(graphics, font, label, s.x + 10, ry + (catRowH - font.lineHeight) / 2, textCol, shadow = false)
@@ -1852,6 +2072,9 @@ class ModernSettingsScreen(
                         McGuiCompat.text(graphics, font, groupLabel, c.x + 10, row.y + 6, p.accent, shadow = false)
                     }
                     is ListRow.ExtraActionRow -> {
+                        if (row.dynamicTag == "reset_profit") {
+                            row.button.label = formatResetProfitButtonLabel()
+                        }
                         row.button.render(graphics, ctx, mouseX, effMouseY)
                     }
                     is ListRow.QuickControlsRow -> {
@@ -1899,7 +2122,8 @@ class ModernSettingsScreen(
                         row.actionButton.render(graphics, ctx, mouseX, effMouseY)
                     }
                     is ListRow.InfoLineRow -> {
-                        McGuiCompat.text(graphics, font, McGuiCompat.ellipsize(font, row.text, c.width - 24), c.x + 12, row.y + 5, p.mutedText, shadow = false)
+                        val color = if (row.isWarning) p.warning else p.mutedText
+                        McGuiCompat.text(graphics, font, McGuiCompat.ellipsize(font, row.text, c.width - 24), c.x + 12, row.y + 5, color, shadow = false)
                     }
                     is ListRow.SettingRow -> {
                         val isSelected = row.spec.id == selectedSpecId
@@ -1965,23 +2189,29 @@ class ModernSettingsScreen(
             "Risk Agreement: $riskStatus",
             tr("bazaar_flipper.about.redaction_note"),
         )
-        var y = c.y + 34
-        for ((idx, line) in lines.withIndex()) {
-            val col = when (idx) {
-                0 -> p.accent
-                lines.lastIndex - 1 -> if (riskAccepted) p.success else p.warning
-                lines.lastIndex -> p.success
-                else -> p.primaryText
+        var y = c.y + 30
+        val textMaxY = exportSupportBundleButton.y - 4
+        McGuiCompat.withScissor(graphics, c.x + 4, c.y + 26, c.right - 4, textMaxY.coerceAtLeast(c.y + 30)) {
+            for ((idx, line) in lines.withIndex()) {
+                val col = when (idx) {
+                    0 -> p.accent
+                    lines.lastIndex - 1 -> if (riskAccepted) p.success else p.warning
+                    lines.lastIndex -> p.success
+                    else -> p.primaryText
+                }
+                y = McGuiCompat.textWithWordWrap(graphics, font, line, c.x + 10, y, c.width - 20, col) + 2
             }
-            y = McGuiCompat.textWithWordWrap(graphics, font, line, c.x + 10, y, c.width - 20, col) + 4
         }
 
+        exportSupportBundleButton.render(graphics, ctx, mouseX, mouseY)
+        openChangelogButton.render(graphics, ctx, mouseX, mouseY)
         openConfigFolderButton.render(graphics, ctx, mouseX, mouseY)
         copyDebugInfoButton.render(graphics, ctx, mouseX, mouseY)
         viewRiskAgreementButton.render(graphics, ctx, mouseX, mouseY)
 
         if (aboutCopyNotice.isNotBlank()) {
-            McGuiCompat.text(graphics, font, aboutCopyNotice, c.x + 10, viewRiskAgreementButton.y + 26, p.success)
+            val noticeColor = if (aboutCopyNotice.startsWith(tr("bazaar_flipper.about.bundle_failed"))) p.error else p.success
+            McGuiCompat.text(graphics, font, McGuiCompat.ellipsize(font, aboutCopyNotice, c.width - 20), c.x + 10, viewRiskAgreementButton.y + 22, noticeColor)
         }
     }
 
@@ -2051,11 +2281,12 @@ class ModernSettingsScreen(
             px += w + 3
         }
         val activePreset = appCfg.filters.activePreset
-        pill("Max", activePreset == FilterPreset.BALANCED, 28) { applyPresetAndRefresh(FilterPreset.BALANCED) }
-        pill("HiTkt", activePreset == FilterPreset.HIGH_MARGIN, 34) { applyPresetAndRefresh(FilterPreset.HIGH_MARGIN) }
-        pill("Safe", activePreset == FilterPreset.SAFE, 30) { applyPresetAndRefresh(FilterPreset.SAFE) }
-        pill("Fast", activePreset == FilterPreset.HIGH_VOLUME, 28) { applyPresetAndRefresh(FilterPreset.HIGH_VOLUME) }
-        pill("Favs", appCfg.filters.favoritesOnly, 32) {
+        pill("Max", activePreset == FilterPreset.BALANCED, 26) { applyPresetAndRefresh(FilterPreset.BALANCED) }
+        pill("HiTkt", activePreset == FilterPreset.HIGH_MARGIN, 32) { applyPresetAndRefresh(FilterPreset.HIGH_MARGIN) }
+        pill("Safe", activePreset == FilterPreset.SAFE, 28) { applyPresetAndRefresh(FilterPreset.SAFE) }
+        pill("Fast", activePreset == FilterPreset.HIGH_VOLUME, 26) { applyPresetAndRefresh(FilterPreset.HIGH_VOLUME) }
+        pill("Whale", activePreset == FilterPreset.LARGE_PURSE, 34) { applyPresetAndRefresh(FilterPreset.LARGE_PURSE) }
+        pill("Favs", appCfg.filters.favoritesOnly, 28) {
             session.apply { it.copy(filters = it.filters.copy(favoritesOnly = !it.filters.favoritesOnly)) }
             refreshPreviewAnalysis()
         }
@@ -2527,6 +2758,7 @@ class ModernSettingsScreen(
         val (titleKey, bodyKey) = when (activeModal) {
             ConfirmModalKind.RESET_CATEGORY -> "bazaar_flipper.modal.reset_category.title" to "bazaar_flipper.modal.reset_category.body"
             ConfirmModalKind.RESET_ALL -> "bazaar_flipper.modal.reset_all.title" to "bazaar_flipper.modal.reset_all.body"
+            ConfirmModalKind.RESET_PROFIT -> "bazaar_flipper.modal.reset_profit.title" to "bazaar_flipper.modal.reset_profit.body"
             ConfirmModalKind.UNSAVED_CHANGES -> "bazaar_flipper.modal.unsaved.title" to "bazaar_flipper.modal.unsaved.body"
             ConfirmModalKind.NONE -> return
         }
@@ -2616,6 +2848,8 @@ class ModernSettingsScreen(
 
         val c = layout.center
         if (searchQuery.isBlank() && activeCategory == SettingCategory.ABOUT) {
+            if (exportSupportBundleButton.mouseClicked(mouseX, mouseY, button)) return true
+            if (openChangelogButton.mouseClicked(mouseX, mouseY, button)) return true
             if (openConfigFolderButton.mouseClicked(mouseX, mouseY, button)) return true
             if (copyDebugInfoButton.mouseClicked(mouseX, mouseY, button)) return true
             if (viewRiskAgreementButton.mouseClicked(mouseX, mouseY, button)) return true
@@ -2768,6 +3002,14 @@ class ModernSettingsScreen(
 
     override fun onMouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
         if (activeModal != ConfirmModalKind.NONE) return true
+        for (row in listRows) {
+            if (row is ListRow.SettingRow) {
+                val dd = row.widget as? DropdownWidget<*>
+                if (dd != null && dd.expanded && dd.mouseScrolled(mouseX, mouseY, scrollY)) {
+                    return true
+                }
+            }
+        }
         val c = layout.center
         if (activeCategory == SettingCategory.LIVE_FLIPS) {
             if (mouseX >= c.x && mouseX < c.right && mouseY >= flipListTop && mouseY < flipListBottom && flipListMaxScroll > 0) {

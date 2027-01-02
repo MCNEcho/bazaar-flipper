@@ -8,8 +8,11 @@ import com.bazaarflipper.client.ScreenCaptureCodec
 import com.bazaarflipper.config.FlipSpeed
 import com.bazaarflipper.config.model.HudAnchor
 import com.bazaarflipper.engine.FlipCandidate
+import com.bazaarflipper.ui.hud.HudBoxMeasure
 import com.bazaarflipper.ui.hud.HudLayoutMath
 import com.bazaarflipper.ui.hud.HudRect
+import com.bazaarflipper.ui.theme.BuiltInThemes
+import com.bazaarflipper.ui.widgets.DropdownWidget
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -66,6 +69,205 @@ class HudAndControlFlowTest {
         assertEquals(104, free.x)
         assertNull(free.guideX)
         assertNull(free.guideY)
+    }
+
+    @Test
+    fun `HudLayoutMath auto-resizes HUD panels on small windows without clumping while preserving full size`() {
+        val defaultFourBoxes = listOf(
+            HudBoxMeasure(HudAnchor.TOP_LEFT, 8, 8, baseWidth = 250, baseHeight = 96, userScale = 1.0),
+            HudBoxMeasure(HudAnchor.TOP_RIGHT, -8, 8, baseWidth = 165, baseHeight = 46, userScale = 1.0),
+            HudBoxMeasure(HudAnchor.BOTTOM_LEFT, 8, -8, baseWidth = 205, baseHeight = 76, userScale = 1.0),
+            HudBoxMeasure(HudAnchor.BOTTOM_RIGHT, -8, -8, baseWidth = 210, baseHeight = 104, userScale = 1.0),
+        )
+
+        // Full-size viewports keep exact 1.0 scale.
+        assertEquals(1.0, HudLayoutMath.computeAutoScale(defaultFourBoxes, 960, 540, enabled = true), 1e-6)
+        assertEquals(1.0, HudLayoutMath.computeAutoScale(defaultFourBoxes, 640, 360, enabled = true), 1e-6)
+
+        // Disabled autoResize always stays 1.0 even on tiny windows.
+        assertEquals(1.0, HudLayoutMath.computeAutoScale(defaultFourBoxes, 320, 180, enabled = false), 1e-6)
+
+        // Shrunk Minecraft windows scale down smoothly and keep all 4 corner boxes non-overlapping.
+        for ((w, h) in listOf(480 to 270, 427 to 240, 320 to 180, 240 to 135)) {
+            val autoScale = HudLayoutMath.computeAutoScale(defaultFourBoxes, w, h, enabled = true)
+            assertTrue(autoScale < 1.0, "Expected autoScale < 1.0 at ${w}x$h, got $autoScale")
+            assertTrue(autoScale >= HudLayoutMath.MIN_AUTO_SCALE, "autoScale $autoScale below min at ${w}x$h")
+
+            val rects = defaultFourBoxes.map { b ->
+                val eff = (b.userScale * autoScale).coerceIn(HudLayoutMath.MIN_AUTO_SCALE, HudLayoutMath.MAX_USER_SCALE)
+                val (bw, bh) = HudLayoutMath.scaledSize(b.baseWidth, b.baseHeight, eff, minScale = HudLayoutMath.MIN_AUTO_SCALE)
+                val (rx, ry) = HudLayoutMath.resolvePosition(
+                    anchor = b.anchor,
+                    offsetX = HudLayoutMath.scaleOffset(b.offsetX, autoScale),
+                    offsetY = HudLayoutMath.scaleOffset(b.offsetY, autoScale),
+                    boxW = bw,
+                    boxH = bh,
+                    screenW = w,
+                    screenH = h,
+                )
+                HudRect(rx, ry, bw, bh)
+            }
+            for (i in rects.indices) {
+                for (j in i + 1 until rects.size) {
+                    assertFalse(
+                        rects[i].intersects(rects[j]),
+                        "Boxes $i (${rects[i]}) and $j (${rects[j]}) clumped/overlapped at ${w}x$h (autoScale=$autoScale)",
+                    )
+                }
+            }
+        }
+
+        // Large user scale on a small window still shrinks further via content/collision guard and avoids overlap.
+        val normalScale427 = HudLayoutMath.computeAutoScale(defaultFourBoxes, 427, 240, enabled = true)
+        val oversized = defaultFourBoxes.map { it.copy(userScale = 1.6) }
+        val overScale = HudLayoutMath.computeAutoScale(oversized, 427, 240, enabled = true)
+        assertTrue(
+            overScale < normalScale427,
+            "Oversized user boxes at 427x240 should shrink more than normal ($normalScale427), got $overScale",
+        )
+        val overRects = oversized.map { b ->
+            val eff = (b.userScale * overScale).coerceIn(HudLayoutMath.MIN_AUTO_SCALE, HudLayoutMath.MAX_USER_SCALE)
+            val (bw, bh) = HudLayoutMath.scaledSize(b.baseWidth, b.baseHeight, eff, minScale = HudLayoutMath.MIN_AUTO_SCALE)
+            val (rx, ry) = HudLayoutMath.resolvePosition(
+                anchor = b.anchor,
+                offsetX = HudLayoutMath.scaleOffset(b.offsetX, overScale),
+                offsetY = HudLayoutMath.scaleOffset(b.offsetY, overScale),
+                boxW = bw,
+                boxH = bh,
+                screenW = 427,
+                screenH = 240,
+            )
+            HudRect(rx, ry, bw, bh)
+        }
+        for (i in overRects.indices) {
+            for (j in i + 1 until overRects.size) {
+                assertFalse(
+                    overRects[i].intersects(overRects[j]),
+                    "Oversized boxes $i (${overRects[i]}) and $j (${overRects[j]}) overlapped at 427x240",
+                )
+            }
+        }
+
+        // Offset scaling/unscaling round-trips cleanly.
+        val scaledOff = HudLayoutMath.scaleOffset(120, 0.5)
+        assertEquals(60, scaledOff)
+        assertEquals(120, HudLayoutMath.unscaleOffset(scaledOff, 0.5))
+        assertEquals(8, HudLayoutMath.scaleOffset(8, 1.0))
+        assertEquals(8, HudLayoutMath.unscaleOffset(8, 1.0))
+
+        // Nearest anchor re-anchoring picks local corner instead of huge cross-screen offsets.
+        assertEquals(HudAnchor.TOP_LEFT, HudLayoutMath.nearestAnchor(10, 20, 180, 80, 960, 540))
+        assertEquals(HudAnchor.BOTTOM_RIGHT, HudLayoutMath.nearestAnchor(760, 440, 180, 80, 960, 540))
+        assertEquals(HudAnchor.CENTER, HudLayoutMath.nearestAnchor(400, 230, 160, 80, 960, 540))
+
+        // Real-world legacy dragged config (support bundle #1: huge negative cross-screen offsets
+        // authored on a 1920x1080 screen) must NEVER pile onto (0, 0) when shrunk to 960x540..320x180!
+        val legacyDraggedLeftStack = listOf(
+            HudBoxMeasure(HudAnchor.TOP_LEFT, 0, 267, baseWidth = 250, baseHeight = 96, userScale = 1.0),
+            HudBoxMeasure(HudAnchor.BOTTOM_LEFT, 0, -781, baseWidth = 205, baseHeight = 76, userScale = 1.0),
+            HudBoxMeasure(HudAnchor.BOTTOM_RIGHT, -1799, -884, baseWidth = 210, baseHeight = 104, userScale = 1.0),
+            HudBoxMeasure(HudAnchor.TOP_RIGHT, -1684, 62, baseWidth = 165, baseHeight = 46, userScale = 1.0),
+        )
+        for ((w, h) in listOf(960 to 540, 640 to 360, 480 to 270, 427 to 240, 320 to 180)) {
+            val resolved = HudLayoutMath.resolveResponsiveLayout(legacyDraggedLeftStack, w, h, autoResize = true)
+            assertEquals(4, resolved.size)
+            for (r in resolved) {
+                assertTrue(r.rect.x >= 0 && r.rect.right <= w, "Box ${r.rect} out of X bounds at ${w}x$h")
+                assertTrue(r.rect.y >= 0 && r.rect.bottom <= h, "Box ${r.rect} out of Y bounds at ${w}x$h")
+            }
+            for (i in resolved.indices) {
+                for (j in i + 1 until resolved.size) {
+                    assertFalse(
+                        resolved[i].rect.intersects(resolved[j].rect),
+                        "Legacy dragged boxes $i (${resolved[i].rect}) and $j (${resolved[j].rect}) overlapped at ${w}x$h",
+                    )
+                }
+            }
+        }
+
+        // Claude PR #77 P0 regression: two intentionally overlapping boxes on a full-size 1920x1080
+        // viewport MUST stay at scale 1.0 and keep their exact positions without shrinking or moving!
+        val intentionalOverlap = listOf(
+            HudBoxMeasure(HudAnchor.TOP_LEFT, 40, 40, baseWidth = 220, baseHeight = 90, userScale = 1.0),
+            HudBoxMeasure(HudAnchor.TOP_LEFT, 100, 70, baseWidth = 200, baseHeight = 80, userScale = 1.0),
+        )
+        val fullRes = HudLayoutMath.resolveResponsiveLayout(intentionalOverlap, 1920, 1080, autoResize = true)
+        assertEquals(1.0, fullRes[0].autoScale, 1e-6)
+        assertEquals(1.0, fullRes[1].autoScale, 1e-6)
+        assertEquals(40, fullRes[0].rect.x)
+        assertEquals(40, fullRes[0].rect.y)
+        assertEquals(100, fullRes[1].rect.x)
+        assertEquals(70, fullRes[1].rect.y)
+
+        // Claude PR #77 P1 regression: converting all boxes of bundle #1's legacy layout to 960x540
+        // and dropping Session Profit at (700, 100) draws it at (700, 100) with zero jump!
+        val initial960 = HudLayoutMath.resolveResponsiveLayout(legacyDraggedLeftStack, 960, 540, autoResize = true)
+        val normalized960 = legacyDraggedLeftStack.mapIndexed { idx, b ->
+            val r = initial960[idx].rect
+            val (targetX, targetY) = if (idx == 2) 700 to 100 else r.x to r.y
+            val anchor = HudLayoutMath.nearestAnchor(targetX, targetY, r.width, r.height, 960, 540)
+            val (ox, oy) = HudLayoutMath.offsetFromPosition(anchor, targetX, targetY, r.width, r.height, 960, 540)
+            b.copy(
+                anchor = anchor,
+                offsetX = HudLayoutMath.unscaleOffset(ox, initial960[idx].autoScale),
+                offsetY = HudLayoutMath.unscaleOffset(oy, initial960[idx].autoScale),
+            )
+        }
+        val afterDrop960 = HudLayoutMath.resolveResponsiveLayout(normalized960, 960, 540, autoResize = true, refScreenW = 960, refScreenH = 540)
+        assertEquals(700, afterDrop960[2].rect.x)
+        assertEquals(100, afterDrop960[2].rect.y)
+
+        // Claude PR #77 P1 regression: hidden boxes do NOT shrink visible boxes' autoScale.
+        val oneVisibleThreeHidden = listOf(
+            HudBoxMeasure(HudAnchor.TOP_LEFT, 8, 8, baseWidth = 220, baseHeight = 80, userScale = 1.0, visible = true),
+            HudBoxMeasure(HudAnchor.TOP_RIGHT, -8, 8, baseWidth = 260, baseHeight = 140, userScale = 2.0, visible = false),
+            HudBoxMeasure(HudAnchor.BOTTOM_LEFT, 8, -8, baseWidth = 260, baseHeight = 140, userScale = 2.0, visible = false),
+            HudBoxMeasure(HudAnchor.BOTTOM_RIGHT, -8, -8, baseWidth = 260, baseHeight = 140, userScale = 2.0, visible = false),
+        )
+        val scaleWithHidden = HudLayoutMath.computeAutoScale(oneVisibleThreeHidden, 640, 360, enabled = true)
+        assertEquals(1.0, scaleWithHidden, 1e-6, "Hidden boxes must not shrink visible boxes' autoScale")
+    }
+
+    @Test
+    fun `DropdownWidget supports scrolling across all 16 built-in themes`() {
+        val themeIds = BuiltInThemes.ALL.map { it.id }
+        val dd = DropdownWidget(
+            x = 10,
+            y = 10,
+            width = 140,
+            height = 18,
+            options = themeIds,
+            selected = themeIds.first(),
+            labelOf = { it },
+            onChange = {},
+        )
+        assertEquals(8, dd.visibleOptionCount())
+        assertEquals(themeIds.size - 8, dd.maxScrollOffset())
+        assertEquals(0, dd.scrollOffset)
+
+        // Programmatic scroll clamps cleanly between 0 and maxScrollOffset.
+        dd.scrollBy(5)
+        assertEquals(5, dd.scrollOffset)
+        dd.scrollBy(100)
+        assertEquals(dd.maxScrollOffset(), dd.scrollOffset)
+        dd.scrollBy(-100)
+        assertEquals(0, dd.scrollOffset)
+
+        // Opening via keyboard and arrowing down scrolls to keep later themes visible.
+        dd.focused = true
+        assertTrue(dd.keyPressed(com.mojang.blaze3d.platform.InputConstants.KEY_RETURN, 0, 0))
+        assertTrue(dd.expanded)
+        repeat(12) {
+            assertTrue(dd.keyPressed(com.mojang.blaze3d.platform.InputConstants.KEY_DOWN, 0, 0))
+        }
+        assertTrue(dd.scrollOffset >= 5, "Expected dropdown to auto-scroll to reveal index 12, got ${dd.scrollOffset}")
+
+        // Mouse wheel scrolls inside the expanded overlay.
+        val beforeWheel = dd.scrollOffset
+        assertTrue(dd.mouseScrolled(40.0, 40.0, 1.0)) // scroll up
+        assertEquals(beforeWheel - 1, dd.scrollOffset)
+        assertTrue(dd.mouseScrolled(40.0, 40.0, -1.0)) // scroll down
+        assertEquals(beforeWheel, dd.scrollOffset)
     }
 
     @Test

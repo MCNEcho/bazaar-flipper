@@ -1,7 +1,9 @@
 package com.bazaarflipper
 
 import com.bazaarflipper.client.BazaarClientController
+import com.bazaarflipper.client.NoRenderController
 import com.bazaarflipper.client.TextSanitizer
+import com.bazaarflipper.config.ChangelogCatalog
 import com.bazaarflipper.config.MarketSourceMode
 import com.bazaarflipper.config.ModConfig
 import com.bazaarflipper.config.model.AppConfig
@@ -15,6 +17,7 @@ import com.bazaarflipper.market.HypixelBazaarApiSource
 import com.bazaarflipper.telemetry.ModTelemetry
 import com.bazaarflipper.ui.ContainerOverlayController
 import com.bazaarflipper.ui.FlipHudOverlay
+import com.bazaarflipper.ui.NoRenderOverlay
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
@@ -25,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 object BazaarFlipperClient : ClientModInitializer {
     const val MOD_ID = "bazaar_flipper"
-    const val FALLBACK_VERSION = "0.3.3"
+    const val FALLBACK_VERSION = "0.4.0"
 
     @Volatile
     var modVersion: String = FALLBACK_VERSION
@@ -50,10 +53,19 @@ object BazaarFlipperClient : ClientModInitializer {
         val store = configStore ?: ConfigStore(configPath).also { configStore = it }
         val prev = config
         val loaded = store.load()
-        appConfig = loaded
-        config = loaded.toLegacyModConfig()
+        val baselined = applyFreshInstallBaselineIfClean(store, loaded)
+        appConfig = baselined
+        config = baselined.toLegacyModConfig()
         reconfigureLiveServices(prev)
         return config
+    }
+
+    private fun applyFreshInstallBaselineIfClean(store: ConfigStore, loaded: AppConfig): AppConfig {
+        val baselined = ChangelogCatalog.applyFreshInstallBaseline(loaded, modVersion)
+        if (baselined !== loaded && store.lastWarnings.isEmpty()) {
+            store.saveNow(baselined)
+        }
+        return baselined
     }
 
     fun updateConfig(newConfig: ModConfig) {
@@ -76,6 +88,27 @@ object BazaarFlipperClient : ClientModInitializer {
         config = validated.toLegacyModConfig()
         configStore?.saveNow(validated)
         reconfigureLiveServices(prev)
+    }
+
+    /**
+     * Persists a non-trading metadata flag (such as changelog seen/notified version) on top of the
+     * last persisted [ConfigStore.current] snapshot without flushing any unsaved Settings preview
+     * draft to disk or triggering [reconfigureLiveServices].
+     */
+    fun persistMetadataUpdate(transform: (AppConfig) -> AppConfig): Boolean {
+        val before = appConfig
+        val store = configStore
+        val updatedLive = if (store != null) {
+            store.persistMetadataOnCommitted(before, transform)
+        } else {
+            transform(before).validated().config
+        }
+        val changed = updatedLive != before
+        if (changed) {
+            appConfig = updatedLive
+            config = updatedLive.toLegacyModConfig()
+        }
+        return changed
     }
 
     fun consumePendingConfigNotice(): String? = configStore?.consumePendingNotice()
@@ -146,7 +179,8 @@ object BazaarFlipperClient : ClientModInitializer {
         configPath = ConfigStore.defaultPath(configDir)
         val store = ConfigStore(configPath)
         configStore = store
-        appConfig = store.load()
+        val loaded = store.load()
+        appConfig = applyFreshInstallBaselineIfClean(store, loaded)
         config = appConfig.toLegacyModConfig()
 
         ModTelemetry.init(configDir) { config.debugLogging }
@@ -220,13 +254,16 @@ object BazaarFlipperClient : ClientModInitializer {
             coflnetSource = coflnet,
             profitLedgerPath = ledgerPath,
         )
+        NoRenderOverlay.register()
         FlipHudOverlay.register()
         ContainerOverlayController.register()
 
-        ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
+        ClientPlayConnectionEvents.DISCONNECT.register { _, client ->
+            NoRenderController.onDisconnectOrShutdown(client)
             BazaarClientController.onDisconnect()
         }
-        ClientLifecycleEvents.CLIENT_STOPPING.register { _ ->
+        ClientLifecycleEvents.CLIENT_STOPPING.register { client ->
+            NoRenderController.onDisconnectOrShutdown(client)
             shutdownAll()
         }
         Runtime.getRuntime().addShutdownHook(

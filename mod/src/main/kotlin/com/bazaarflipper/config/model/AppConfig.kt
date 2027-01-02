@@ -2,6 +2,7 @@ package com.bazaarflipper.config.model
 
 import com.bazaarflipper.config.BazaarNavigationMode
 import com.bazaarflipper.config.BazaarTaxTier
+import com.bazaarflipper.config.ChangelogCatalog
 import com.bazaarflipper.config.FlipSortBy
 import com.bazaarflipper.config.FlipSpeed
 import com.bazaarflipper.config.FlipStyle
@@ -18,6 +19,7 @@ enum class FilterPreset(val displayName: String) {
     BALANCED("Max Profit"),
     HIGH_MARGIN("High-Ticket"),
     HIGH_VOLUME("Fast Turnover"),
+    LARGE_PURSE("Large Purse"),
 }
 
 @Serializable
@@ -47,8 +49,11 @@ data class GeneralConfig(
     val showItemIcons: Boolean = true,
     val developerMode: Boolean = false,
     val quickSetupShown: Boolean = false,
+    val fancyMenuWarningDismissed: Boolean = false,
     val riskAgreementAcceptedVersion: Int = 0,
     val riskAgreementAcceptedAtEpochMs: Long = 0L,
+    val lastSeenChangelogVersion: String = "",
+    val lastNotifiedChangelogVersion: String = "",
     val updateCheckEnabled: Boolean = true,
     val flipStyle: FlipStyle = FlipStyle.ACTIVE,
     val flipSpeed: FlipSpeed = FlipSpeed.NORMAL,
@@ -67,6 +72,8 @@ data class FilterPresetValues(
     val outbidRelistCooldownSec: Long = 45L,
     val budgetFractionOfPurse: Double = 0.20,
     val flipStyle: FlipStyle = FlipStyle.ACTIVE,
+    val maxOrderBudgetCoins: Double? = null,
+    val dynamicSlotScalingEnabled: Boolean? = null,
 )
 
 @Serializable
@@ -112,6 +119,8 @@ data class FilterConfig(
     val excludeManipulatedFlips: Boolean = true,
     val spikeRejectionEnabled: Boolean = true,
     val maxSpikeAbove7dMedianPercent: Double = 20.0,
+    val prePresetMaxOrderBudgetCoins: Double? = null,
+    val prePresetDynamicSlotScalingEnabled: Boolean? = null,
     val presets: Map<String, FilterPresetValues> = FlipPresets.DEFAULT_BUILT_IN_PRESETS,
 )
 
@@ -127,7 +136,7 @@ data class OrdersAndAutomationConfig(
     val sessionAutoUnwindMinutes: Int = 0,
     val sessionProfitTargetCoins: Double = 0.0,
     val sessionDailyLimitStopPercent: Double = 0.0,
-    val autoRecoveryEnabled: Boolean = false,
+    val autoRecoveryEnabled: Boolean = true,
     val autoRecoveryDelaySec: Int = 45,
     val autoRecoveryMaxRetries: Int = 3,
     val discordWebhookAlertsEnabled: Boolean = false,
@@ -141,6 +150,8 @@ data class OrdersAndAutomationConfig(
     val actionDelayMs: Long = FlipSpeed.NORMAL.actionDelayMs,
     val thinkPauseEnabled: Boolean = true,
     val backgroundRunAndUngrabMouse: Boolean = true,
+    val autoNoRenderWhileFlipping: Boolean = false,
+    val noRenderFpsCap: Int = 10,
     val alertOnAutomationPause: Boolean = true,
     val humanizedPacingEnabled: Boolean = true,
     val naturalBreaksEnabled: Boolean = false,
@@ -181,6 +192,10 @@ data class HudElementConfig(
 @Serializable
 data class HudLayoutConfig(
     val enabled: Boolean = true,
+    val hideWhenIdle: Boolean = true,
+    val autoResize: Boolean = true,
+    val refScreenWidth: Int = 0,
+    val refScreenHeight: Int = 0,
     val hideInF1: Boolean = true,
     val hideInF3: Boolean = true,
     val hideInMenus: Boolean = false,
@@ -359,6 +374,7 @@ data class AppConfig(
             manipulationDeviationPercent = clampDouble("filters.manipulationDeviationPercent", filters.manipulationDeviationPercent, 1.0, 10_000.0, defaults.filters.manipulationDeviationPercent),
             manipulationMinVolume = clampDouble("filters.manipulationMinVolume", filters.manipulationMinVolume, 0.0, 100_000.0, defaults.filters.manipulationMinVolume),
             maxSpikeAbove7dMedianPercent = clampDouble("filters.maxSpikeAbove7dMedianPercent", filters.maxSpikeAbove7dMedianPercent, 5.0, 200.0, defaults.filters.maxSpikeAbove7dMedianPercent),
+            prePresetMaxOrderBudgetCoins = filters.prePresetMaxOrderBudgetCoins?.takeIf { it.isFinite() }?.coerceIn(1_000.0, 5_000_000_000.0),
         )
 
         val fixedOrders = orders.copy(
@@ -377,6 +393,7 @@ data class AppConfig(
             orderCancelMinutesPerMillion = clampDouble("orders.orderCancelMinutesPerMillion", orders.orderCancelMinutesPerMillion, 0.0, 10_000.0, defaults.orders.orderCancelMinutesPerMillion),
             cancelSuppressSec = clampLong("orders.cancelSuppressSec", orders.cancelSuppressSec, 0L, 3_600L),
             actionDelayMs = clampLong("orders.actionDelayMs", orders.actionDelayMs, 50L, 10_000L),
+            noRenderFpsCap = ((clampInt("orders.noRenderFpsCap", orders.noRenderFpsCap, 10, 30) / 10) * 10).coerceIn(10, 30),
             dailyBazaarLimitCoins = clampDouble("orders.dailyBazaarLimitCoins", orders.dailyBazaarLimitCoins, 1_000_000.0, 100_000_000_000.0, defaults.orders.dailyBazaarLimitCoins),
             purseFloorReserveCoins = clampDouble("orders.purseFloorReserveCoins", orders.purseFloorReserveCoins, 0.0, 50_000_000_000.0, defaults.orders.purseFloorReserveCoins),
             maxRelistLossPercent = clampDouble("orders.maxRelistLossPercent", orders.maxRelistLossPercent, 0.0, 50.0, defaults.orders.maxRelistLossPercent),
@@ -398,6 +415,8 @@ data class AppConfig(
         )
 
         val fixedHud = hud.copy(
+            refScreenWidth = clampInt("hud.refScreenWidth", hud.refScreenWidth, 0, 16_000),
+            refScreenHeight = clampInt("hud.refScreenHeight", hud.refScreenHeight, 0, 16_000),
             topFlips = validateHudElement("hud.topFlips", hud.topFlips),
             activeOrders = validateHudElement("hud.activeOrders", hud.activeOrders),
             sessionProfit = validateHudElement("hud.sessionProfit", hud.sessionProfit),
@@ -439,6 +458,8 @@ data class AppConfig(
         val fixedGeneral = general.copy(
             riskAgreementAcceptedVersion = general.riskAgreementAcceptedVersion.coerceAtLeast(0),
             riskAgreementAcceptedAtEpochMs = general.riskAgreementAcceptedAtEpochMs.coerceAtLeast(0L),
+            lastSeenChangelogVersion = ChangelogCatalog.normalizeVersion(general.lastSeenChangelogVersion),
+            lastNotifiedChangelogVersion = ChangelogCatalog.normalizeVersion(general.lastNotifiedChangelogVersion),
         )
 
         return AppConfigValidationResult(
@@ -530,6 +551,8 @@ data class AppConfig(
         actionDelayMs = orders.actionDelayMs,
         thinkPauseEnabled = orders.thinkPauseEnabled,
         backgroundRunAndUngrabMouse = orders.backgroundRunAndUngrabMouse,
+        autoNoRenderWhileFlipping = orders.autoNoRenderWhileFlipping,
+        noRenderFpsCap = orders.noRenderFpsCap,
         alertOnAutomationPause = orders.alertOnAutomationPause,
         humanizedPacingEnabled = orders.humanizedPacingEnabled,
         naturalBreaksEnabled = orders.naturalBreaksEnabled,
@@ -545,7 +568,7 @@ data class AppConfig(
     )
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 15
+        const val CURRENT_SCHEMA_VERSION = 18
 
         fun fromLegacyModConfig(legacy: ModConfig, base: AppConfig = AppConfig()): AppConfig =
             base.copy(
@@ -617,6 +640,8 @@ data class AppConfig(
                     actionDelayMs = legacy.actionDelayMs,
                     thinkPauseEnabled = legacy.thinkPauseEnabled,
                     backgroundRunAndUngrabMouse = legacy.backgroundRunAndUngrabMouse,
+                    autoNoRenderWhileFlipping = legacy.autoNoRenderWhileFlipping,
+                    noRenderFpsCap = legacy.noRenderFpsCap,
                     alertOnAutomationPause = legacy.alertOnAutomationPause,
                     humanizedPacingEnabled = legacy.humanizedPacingEnabled,
                     naturalBreaksEnabled = legacy.naturalBreaksEnabled,
@@ -638,11 +663,6 @@ data class AppConfig(
                 ),
                 hud = base.hud.copy(
                     enabled = legacy.hudEnabled,
-                    topFlips = base.hud.topFlips.copy(
-                        anchor = HudAnchor.TOP_LEFT,
-                        offsetX = legacy.hudX,
-                        offsetY = legacy.hudY,
-                    ),
                 ),
                 flipTable = base.flipTable.copy(
                     pinnedItems = legacy.pinnedItems,
