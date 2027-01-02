@@ -1177,21 +1177,21 @@ object LegacyConfigMigrator {
                     val presets = LinkedHashMap<String, JsonElement>(existingPresets)
                     val lp = existingPresets["LARGE_PURSE"] as? JsonObject
                     if (lp != null) {
-                        val oldPct = (lp["minMarginPercent"] as? JsonPrimitive)?.content?.toDoubleOrNull()
-                        if (oldPct != null && kotlin.math.abs(oldPct - 1.0) < 1e-6) {
+                        val oldProfitHr = (lp["minEstimatedProfitPerHour"] as? JsonPrimitive)?.content?.toDoubleOrNull()
+                        if (oldProfitHr != null && kotlin.math.abs(oldProfitHr - 1_000_000.0) < 1e-6) {
                             val updatedLp = LinkedHashMap<String, JsonElement>(lp)
-                            updatedLp["minMarginPercent"] = JsonPrimitive(1.5)
+                            updatedLp["minEstimatedProfitPerHour"] = JsonPrimitive(500_000.0)
                             presets["LARGE_PURSE"] = JsonObject(updatedLp)
                             filters["presets"] = JsonObject(presets)
-                            migratedKeys.add("filters.presets.LARGE_PURSE.minMarginPercent")
+                            migratedKeys.add("filters.presets.LARGE_PURSE.minEstimatedProfitPerHour")
                         }
                     }
                 }
                 val activePreset = (existingFilters["activePreset"] as? JsonPrimitive)?.content
-                val livePct = (existingFilters["minMarginPercent"] as? JsonPrimitive)?.content?.toDoubleOrNull()
-                if (activePreset == "LARGE_PURSE" && livePct != null && kotlin.math.abs(livePct - 1.0) < 1e-6) {
-                    filters["minMarginPercent"] = JsonPrimitive(1.5)
-                    migratedKeys.add("filters.minMarginPercent")
+                val liveProfitHr = (existingFilters["minEstimatedProfitPerHour"] as? JsonPrimitive)?.content?.toDoubleOrNull()
+                if (activePreset == "LARGE_PURSE" && liveProfitHr != null && kotlin.math.abs(liveProfitHr - 1_000_000.0) < 1e-6) {
+                    filters["minEstimatedProfitPerHour"] = JsonPrimitive(500_000.0)
+                    migratedKeys.add("filters.minEstimatedProfitPerHour")
                 }
                 merged["filters"] = JsonObject(filters)
             }
@@ -1199,7 +1199,7 @@ object LegacyConfigMigrator {
             return MigrationStepResult(
                 json = JsonObject(merged),
                 migratedKeys = migratedKeys,
-                warnings = listOf("Migrated config schema v17->v18 (updated default LARGE_PURSE minMarginPercent 1.0%->1.5% to protect daily Bazaar volume cap)"),
+                warnings = listOf("Migrated config schema v17->v18 (relaxed default LARGE_PURSE minEstimatedProfitPerHour 1M->500k to prevent candidate starvation)"),
             )
         }
     }

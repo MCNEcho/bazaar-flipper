@@ -956,7 +956,7 @@ object FlipScorer {
             config.minEstimatedTotalProfitCoins.isFinite() && config.minEstimatedTotalProfitCoins > 0.0 ->
                 config.minEstimatedTotalProfitCoins
             sizingCapital != null && sizingCapital >= 5_000_000.0 ->
-                (sizingCapital * 0.0005).coerceAtMost(350_000.0)
+                (sizingCapital * 0.0005).coerceAtMost(150_000.0)
             else -> 0.0
         }
         if (effectiveMinOrderProfit > 0.0 && (!estimatedTotalProfit.isFinite() || estimatedTotalProfit < effectiveMinOrderProfit)) {

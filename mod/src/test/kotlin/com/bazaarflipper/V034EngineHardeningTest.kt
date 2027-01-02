@@ -253,7 +253,7 @@ class V034EngineHardeningTest {
     }
 
     @Test
-    fun `78 v17 to v18 migration updates default saved LARGE_PURSE minMarginPercent while preserving custom edits`() {
+    fun `78 v17 to v18 migration relaxes default saved LARGE_PURSE minEstimatedProfitPerHour while preserving custom edits`() {
         assertEquals(18, AppConfig.CURRENT_SCHEMA_VERSION)
         val oldV17Json = """
             {
@@ -262,6 +262,7 @@ class V034EngineHardeningTest {
                 "activePreset": "LARGE_PURSE",
                 "minMarginPercent": 1.0,
                 "minMarginCoins": 2500.0,
+                "minEstimatedProfitPerHour": 1000000.0,
                 "presets": {
                   "LARGE_PURSE": {
                     "minMarginCoins": 2500.0,
@@ -284,23 +285,25 @@ class V034EngineHardeningTest {
         """.trimIndent()
         val (migrated, warnings) = com.bazaarflipper.config.storage.ConfigStore.decodeResilient(oldV17Json, "v17-lp.json")
         assertEquals(18, migrated.schemaVersion)
-        assertEquals(1.5, migrated.filters.minMarginPercent, 1e-6)
-        assertEquals(1.5, migrated.filters.presets["LARGE_PURSE"]!!.minMarginPercent, 1e-6)
+        assertEquals(500_000.0, migrated.filters.minEstimatedProfitPerHour, 1e-6)
+        assertEquals(500_000.0, migrated.filters.presets["LARGE_PURSE"]!!.minEstimatedProfitPerHour, 1e-6)
+        assertEquals(1.0, migrated.filters.minMarginPercent, 1e-6)
         assertTrue(warnings.any { it.contains("v17->v18") })
 
-        // Custom user override (e.g. 2.25%) must NOT be clobbered by migration.
-        val customV17Json = oldV17Json.replace(""""minMarginPercent": 1.0""", """"minMarginPercent": 2.25""")
+        // Custom user override (e.g. 750k/hr) must NOT be clobbered by migration.
+        val customV17Json = oldV17Json.replace(""""minEstimatedProfitPerHour": 1000000.0""", """"minEstimatedProfitPerHour": 750000.0""")
         val (customMigrated, _) = com.bazaarflipper.config.storage.ConfigStore.decodeResilient(customV17Json, "v17-custom.json")
-        assertEquals(2.25, customMigrated.filters.minMarginPercent, 1e-6)
-        assertEquals(2.25, customMigrated.filters.presets["LARGE_PURSE"]!!.minMarginPercent, 1e-6)
+        assertEquals(750_000.0, customMigrated.filters.minEstimatedProfitPerHour, 1e-6)
+        assertEquals(750_000.0, customMigrated.filters.presets["LARGE_PURSE"]!!.minEstimatedProfitPerHour, 1e-6)
     }
 
     @Test
     fun `78 FlipScorer and LARGE_PURSE optimize 1_5B purse sizing, reject dust flips, and favor high-margin efficiency`() {
-        // LARGE_PURSE defaults enforce 1.5% min margin and 2.5k min profit/item.
+        // LARGE_PURSE keeps 1.0% min margin (letting marginEfficiencyFactor rank <1.2% vs >=2%) and 500k/hr floor to avoid candidate starvation.
         val largePurseApp = FlipPresets.applyPreset(AppConfig(), FilterPreset.LARGE_PURSE)
-        assertEquals(1.5, largePurseApp.filters.minMarginPercent, 1e-6)
+        assertEquals(1.0, largePurseApp.filters.minMarginPercent, 1e-6)
         assertEquals(2_500.0, largePurseApp.filters.minMarginCoins, 1e-6)
+        assertEquals(500_000.0, largePurseApp.filters.minEstimatedProfitPerHour, 1e-6)
 
         val baseCfg = ModConfig(
             bazaarFlipperUpgrade = BazaarTaxTier.NONE,
@@ -311,23 +314,23 @@ class V034EngineHardeningTest {
             minMarginCoins = 100.0,
             minMarginPercent = 0.5,
             minHourlyVolume = 30.0,
-            minEstimatedProfitPerHour = 100_000.0,
+            minEstimatedProfitPerHour = 50_000.0,
             minEstimatedTotalProfitCoins = 0.0, // auto-scale enabled
             requireVerifiedBazaarCatalog = false,
             excludeGardenMutations = false,
         )
 
-        // 1. On a 1.5B purse, a tiny dust order making ~200k total profit is rejected by the raised 350k auto-scale floor,
+        // 1. On a 1.5B purse, a small order making ~100k total profit is rejected by the 150k auto-scale floor,
         //    whereas on a 100M purse (auto-scale floor 50k) it still passes!
         val dustQuote = BazaarQuote(
             itemId = "HEAVY_PEARL",
             displayName = "Heavy Pearl",
             buyOrderPrice = 100_000.0,
-            sellOfferPrice = 106_000.0,
+            sellOfferPrice = 108_000.0,
             buyOrderCount = 10,
             sellOrderCount = 10,
-            buyVolumePerHour = 300.0,
-            sellVolumePerHour = 300.0, // 10m sell flow = 50 units -> ~233k profit
+            buyVolumePerHour = 240.0,
+            sellVolumePerHour = 240.0,
             topBuyLevelOrders = 1,
             topSellLevelOrders = 1,
             topBuyLevelUnits = 5L,
@@ -335,11 +338,11 @@ class V034EngineHardeningTest {
         )
         assertNotNull(
             FlipScorer.evaluateQuote(dustQuote, baseCfg, livePurse = 100_000_000.0, freeInventorySlots = 30),
-            "100M purse should still accept ~200k order profit",
+            "100M purse should still accept ~100k order profit",
         )
         assertNull(
             FlipScorer.evaluateQuote(dustQuote, baseCfg, livePurse = 1_500_000_000.0, freeInventorySlots = 30),
-            "1.5B purse should reject ~200k dust orders below 350k auto-scale floor",
+            "1.5B purse should reject ~100k dust orders below 150k auto-scale floor",
         )
 
         // 2. High-ticket liquid item (>= 500k/u) scales up ~1.5x larger on a 1.5B purse than on a 100M purse.
