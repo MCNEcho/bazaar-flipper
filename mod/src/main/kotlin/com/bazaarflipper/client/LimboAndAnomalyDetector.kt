@@ -45,6 +45,7 @@ class LimboAndAnomalyDetector {
         const val MENU_CLOSE_PAUSE_THRESHOLD = 2
         const val TELEPORT_DISTANCE_THRESHOLD = 6.0
         const val SILENT_LIMBO_CONFIRM_MS = 4_000L
+        const val POST_TELEPORT_LIMBO_WATCH_MS = 8_000L
         const val SILENT_LIMBO_COOLDOWN_MS = 30_000L
     }
 
@@ -67,6 +68,8 @@ class LimboAndAnomalyDetector {
     private var sawSkyblockSidebar: Boolean = false
     private var sidebarMissingSinceMs: Long = 0L
     private var lastSilentLimboFiredAtMs: Long = Long.MIN_VALUE / 4
+    private var watchingPostTeleportSidebar: Boolean = false
+    private var postTeleportWatchUntilMs: Long = 0L
 
     fun onModScreenAction(nowMs: Long) {
         lastModScreenActionAtMs = nowMs
@@ -81,20 +84,26 @@ class LimboAndAnomalyDetector {
         trackedOpenBazaarTitle = null
         openBazaarTicks = 0
         hasPositionBaseline = false
+        watchingPostTeleportSidebar = false
+        postTeleportWatchUntilMs = 0L
     }
 
-    fun resetForPauseOrResume() {
+    fun resetForPauseOrResume(clearPostTeleportWatch: Boolean = true) {
         hasPositionBaseline = false
         trackedOpenBazaarTitle = null
         openBazaarTicks = 0
         pendingCloseTitle = null
         pendingCloseNullTicks = 0
-        sidebarMissingSinceMs = 0L
+        recentUnexpectedCloseTimesMs.clear()
+        if (clearPostTeleportWatch) {
+            sidebarMissingSinceMs = 0L
+            watchingPostTeleportSidebar = false
+            postTeleportWatchUntilMs = 0L
+        }
     }
 
     fun reset() {
-        resetForPauseOrResume()
-        recentUnexpectedCloseTimesMs.clear()
+        resetForPauseOrResume(clearPostTeleportWatch = true)
         lastModScreenActionAtMs = Long.MIN_VALUE / 4
         lastUserScreenAtMs = Long.MIN_VALUE / 4
         lastExpectedWarpAtMs = Long.MIN_VALUE / 4
@@ -117,16 +126,25 @@ class LimboAndAnomalyDetector {
         isAnyScreenOpen: Boolean,
         isUserOverlayScreenOpen: Boolean = false,
     ): List<AnomalyEvent> {
-        if (!isActivelyFlipping && !awaitingTransferStatus) {
-            resetForPauseOrResume()
+        val validPurse = livePurse != null && livePurse.isFinite() && livePurse >= 0.0
+        val hasSkyblockUi = hasSidebarObjective || validPurse
+
+        if (watchingPostTeleportSidebar && (hasSkyblockUi || nowMs > postTeleportWatchUntilMs)) {
+            watchingPostTeleportSidebar = false
+            postTeleportWatchUntilMs = 0L
+            sidebarMissingSinceMs = 0L
+        }
+
+        if (!isActivelyFlipping && !awaitingTransferStatus && !watchingPostTeleportSidebar) {
+            resetForPauseOrResume(clearPostTeleportWatch = true)
             return emptyList()
         }
 
         val events = ArrayList<AnomalyEvent>(2)
 
-        // 1. Silent Limbo detection runs both during active flipping and during brief server-transfer grace
-        //    so silent transfers into Limbo (no chat line) still trigger /prototype -> /play skyblock.
-        if (hasSidebarObjective || (livePurse != null && livePurse.isFinite() && livePurse >= 0.0)) {
+        // 1. Silent Limbo detection runs during active flipping, server-transfer grace, and post-teleport
+        //    sidebar watch (so an instant Limbo move with no chat and no player==null still recovers).
+        if (hasSkyblockUi) {
             sawSkyblockSidebar = true
             sidebarMissingSinceMs = 0L
         } else if (sawSkyblockSidebar && !isAnyScreenOpen && nowMs - lastSilentLimboFiredAtMs >= SILENT_LIMBO_COOLDOWN_MS) {
@@ -136,6 +154,8 @@ class LimboAndAnomalyDetector {
                 val durationMs = nowMs - sidebarMissingSinceMs
                 lastSilentLimboFiredAtMs = nowMs
                 sidebarMissingSinceMs = 0L
+                watchingPostTeleportSidebar = false
+                postTeleportWatchUntilMs = 0L
                 events.add(AnomalyEvent.SilentLimboDetected(missingSidebarDurationMs = durationMs))
             }
         } else {
@@ -175,6 +195,13 @@ class LimboAndAnomalyDetector {
             if ((dimChanged || distance >= TELEPORT_DISTANCE_THRESHOLD) &&
                 nowMs - lastExpectedWarpAtMs > EXPECTED_WARP_GRACE_MS
             ) {
+                if (!hasSkyblockUi && sawSkyblockSidebar) {
+                    watchingPostTeleportSidebar = true
+                    postTeleportWatchUntilMs = nowMs + POST_TELEPORT_LIMBO_WATCH_MS
+                    if (sidebarMissingSinceMs == 0L) {
+                        sidebarMissingSinceMs = nowMs
+                    }
+                }
                 events.add(
                     AnomalyEvent.UnexpectedTeleport(
                         distanceBlocks = distance,

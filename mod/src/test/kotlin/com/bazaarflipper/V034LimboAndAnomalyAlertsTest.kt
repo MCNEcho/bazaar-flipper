@@ -355,5 +355,124 @@ class V034LimboAndAnomalyAlertsTest {
         assertEquals("Bazaar -> Mining", ev2.screenTitle)
         assertEquals(2, ev2.recentCount)
         assertTrue(ev2.shouldPause)
+
+        // Pausing/resuming clears old close history so a single close after resume does not immediately re-pause.
+        detector.resetForPauseOrResume(clearPostTeleportWatch = true)
+        nowMs += 3_000L
+        assertTrue(tickScreen(bazaarOpen = true).isEmpty())
+        nowMs += 50L
+        assertTrue(tickScreen(bazaarOpen = true).isEmpty())
+        nowMs += 50L
+        assertTrue(tickScreen(bazaarOpen = false).isEmpty())
+        nowMs += 50L
+        val afterResume = tickScreen(bazaarOpen = false).single() as AnomalyEvent.UnexpectedMenuClose
+        assertEquals(1, afterResume.recentCount)
+        assertFalse(afterResume.shouldPause)
+    }
+
+    @Test
+    fun `80 P1 fixes - anomaly latch blocks reboot auto-resume, instant Limbo move still triggers silent Limbo, and Limbo during WAITING_HOME upgrades retry`() {
+        // 1. P1-1: Safety anomaly pause must NOT be auto-resumed by a later server reboot chat line.
+        var nowMs = 10_000L
+        val recoveryCallbacks = ArrayList<String>()
+        val engine = com.bazaarflipper.client.BazaarAutomationEngine(
+            clockMs = { nowMs },
+            onServerSafetyPause = { recoveryCallbacks.add(it) },
+        )
+        engine.startAutoFlipPortfolio { emptyList() }
+        engine.pauseForSafetyAnomaly("Unexpected player teleport without server reboot")
+        assertTrue(engine.isPaused())
+        assertTrue(engine.safetyAnomalyLatched)
+        engine.onChatMessage("[Important] This server will restart soon: Scheduled Reboot")
+        assertTrue(recoveryCallbacks.isEmpty(), "Reboot chat must NOT schedule auto-recovery after a safety anomaly pause")
+        assertTrue(engine.safetyAnomalyLatched)
+
+        // Explicit Limbo chat CAN still escalate recovery out of an anomaly pause.
+        engine.onChatMessage("You were spawned in Limbo.")
+        assertEquals(1, recoveryCallbacks.size)
+        assertFalse(engine.safetyAnomalyLatched)
+
+        // 2. P1-2: Instant teleport + missing sidebar pauses immediately AND escalates to SilentLimboDetected after 4s.
+        val detector = LimboAndAnomalyDetector()
+        nowMs = 200_000L
+        assertTrue(
+            detector.observeTick(
+                nowMs = nowMs,
+                isActivelyFlipping = true,
+                x = 0.0,
+                y = 70.0,
+                z = 0.0,
+                dimensionKey = "overworld",
+                hasSidebarObjective = true,
+                livePurse = 50_000_000.0,
+                isBazaarContainerOpen = false,
+                bazaarScreenTitle = null,
+                isAnyScreenOpen = false,
+            ).isEmpty(),
+        )
+        // Instant Limbo move (no player==null, no chat): fires UnexpectedTeleport immediately and arms sidebar watch.
+        nowMs += 50L
+        val moveEvents = detector.observeTick(
+            nowMs = nowMs,
+            isActivelyFlipping = true,
+            x = -23.0,
+            y = 31.0,
+            z = 21.0,
+            dimensionKey = "the_end",
+            hasSidebarObjective = false,
+            livePurse = null,
+            isBazaarContainerOpen = false,
+            bazaarScreenTitle = null,
+            isAnyScreenOpen = false,
+        )
+        assertEquals(1, moveEvents.size)
+        assertTrue(moveEvents.single() is AnomalyEvent.UnexpectedTeleport)
+        // Controller pauses with resetForPauseOrResume(clearPostTeleportWatch = false).
+        detector.resetForPauseOrResume(clearPostTeleportWatch = false)
+
+        // Even with isActivelyFlipping=false, missing sidebar for 4s still fires SilentLimboDetected!
+        nowMs += LimboAndAnomalyDetector.SILENT_LIMBO_CONFIRM_MS
+        val limboEvents = detector.observeTick(
+            nowMs = nowMs,
+            isActivelyFlipping = false,
+            awaitingTransferStatus = false,
+            x = -23.0,
+            y = 31.0,
+            z = 21.0,
+            dimensionKey = "the_end",
+            hasSidebarObjective = false,
+            livePurse = null,
+            isBazaarContainerOpen = false,
+            bazaarScreenTitle = null,
+            isAnyScreenOpen = false,
+        )
+        assertEquals(1, limboEvents.size)
+        assertTrue(limboEvents.single() is AnomalyEvent.SilentLimboDetected)
+
+        // 3. P1-3: Limbo line arriving during WAITING_HOME upgrades retry to /prototype -> /play skyblock.
+        nowMs = 300_000L
+        val mgr = AutoRecoveryManager(clockMs = { nowMs }, jitterRandom = Random(5L))
+        val sched = mgr.onSafetyPause("Server safety auto-pause (evacuating to hub)", enabled = true, delaySec = 30, maxRetries = 2, nowMs = nowMs) as RecoveryAction.Scheduled
+        nowMs += sched.waitSeconds.toLong() * 1_000L
+        val playSb = mgr.tick(null, true, 30, 2, nowMs) as RecoveryAction.SendCommand
+        assertEquals("play sb", playSb.command)
+        nowMs += AutoRecoveryManager.COMMAND_SETTLE_MS
+        val warpHome = mgr.tick(null, true, 30, 2, nowMs) as RecoveryAction.SendCommand
+        assertEquals("warp home", warpHome.command)
+        assertEquals(AutoRecoveryState.WAITING_HOME, mgr.state)
+
+        // Limbo hits while in WAITING_HOME!
+        mgr.onSafetyPause("Server safety auto-pause (you were spawned in limbo)", enabled = true, delaySec = 30, maxRetries = 2, nowMs = nowMs + 1_000L)
+        // Purse fails to appear -> enters attempt 2/2 -> MUST run /prototype then /play skyblock!
+        nowMs += AutoRecoveryManager.COMMAND_SETTLE_MS
+        mgr.tick(null, true, 30, 2, nowMs) // VERIFYING_PURSE
+        nowMs += AutoRecoveryManager.PURSE_VERIFY_TIMEOUT_MS
+        val retry2 = mgr.tick(null, true, 30, 2, nowMs) as RecoveryAction.Scheduled
+        nowMs += retry2.waitSeconds.toLong() * 1_000L
+        val proto = mgr.tick(null, true, 30, 2, nowMs) as RecoveryAction.SendCommand
+        assertEquals("prototype", proto.command)
+        nowMs += AutoRecoveryManager.PROTOTYPE_SETTLE_MS
+        val playSkyblock = mgr.tick(null, true, 30, 2, nowMs) as RecoveryAction.SendCommand
+        assertEquals("play skyblock", playSkyblock.command)
     }
 }

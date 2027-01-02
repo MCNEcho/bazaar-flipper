@@ -2449,8 +2449,17 @@ object BazaarClientController {
                 transferPauseStartedAtMs = 0L
             } else if (nowTransfer - transferPauseStartedAtMs >= WORLD_TRANSFER_GRACE_MS) {
                 transferPauseStartedAtMs = 0L
-                val msg = "Unexpected world transfer/teleport detected without a server reboot or kick message — automation paused"
-                emitSafetyAnomalyAlert(player, msg, sendWebhook = true)
+                val existingSafetyReason = automation.status().lastMessage
+                    .takeIf { it.startsWith("Server safety auto-pause", ignoreCase = true) }
+                val msg = if (existingSafetyReason != null) {
+                    "Paused after world transfer ($existingSafetyReason)"
+                } else {
+                    "Unexpected world transfer/teleport detected without a server reboot or kick message — automation paused"
+                }
+                if (existingSafetyReason == null) {
+                    automation.pauseForSafetyAnomaly(msg)
+                }
+                emitSafetyAnomalyAlert(player, msg, playSound = true, sendWebhook = true)
             }
         }
 
@@ -2681,11 +2690,12 @@ object BazaarClientController {
     private fun emitSafetyAnomalyAlert(
         player: net.minecraft.client.player.LocalPlayer?,
         reason: String,
+        playSound: Boolean = true,
         sendWebhook: Boolean = true,
     ) {
         ModTelemetry.warn("safety", reason)
         val cfg = BazaarFlipperClient.config
-        if (cfg.alertOnAutomationPause) {
+        if (playSound && cfg.alertOnAutomationPause) {
             val soundNow = System.currentTimeMillis()
             if (soundNow - lastPauseAlertSoundAtMs >= PAUSE_ALERT_SOUND_COOLDOWN_MS) {
                 lastPauseAlertSoundAtMs = soundNow
@@ -2718,11 +2728,12 @@ object BazaarClientController {
                 transferPauseStartedAtMs = 0L
                 val secs = (anomaly.missingSidebarDurationMs / 1_000L).coerceAtLeast(1L)
                 val reason = "Limbo detected (SkyBlock scoreboard missing for ${secs}s)"
+                automation.clearSafetyAnomalyLatch()
                 if (automation.isRunning() && !automation.isPaused()) {
                     automation.pause(reason)
                     profitLedger.onAutoFlipStopped()
                 }
-                emitSafetyAnomalyAlert(player, reason, sendWebhook = true)
+                emitSafetyAnomalyAlert(player, reason, playSound = true, sendWebhook = true)
                 val recoverableMode = automation.mode == AutomationMode.AUTO_FLIP || automation.mode == AutomationMode.SELL_THEM_OFF
                 if (cfg.autoRecoveryEnabled && recoverableMode) {
                     when (
@@ -2756,25 +2767,26 @@ object BazaarClientController {
                 } else {
                     "Unexpected player teleport (${distText} blocks from ${anomaly.fromX.toInt()},${anomaly.fromY.toInt()},${anomaly.fromZ.toInt()} to ${anomaly.toX.toInt()},${anomaly.toY.toInt()},${anomaly.toZ.toInt()}) without a server reboot — automation paused"
                 }
-                if (automation.isRunning() && !automation.isPaused()) {
-                    automation.pause(reason)
+                if (automation.isRunning()) {
+                    automation.pauseForSafetyAnomaly(reason)
                     profitLedger.onAutoFlipStopped()
                 }
-                anomalyDetector.resetForPauseOrResume()
-                emitSafetyAnomalyAlert(player, reason, sendWebhook = true)
+                anomalyDetector.resetForPauseOrResume(clearPostTeleportWatch = false)
+                emitSafetyAnomalyAlert(player, reason, playSound = true, sendWebhook = true)
             }
             is AnomalyEvent.UnexpectedMenuClose -> {
                 if (anomaly.shouldPause) {
                     val reason = "Bazaar menu '${anomaly.screenTitle}' closed unexpectedly (${anomaly.recentCount}x in 60s without mod action or reboot) — automation paused"
-                    if (automation.isRunning() && !automation.isPaused()) {
-                        automation.pause(reason)
+                    if (automation.isRunning()) {
+                        automation.pauseForSafetyAnomaly(reason)
                         profitLedger.onAutoFlipStopped()
                     }
-                    anomalyDetector.resetForPauseOrResume()
-                    emitSafetyAnomalyAlert(player, reason, sendWebhook = true)
+                    anomalyDetector.resetForPauseOrResume(clearPostTeleportWatch = true)
+                    emitSafetyAnomalyAlert(player, reason, playSound = true, sendWebhook = true)
                 } else {
                     val reason = "Bazaar menu '${anomaly.screenTitle}' closed unexpectedly (no mod action or server reboot) — monitoring"
-                    emitSafetyAnomalyAlert(player, reason, sendWebhook = true)
+                    emitSafetyAnomalyAlert(player, reason, playSound = false, sendWebhook = false)
+                    discordWebhook.notifyAutoRecovery("Safety Warning", reason, isError = true)
                 }
             }
         }

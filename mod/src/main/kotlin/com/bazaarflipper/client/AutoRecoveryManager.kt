@@ -159,10 +159,10 @@ class AutoRecoveryManager(
         if (!enabled || !isRecoverableSafetyPause(reason)) return RecoveryAction.None
         val limboTrigger = isLimboReason(reason)
         // Allow a real kick/Limbo/reboot occurring mid-lag-hop to escalate into full recovery;
-        // if full recovery is already waiting and the player lands in Limbo, upgrade the pending
-        // recovery to use `/prototype` -> `/play skyblock` without burning an extra retry.
+        // if full recovery is already active in ANY state and Limbo hits, upgrade `activeFlowIsLimbo`
+        // so the pending command or retry uses `/prototype` -> `/play skyblock` instead of `/play sb`.
         if (isActive() && !activeFlowIsLagHop) {
-            if (state == AutoRecoveryState.WAITING_DELAY && limboTrigger && !activeFlowIsLimbo) {
+            if (limboTrigger && !activeFlowIsLimbo) {
                 activeFlowIsLimbo = true
                 triggerReason = reason
             }
@@ -199,7 +199,7 @@ class AutoRecoveryManager(
     ): RecoveryAction {
         if (!enabled) return RecoveryAction.None
         if (isActive() && !activeFlowIsLagHop) {
-            if (state == AutoRecoveryState.WAITING_DELAY && !activeFlowIsLimbo) {
+            if (!activeFlowIsLimbo) {
                 activeFlowIsLimbo = true
                 triggerReason = reason
             }
